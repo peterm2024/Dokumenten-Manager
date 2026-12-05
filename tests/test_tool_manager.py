@@ -23,6 +23,7 @@ class TestUntermenue(unittest.TestCase):
         self.addCleanup(self.root.destroy)
         app = MagicMock()
         app.tree_files.selection.return_value = ()
+        app.folder_manager.kontext_pfad = None
         with patch.object(tool_manager.ToolManager, "_load_tools", lambda self: None):
             self.tm = tool_manager.ToolManager(app)
         self.menu = tk.Menu(self.root, tearoff=0)
@@ -97,6 +98,13 @@ class TestUntermenue(unittest.TestCase):
         baum.selection.return_value = ()
         self.menu.invoke(2)                                            # nichts markiert: nichts geschieht
         self.assertEqual(len(gewaehlt), 2)
+        # Rechtsklick auf einen anderen als den markierten Ordner (04.12.2026): der angeklickte gilt
+        baum.selection.return_value, baum.item.return_value = ("i1",), ("C:/S/0_Posteingang",)
+        self.tm.app.folder_manager.kontext_pfad = "C:/S/Angeklickt"
+        self.root.tk.eval(self.menu.cget("postcommand"))
+        self.assertEqual(self.menu.entrycget(2, "state"), "normal")
+        self.menu.invoke(2)
+        self.assertEqual(gewaehlt[-1], "C:/S/Angeklickt")
 
 
 class TestGruppiereTools(unittest.TestCase):

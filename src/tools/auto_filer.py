@@ -29,6 +29,7 @@ verändert nichts.
 """
 
 import os
+import re
 import threading
 import tkinter as tk
 import tkinter.messagebox as mb
@@ -145,6 +146,30 @@ def korrektur_menue(entscheidung):
             ("datum", "Datum ändern…"), ("status", ergebnis)]
 
 
+def ordner_zur_auswahl(ordnerliste, ergebnisse):
+    """Zielordner-Auswahl der Ablage-Vorschau: vorhandene Ordner plus alle in diesem Lauf als neu vorgeschlagenen, auch
+    unsichere (Peter 04.12.2026: der vorgeschlagene „… (neu)“ eines unsicheren Dokuments ließ sich für das nächste
+    nicht wählen). Eine eigene Liste, weil die Analyse in `ordnerliste` bewusst nur sichere neue Ordner aufnimmt - sonst
+    legte sie das nächste Dokument still in einen unbestätigten Ordner (28.10.2026)."""
+    auswahl = list(ordnerliste)
+    for entscheidung in ergebnisse.values():
+        ordner = (entscheidung or {}).get("zielordner")
+        if ordner and entscheidung.get("ordner_neu") and ordner not in auswahl:
+            auswahl.append(ordner)
+    return auswahl
+
+
+def beste_zeile(eintraege, gesucht):
+    """Welche Zeile der gefilterten Liste vorgewählt wird: der Ordner, der genau so heißt wie getippt (ganzer Pfad
+    oder letzter Teil, Groß/klein egal), sonst die erste (Peter 04.12.2026: „Telemuster“ wählte „Telemuster Service“ vor)."""
+    gesucht = (gesucht or "").strip().strip("\\/").lower()
+    for i, eintrag in enumerate(eintraege):
+        name = eintrag.lower()
+        if gesucht and (name == gesucht or re.split(r"[\\/]", name)[-1] == gesucht):
+            return i
+    return 0
+
+
 class ZielordnerDialog(tk.Toplevel):
     """
     Kleine Ordner-Auswahl: Eingabefeld mit Autovervollständigung (jeder Tastendruck filtert
@@ -227,8 +252,10 @@ class ZielordnerDialog(tk.Toplevel):
             if gesucht in ordner.lower():
                 self.liste.insert(tk.END, ordner)
         if self.liste.size():
-            self.liste.selection_set(0)
-            self.liste.activate(0)
+            zeile = beste_zeile(self.liste.get(0, tk.END), gesucht)
+            self.liste.selection_set(zeile)
+            self.liste.activate(zeile)
+            self.liste.see(zeile)
 
     def _bewegen(self, schritt):
         """Pfeiltasten im Eingabefeld wandern durch die gefilterte Liste."""
@@ -555,13 +582,14 @@ class AutoFilerPreviewWindow(tk.Toplevel):
                 ausgeschlossen=wissen.ausgeschlossene_merkmale(self.app.master_folder, getattr(self.app, "logger", None)),
                 logger=getattr(self.app, "logger", None))
             entscheidungsmodell = auto_pilot.wirksames_entscheidungsmodell(self.app.config, base_url)
+            platzhalter = self.app.config.get(auto_pilot.EINSTELLUNG_PLATZHALTER, "")   # Schritt 1b Punkt 4
 
             def regeln():
                 # Frisch je Aufruf: ein während der Analyse gesetzter Alias ersetzt self.aliase, und
                 # neue Tags/Kandidaten zählen ab dem nächsten Dokument (siehe unten)
                 return dict(vocabulary=vocabulary, aliase=self.aliase, known_tags=known_tags, kategorien=kategorien,
                             ignorierte_tags=ignorierte, tag_eltern=tag_eltern, synonyme=synonyme,
-                            gedaechtnis=gedaechtnis, orte=self.orte)
+                            gedaechtnis=gedaechtnis, orte=self.orte, platzhalter=platzhalter)
 
             # Stapelbetrieb je Modell (wie die Vollautomatik, 28.10.2026): je Stapel erst alle Dokumente
             # lesen (Lesemodell), dann alle Zweitmeinungen (Entscheidungsmodell), dann der Reihe nach
@@ -700,7 +728,8 @@ class AutoFilerPreviewWindow(tk.Toplevel):
         if spalte == "ziel":
             self._ordnerliste_auffrischen()
             schluessel, art = auto_pilot.alias_schluessel(entscheidung)
-            dialog = ZielordnerDialog(self, self.ordnerliste, entscheidung["zielordner"], schluessel, art=art)
+            dialog = ZielordnerDialog(self, ordner_zur_auswahl(self.ordnerliste, self.ergebnisse),
+                                      entscheidung["zielordner"], schluessel, art=art)
             self.wait_window(dialog)
             if dialog.ergebnis:
                 self._setze_zielordner(iid, dialog.ergebnis, fuer_alle=dialog.fuer_alle)

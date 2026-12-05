@@ -19,6 +19,7 @@ import mail_import
 import mail_lesen
 import mail_pst
 from pdf_handler import PDFHandler
+from tests import plattform
 
 EIGENE = {"max@example.org"}
 TESTDATEIEN = os.path.join(os.path.expanduser("~"), "KID-Messungen", "mail_testdateien")
@@ -1096,8 +1097,8 @@ class TestVollautomatikMitMailkopf(unittest.TestCase):
         e = auto_pilot.baue_entscheidung("dok.pdf", scan, ["Musterbank"])
         self.assertEqual((e["sicher"], e["zielordner"], e["ordner_neu"]), (True, "Xyz", True))
         # Der vorhandene gleichnamige Ordner gewinnt, auch unter einer Buchstabengruppe und in anderer Schreibweise
-        e = auto_pilot.baue_entscheidung("dok.pdf", scan, ["Musterbank", "U - Z\\XYZ"])
-        self.assertEqual((e["sicher"], e["zielordner"], e["ordner_neu"]), (True, "U - Z\\XYZ", False))
+        e = auto_pilot.baue_entscheidung("dok.pdf", scan, ["Musterbank", plattform.pfad("U - Z\\XYZ")])
+        self.assertEqual((e["sicher"], e["zielordner"], e["ordner_neu"]), (True, plattform.pfad("U - Z\\XYZ"), False))
         # Der Vergleich bleibt streng: 'Eis' ist nicht 'Eisenwaren'
         e = auto_pilot.baue_entscheidung("dok.pdf", dict(scan, absender="Eis"), ["Eisenwaren Beispiel"])
         self.assertEqual(e["zielordner"], "Eis")

@@ -6,7 +6,9 @@ Steckbrief - die Nummern, IBANs und Adressen, die in mindestens zwei seiner Doku
 Links die Ordner mit Merkmalen (Suchfeld), rechts die Merkmale des gewählten Ordners mit der Zahl seiner Dokumente,
 darunter die Belege des gewählten Merkmals (Doppelklick zeigt das Dokument im Hauptfenster). „Ausschließen“ verwirft
 ein Merkmal für diesen Ordner - gespeichert im Wiki (wissen.merkmal_ausschliessen), Vollautomatik und Ablage-Vorschau
-beachten es ab ihrer nächsten Runde; „Wieder zulassen“ nimmt das zurück.
+beachten es ab ihrer nächsten Runde; „Wieder zulassen“ nimmt das zurück. Ein Klick auf einen Beleg zeigt das Dokument im
+Hauptfenster und markiert dort das Merkmal hellgrün (preview_manager.markiere_merkmal, Einschub B, 27.11.2026); die
+Markierung zieht mit, wenn man ein anderes Merkmal desselben Dokuments wählt, und verschwindet mit dem Fenster.
 
 Der Steckbrief wird beim Öffnen aus dem Volltext-Index berechnet (Hintergrund-Thread: beim ersten Mal liest der
 Abgleich den Text der ganzen Sammlung), gespeichert wird nur der Ausschluss. Geöffnet aus dem Wiki-Fenster
@@ -18,32 +20,60 @@ import tkinter as tk
 import tkinter.messagebox as mb
 from tkinter import ttk
 
+import ablage_gedaechtnis
 import aktivitaet
 import auto_pilot
 import ordner_steckbrief
 from ui_utils import Tooltip, UIUtils
 
-ARTEN_TEXT = {"IBAN": "IBAN", "Nummer": "Nummer", "Kennung": "Kennung", "Adresse": "Adresse"}
+NUR_ANZEIGE_TEXT = "nur Anzeige"
 
 
 def ordner_zeilen(steckbriefe, suche=""):
-    """[(Ordner, geltende Merkmale, ausgeschlossene)] - nur Ordner mit Merkmalen, das Suchwort im Ordnernamen. Testbar
-    ohne Tk."""
+    """[(Ordner, geltende Merkmale, ausgeschlossene)] - nur Ordner mit Merkmalen, das Suchwort im Ordnernamen. Felder,
+    die nur angezeigt werden (Name, Domain, Steuer-ID), zählen hier nicht mit. Testbar ohne Tk."""
     suche = (suche or "").casefold().strip()
     zeilen = []
     for ordner in steckbriefe.ordner():
         if suche and suche not in ordner.casefold():
             continue
-        merkmale = steckbriefe.von_ordner(ordner)
+        merkmale = [m for m in steckbriefe.von_ordner(ordner) if m[0] not in ordner_steckbrief.NUR_ANZEIGE]
         aus = sum(1 for m in merkmale if m[3])
         zeilen.append((ordner, len(merkmale) - aus, aus))
     return zeilen
 
 
 def merkmal_zeilen(steckbriefe, ordner):
-    """[(Art-Text, Wert, Dokumente, Zustand-Text, ausgeschlossen)] für die rechte Liste."""
-    return [(ARTEN_TEXT.get(art, art), wert, n, "ausgeschlossen" if aus else "zählt", aus)
-            for art, wert, n, aus in steckbriefe.von_ordner(ordner)]
+    """[(Rubrik A/B/C, Art, Wert, Dokumente, Zustand-Text, ausgeschlossen)] für die rechte Liste, nach Rubrik sortiert
+    (KONZEPT „Felder“ Schritt 2)."""
+    zeilen = []
+    for art, wert, n, aus in steckbriefe.von_ordner(ordner):
+        zustand = NUR_ANZEIGE_TEXT if art in ordner_steckbrief.NUR_ANZEIGE else "ausgeschlossen" if aus else "zählt"
+        zeilen.append((ordner_steckbrief.rubrik(art), art, wert, n, zustand, aus))
+    return zeilen
+
+
+def absender_namen(ablagen):
+    """{rel_pfad: Absender} aus den gespeicherten Absendern (IndexManager.ablage_absender), gleiche Absender
+    (ablage_gedaechtnis.schluessel: „Muster GmbH“ = „Muster“) in ihrer häufigsten Schreibweise."""
+    je_schluessel = {}
+    for _rel, absender in ablagen:
+        k = ablage_gedaechtnis.schluessel(absender)
+        if k:
+            je_schluessel.setdefault(k, {}).setdefault(" ".join(absender.split()), 0)
+            je_schluessel[k][" ".join(absender.split())] += 1
+    schreibweise = {k: max(sorted(z), key=z.get) for k, z in je_schluessel.items()}
+    return {rel: schreibweise[ablage_gedaechtnis.schluessel(a)] for rel, a in ablagen
+            if ablage_gedaechtnis.schluessel(a)}
+
+
+def beleg_in_vorschau(belege, master, aktueller_pfad):
+    """Der Pfad des Belegs, den die Vorschau gerade zeigt, oder None. :param belege: rel_pfade (ordner_steckbrief.belege)"""
+    if not aktueller_pfad:
+        return None
+    gesucht = os.path.normcase(os.path.abspath(aktueller_pfad))
+    return next((aktueller_pfad for rel in belege
+                 if os.path.normcase(os.path.abspath(os.path.join(master, rel))) == gesucht), None)
 
 
 def lade_ansicht(app, wissen_db):
@@ -52,7 +82,8 @@ def lade_ansicht(app, wissen_db):
     ziele = auto_pilot.ordner_fuer_zweitmeinung(auto_pilot.sammle_ordnerliste(master))
     index = getattr(app, "index_manager", None)
     ablagen = index.ablage_texte() if index is not None else []
-    return ordner_steckbrief.ansicht(ablagen, ziele, ausgeschlossen=wissen_db.ausgeschlossene_merkmale())
+    namen = absender_namen(index.ablage_absender()) if index is not None else {}
+    return ordner_steckbrief.ansicht(ablagen, ziele, ausgeschlossen=wissen_db.ausgeschlossene_merkmale(), namen=namen)
 
 
 class AblageordnerFenster(tk.Toplevel):
@@ -80,9 +111,11 @@ class AblageordnerFenster(tk.Toplevel):
     def _baue(self):
         rand = UIUtils.px(self, 10)
         ttk.Label(self, wraplength=UIUtils.px(self, 860), justify=tk.LEFT, text=(
-            "Der Steckbrief eines Ordners: Nummern, IBANs und Adressen, die in mindestens zwei seiner Dokumente und "
-            "fast nur dort stehen. Trägt ein neues Dokument dieselben, schlägt die Vollautomatik diesen Ordner vor. "
-            "Gehört ein Merkmal nicht zum Ordner, etwa weil es auch in anderen Ordnern gilt: ausschließen.")
+            "Der Steckbrief eines Ordners: was in mindestens zwei seiner Dokumente und fast nur dort steht - wer "
+            "schreibt (Absender), was mich mit ihm verbindet (Beziehung: Kunden-, Vertragsnummer …) und worum es "
+            "geht (Gegenstand). Trägt ein neues Dokument dieselben Merkmale, schlägt die Vollautomatik diesen Ordner "
+            "vor; grau: „nur Anzeige“ (Name, Domain, Steuer-ID) zählt dabei nie. Gehört ein Merkmal nicht zum "
+            "Ordner, etwa weil es auch in anderen Ordnern gilt: ausschließen.")
         ).pack(fill=tk.X, padx=rand, pady=(rand, 4))
 
         unten = ttk.Frame(self)                           # Knopfleiste VOR dem dehnbaren Inhalt mit side=BOTTOM
@@ -118,8 +151,8 @@ class AblageordnerFenster(tk.Toplevel):
         ttk.Label(rahmen_belege, text="Belege (Dokumente des Ordners mit diesem Merkmal)").pack(anchor="w")
         self.tree_belege = ttk.Treeview(rahmen_belege, show="tree", height=6, selectmode="browse")
         self.tree_belege.pack(fill=tk.X, pady=(4, 0))
-        self.tree_belege.bind("<Double-1>", lambda _e: self._beleg_zeigen())
-        Tooltip(self.tree_belege, "Doppelklick zeigt das Dokument im Hauptfenster")
+        self.tree_belege.bind("<<TreeviewSelect>>", lambda _e: self._beleg_zeigen())
+        Tooltip(self.tree_belege, "Ein Klick zeigt das Dokument im Hauptfenster und markiert dort das Merkmal (grün)")
 
         kopf = ttk.Frame(innen)
         kopf.pack(fill=tk.X)
@@ -130,13 +163,17 @@ class AblageordnerFenster(tk.Toplevel):
         Tooltip(self.btn_umschalten, "Das Merkmal zählt für diesen Ordner nicht mehr - Vollautomatik und "
                                      "Ablage-Vorschau beachten das ab ihrer nächsten Runde. Rückgängig mit "
                                      "„Wieder zulassen“.")
-        spalten = (("art", "Art", 90), ("wert", "Merkmal", 220), ("n", "Dokumente", 80), ("zustand", "", 110))
-        self.tree_merkmale = ttk.Treeview(innen, columns=[s[0] for s in spalten], show="headings", selectmode="browse")
+        spalten = (("art", "Art", 150), ("wert", "Merkmal", 220), ("n", "Dokumente", 80), ("zustand", "", 100))
+        # Rubriken als aufgeklappte Elternzeilen (Absender, Beziehung, Gegenstand), die Merkmale darunter
+        self.tree_merkmale = ttk.Treeview(innen, columns=[s[0] for s in spalten], show="tree headings",
+                                          selectmode="browse")
+        self.tree_merkmale.column("#0", width=UIUtils.px(self, 18), minwidth=UIUtils.px(self, 18), stretch=False)
         for spalte, text, breite in spalten:
             self.tree_merkmale.heading(spalte, text=text, anchor="e" if spalte == "n" else "w")
             self.tree_merkmale.column(spalte, width=UIUtils.px(self, breite), anchor="e" if spalte == "n" else "w",
                                       stretch=spalte == "wert")
         self.tree_merkmale.tag_configure("aus", foreground="gray50")
+        self.tree_merkmale.tag_configure("rubrik", font=("", UIUtils.schriftgroesse(self, 0), "bold"))
         self.tree_merkmale.pack(fill=tk.BOTH, expand=True, pady=(4, 0))
         self.tree_merkmale.bind("<<TreeviewSelect>>", lambda _e: self._merkmal_gewaehlt())
 
@@ -194,22 +231,30 @@ class AblageordnerFenster(tk.Toplevel):
         self.tree_merkmale.delete(*self.tree_merkmale.get_children())
         self._merkmale = []
         if ordner:
-            for i, (art_text, wert, n, zustand, aus) in enumerate(merkmal_zeilen(self.steckbriefe, ordner)):
-                self._merkmale.append((art_text, wert, aus))
-                self.tree_merkmale.insert("", tk.END, iid=str(i), values=(art_text, wert, n, zustand),
-                                          tags=("aus",) if aus else ())
-                if waehle_merkmal == (art_text, wert):
+            zeilen = merkmal_zeilen(self.steckbriefe, ordner)
+            for kuerzel, titel, frage in ordner_steckbrief.RUBRIKEN:
+                if any(z[0] == kuerzel for z in zeilen):
+                    self.tree_merkmale.insert("", tk.END, iid="rubrik_" + kuerzel, open=True, tags=("rubrik",),
+                                              values=(titel, frage, "", ""))
+            for i, (kuerzel, art, wert, n, zustand, aus) in enumerate(zeilen):
+                self._merkmale.append((art, wert, aus, zustand == NUR_ANZEIGE_TEXT))
+                self.tree_merkmale.insert("rubrik_" + kuerzel, tk.END, iid=str(i), values=(art, wert, n, zustand),
+                                          tags=("aus",) if aus or zustand == NUR_ANZEIGE_TEXT else ())
+                if waehle_merkmal == (art, wert):
                     self.tree_merkmale.selection_set(str(i))
         self._merkmal_gewaehlt()
 
     def _gewaehltes_merkmal(self):
-        """(Art, Wert, ausgeschlossen) mit der Art wie in ordner_steckbrief, oder None."""
+        """(Art, Wert, ausgeschlossen) wie in ordner_steckbrief, oder None - auch bei einer Rubrik-Zeile."""
         auswahl = self.tree_merkmale.selection()
-        if not auswahl:
+        if not auswahl or not auswahl[0].isdigit():
             return None
-        art_text, wert, aus = self._merkmale[int(auswahl[0])]
-        art = next((a for a, t in ARTEN_TEXT.items() if t == art_text), art_text)
+        art, wert, aus, _nur_anzeige = self._merkmale[int(auswahl[0])]
         return art, wert, aus
+
+    def _nur_anzeige(self):
+        auswahl = self.tree_merkmale.selection()
+        return bool(auswahl and auswahl[0].isdigit() and self._merkmale[int(auswahl[0])][3])
 
     def _merkmal_gewaehlt(self):
         merkmal = self._gewaehltes_merkmal()
@@ -218,12 +263,16 @@ class AblageordnerFenster(tk.Toplevel):
         self._belege = []
         if not merkmal or not ordner:
             self.btn_umschalten.config(state=tk.DISABLED, text="Ausschließen")
+            self._markierung_nachziehen(None)
             return
         art, wert, aus = merkmal
-        self.btn_umschalten.config(state=tk.NORMAL, text="Wieder zulassen" if aus else "Ausschließen")
+        # „nur Anzeige“ stimmt ohnehin nie ab - nichts auszuschließen
+        self.btn_umschalten.config(state=tk.DISABLED if self.wissen.nur_lesen or self._nur_anzeige() else tk.NORMAL,
+                                   text="Wieder zulassen" if aus else "Ausschließen")   # nur_lesen: Schritt 5b
         self._belege = ordner_steckbrief.belege(self.dokumente, ordner, art, wert)
         for i, rel in enumerate(self._belege):
             self.tree_belege.insert("", tk.END, iid=str(i), text=os.path.basename(rel))
+        self._markierung_nachziehen(merkmal)
 
     # ---------------------------------------------------------------- Aktionen
     def _umschalten(self):
@@ -248,13 +297,38 @@ class AblageordnerFenster(tk.Toplevel):
         auswahl = self.tree_ordner.selection()
         if zeile and auswahl:
             self.tree_ordner.set(auswahl[0], "anzahl", f"{zeile[1]} (+{zeile[2]} aus)" if zeile[2] else str(zeile[1]))
-        self._zeige_ordner(ordner, waehle_merkmal=(ARTEN_TEXT.get(art, art), wert))
+        self._zeige_ordner(ordner, waehle_merkmal=(art, wert))
+
+    def destroy(self):
+        self._markiere()                                  # Fenster zu: die Markierung im Hauptfenster verschwindet
+        super().destroy()
+
+    def _vorschau(self):
+        return getattr(self.app, "preview_manager", None)
+
+    def _markiere(self, pfad=None, merkmal=None):
+        """Merkmal im Dokument der Vorschau markieren (Einschub B, Idee Peter 26.11.2026); ohne Argumente: aufheben."""
+        vorschau = self._vorschau()
+        if vorschau is not None and hasattr(vorschau, "markiere_merkmal"):
+            if pfad and merkmal:
+                vorschau.markiere_merkmal(pfad, merkmal[0], merkmal[1])
+            else:
+                vorschau.markiere_merkmal()
+
+    def _markierung_nachziehen(self, merkmal):
+        """Anderes Merkmal gewählt: Zeigt die Vorschau gerade einen seiner Belege, dort markieren, sonst aufheben."""
+        aktuell = getattr(self.app, "current_preview_path", None)
+        master = getattr(self.app, "master_folder", None) or ""
+        treffer = beleg_in_vorschau(self._belege, master, aktuell) if merkmal else None
+        self._markiere(treffer, merkmal if treffer else None)
 
     def _beleg_zeigen(self):
         auswahl = self.tree_belege.selection()
-        if not auswahl:
+        merkmal = self._gewaehltes_merkmal()
+        if not auswahl or not merkmal:
             return
         pfad = os.path.join(self.app.master_folder, self._belege[int(auswahl[0])])
+        self._markiere(pfad, merkmal)                     # vor dem Anzeigen: das erste Zeichnen markiert schon
         folder_manager = getattr(self.app, "folder_manager", None)
         if folder_manager is None or not folder_manager.zeige_dokument(pfad):
             mb.showinfo("Ablageordner", "Das Dokument ist in der Sammlung nicht (mehr) zu finden.", parent=self)

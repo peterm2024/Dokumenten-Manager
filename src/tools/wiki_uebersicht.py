@@ -155,7 +155,8 @@ class UebersichtFenster(tk.Toplevel):
         if self.merkmale:
             self.menue_spalten.add_separator()
             self.menue_spalten.add_command(label="Die häufigsten zeigen", command=self._spalten_zurueck)
-        self.btn_spalten.configure(state=tk.NORMAL if self.merkmale else tk.DISABLED)
+        # die Spaltenwahl steht im Wiki: nur zum Lesen offen (Schritt 5b) bleibt sie, wie sie ist
+        self.btn_spalten.configure(state=tk.NORMAL if self.merkmale and not self.wissen.nur_lesen else tk.DISABLED)
 
     def _spalten_gewaehlt(self):
         self.wissen.setze_uebersicht_spalten(self.schublade(), [s for s, var in self._haken.items() if var.get()])

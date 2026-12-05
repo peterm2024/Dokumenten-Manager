@@ -8,9 +8,11 @@ from unittest.mock import patch
 import fitz
 
 import ablage_gedaechtnis
+import app_paths
 import auto_pilot
 import personen_namen
 from pdf_handler import PDFHandler
+from tests import plattform
 
 
 def _ki_antwort(**overrides):
@@ -25,7 +27,7 @@ def _ki_antwort(**overrides):
     return antwort
 
 
-VORHANDENE_ORDNER = ["A - B - C", "A - B - C\\Gentilia", "Stadtwerke"]
+VORHANDENE_ORDNER = ["A - B - C", plattform.pfad("A - B - C\\Gentilia"), "Stadtwerke"]
 
 
 class TestFindePassendenOrdner(unittest.TestCase):
@@ -40,7 +42,7 @@ class TestFindePassendenOrdner(unittest.TestCase):
     def test_ordnername_ist_teilstring_des_vollen_firmennamens(self):
         self.assertEqual(
             auto_pilot.finde_passenden_ordner("Gentilia Deutschland Versicherung AG", VORHANDENE_ORDNER),
-            "A - B - C\\Gentilia")
+            plattform.pfad("A - B - C\\Gentilia"))
 
     def test_absender_ist_teilstring_des_laengeren_ordnernamens(self):
         ordner = ["Stadtwerke Musterstadt"]
@@ -48,7 +50,7 @@ class TestFindePassendenOrdner(unittest.TestCase):
 
     def test_gross_kleinschreibung_ist_egal(self):
         self.assertEqual(auto_pilot.finde_passenden_ordner("gentilia deutschland", VORHANDENE_ORDNER),
-                          "A - B - C\\Gentilia")
+                          plattform.pfad("A - B - C\\Gentilia"))
 
     def test_kein_treffer_liefert_none(self):
         self.assertIsNone(auto_pilot.finde_passenden_ordner("Volkswagen Insurance Brokers GmbH", VORHANDENE_ORDNER))
@@ -106,7 +108,7 @@ class TestFindePassendenOrdner(unittest.TestCase):
 class TestKernnameUndBuchstabengruppe(unittest.TestCase):
     """Telefonbuch-Ordnernamen (Nutzer-Entscheidung 29.08.2026) und Einsortierung in Buchstabengruppen."""
 
-    STANDARD_STRUKTUR = ["A - B - C - D - E - F", "A - B - C - D - E - F\\Dr. Maier",
+    STANDARD_STRUKTUR = ["A - B - C - D - E - F", plattform.pfad("A - B - C - D - E - F\\Dr. Maier"),
                          "G - H - I - J - K - L", "S - T - U - V - W - X - Y - Z", "[0-9]"]
 
     def test_kernname_telefonbuchform_ist_teil_vor_dem_komma(self):
@@ -135,7 +137,7 @@ class TestKernnameUndBuchstabengruppe(unittest.TestCase):
 
     def test_unterordner_werden_nie_als_buchstabengruppe_gewertet(self):
         # "A - B" als Unterordner irgendwo tief in der Sammlung darf nicht gewinnen
-        self.assertIsNone(auto_pilot.finde_buchstabengruppe("Bank", ["Sonstiges\\A - B"]))
+        self.assertIsNone(auto_pilot.finde_buchstabengruppe("Bank", [plattform.pfad("Sonstiges\\A - B")]))
 
     def test_bereinige_ordnername_kuerzt_an_wortgrenze_und_schreibt_gross(self):
         self.assertEqual(auto_pilot.bereinige_ordnername("radiologie und nuklearmedizin"), "Radiologie und nuklearmedizin")
@@ -184,7 +186,7 @@ class TestKernnameUndBuchstabengruppe(unittest.TestCase):
 class TestBuchstabenbereich(unittest.TestCase):
     """Standard-Struktur aus folder_default.json ('[A-F]', '[G-L]', ...) - Praxistest 30.08.2026."""
 
-    STRUKTUR = ["00_Posteingang", "[0-9]", "[A-F]", "[G-L]", "[M-R]", "[S-Z]", "[A-F]\\Finanzamt"]
+    STRUKTUR = ["00_Posteingang", "[0-9]", "[A-F]", "[G-L]", "[M-R]", "[S-Z]", plattform.pfad("[A-F]\\Finanzamt")]
 
     def test_bereichsform_wird_erkannt(self):
         self.assertEqual(auto_pilot.buchstaben_der_gruppe("[A-F]"), set("ABCDEF"))
@@ -201,7 +203,7 @@ class TestBuchstabenbereich(unittest.TestCase):
 
     def test_entscheidung_nutzt_bereichsordner(self):
         e = auto_pilot.baue_entscheidung("dok.pdf", _ki_antwort(absender="Breitwies & Weber"), self.STRUKTUR)
-        self.assertEqual(e["zielordner"], "[A-F]\\Breitwies & Weber")
+        self.assertEqual(e["zielordner"], plattform.pfad("[A-F]\\Breitwies & Weber"))
         self.assertTrue(e["ordner_neu"])
 
 
@@ -212,15 +214,15 @@ class TestBaueEntscheidung(unittest.TestCase):
         e = auto_pilot.baue_entscheidung("dok.pdf", _ki_antwort(absender="Gentilia Deutschland Versicherung AG"),
                                           VORHANDENE_ORDNER)
         self.assertTrue(e["sicher"], e["probleme"])
-        self.assertEqual(e["zielordner"], "A - B - C\\Gentilia")
+        self.assertEqual(e["zielordner"], plattform.pfad("A - B - C\\Gentilia"))
         self.assertFalse(e["ordner_neu"])
         self.assertEqual(e["neuer_dateiname"], "20260618_Beitragsrechnung Haftpflichtversicherung.pdf")
 
     def test_ohne_absender_findet_tag_oder_dateiname_den_ordner(self):
-        ordner = VORHANDENE_ORDNER + ["A - B - C\\HKV"]
+        ordner = VORHANDENE_ORDNER + [plattform.pfad("A - B - C\\HKV")]
         e = auto_pilot.baue_entscheidung("20220308_HKV.pdf", _ki_antwort(absender="", tags=["Versicherung", "HKV"]), ordner)
         self.assertTrue(e["sicher"], e["probleme"])
-        self.assertEqual(e["zielordner"], "A - B - C\\HKV")
+        self.assertEqual(e["zielordner"], plattform.pfad("A - B - C\\HKV"))
         self.assertEqual(e["ordner_hinweis"], "Tag")
         self.assertFalse(e["ordner_neu"])
 
@@ -292,9 +294,9 @@ class TestBaueEntscheidung(unittest.TestCase):
         self.assertTrue(any("zu kurz" in p for p in e["probleme"]), e["probleme"])
 
     def test_telefonbuch_ordner_wird_ueber_kernname_wiedergefunden(self):
-        ordner = ["A - B - C", "A - B - C\\Carius, Dr. Emil (Zahnarzt)"]
+        ordner = ["A - B - C", plattform.pfad("A - B - C\\Carius, Dr. Emil (Zahnarzt)")]
         e = auto_pilot.baue_entscheidung("dok.pdf", _ki_antwort(absender="Zahnarztpraxis Dr. Carius"), ordner)
-        self.assertEqual(e["zielordner"], "A - B - C\\Carius, Dr. Emil (Zahnarzt)")
+        self.assertEqual(e["zielordner"], plattform.pfad("A - B - C\\Carius, Dr. Emil (Zahnarzt)"))
         self.assertFalse(e["ordner_neu"])
 
     def test_fehlender_absender_macht_unsicher(self):
@@ -341,15 +343,15 @@ class TestBaueEntscheidung(unittest.TestCase):
 class TestFindeOrdnerUeberHinweise(unittest.TestCase):
     """Rückfall ohne Absender: Tags/Dateiname exakt gegen vorhandene Ordner (Live-Fund HKV, 30.08.2026)."""
 
-    ORDNER = ["G - H - I", "G - H - I\\HKV", "G - H - I\\Gentilia", "Stadtwerke", "V\\Versicherungskasse Musterland"]
+    ORDNER = ["G - H - I", plattform.pfad("G - H - I\\HKV"), plattform.pfad("G - H - I\\Gentilia"), "Stadtwerke", plattform.pfad("V\\Versicherungskasse Musterland")]
 
     def test_tag_trifft_ordner_exakt(self):
         self.assertEqual(auto_pilot.finde_ordner_ueber_hinweise(["2022", "Versicherung", "HKV"], "x.pdf", self.ORDNER),
-                         ("G - H - I\\HKV", "Tag"))
+                         (plattform.pfad("G - H - I\\HKV"), "Tag"))
 
     def test_dateiname_trifft_ordner_exakt(self):
-        self.assertEqual(auto_pilot.finde_ordner_ueber_hinweise([], "D:\\KID\\00_Posteingang\\20220308_hkv.pdf", self.ORDNER),
-                         ("G - H - I\\HKV", "Dateiname"))
+        self.assertEqual(auto_pilot.finde_ordner_ueber_hinweise([], plattform.pfad("D:\\KID\\00_Posteingang\\20220308_hkv.pdf"), self.ORDNER),
+                         (plattform.pfad("G - H - I\\HKV"), "Dateiname"))
 
     def test_kein_teilstring_treffer(self):
         # "Stadt" ist kein Ordner, "Stadtwerke Musterstadt" auch nicht - Teilstrings zählen bewusst nicht
@@ -360,9 +362,9 @@ class TestFindeOrdnerUeberHinweise(unittest.TestCase):
         self.assertEqual(auto_pilot.finde_ordner_ueber_hinweise(["HKV", "Gentilia"], "x.pdf", self.ORDNER), (None, None))
 
     def test_telefonbuch_ordner_ueber_kernnamen(self):
-        ordner = ["A - B - C\\Carius, Dr. Emil (Zahnarzt)"]
+        ordner = [plattform.pfad("A - B - C\\Carius, Dr. Emil (Zahnarzt)")]
         self.assertEqual(auto_pilot.finde_ordner_ueber_hinweise(["Carius"], "x.pdf", ordner),
-                         ("A - B - C\\Carius, Dr. Emil (Zahnarzt)", "Tag"))
+                         (plattform.pfad("A - B - C\\Carius, Dr. Emil (Zahnarzt)"), "Tag"))
 
     def test_buchstabengruppe_und_zahlen_werden_nicht_getroffen(self):
         self.assertEqual(auto_pilot.finde_ordner_ueber_hinweise(["2022"], "20220308.pdf", self.ORDNER), (None, None))
@@ -402,7 +404,7 @@ class TestNutzerKorrektur(unittest.TestCase):
         self.assertEqual(neu["tags"], ["Rechnung", "Strom Gas"])
 
     def test_datum_aus_dateiname(self):
-        self.assertEqual(auto_pilot.datum_aus_dateiname("D:\\KID\\20200927_Sehr geehrter Herr.pdf"), "2020-09-27")
+        self.assertEqual(auto_pilot.datum_aus_dateiname(plattform.pfad("D:\\KID\\20200927_Sehr geehrter Herr.pdf")), "2020-09-27")
         self.assertEqual(auto_pilot.datum_aus_dateiname("2020-09-27 Brief.pdf"), "2020-09-27")
         self.assertEqual(auto_pilot.datum_aus_dateiname("Brief_20200927.pdf"), "")
         self.assertEqual(auto_pilot.datum_aus_dateiname("20201345_x.pdf"), "")   # kein Kalenderdatum
@@ -543,11 +545,11 @@ class TestAllerweltswoerter(unittest.TestCase):
     längere Ordnername gewann). Wörter, die in mehreren Ordnernamen der Sammlung
     stehen, sind kein Alleinstellungsmerkmal und matchen nicht mehr."""
 
-    ORDNER = ["A - B - C - D - E\\Musterstadt, VB Musterbk",
-              "F - G - H - I - J\\Finanzamt",
-              "K - L - M - N - O\\Landratsamt Musterstadt",
-              "P - Q - R - S - T\\Radiologie und nuklearmedizin MUSTERSTADT",
-              "A - B - C - D - E\\Gentilia"]
+    ORDNER = [plattform.pfad("A - B - C - D - E\\Musterstadt, VB Musterbk"),
+              plattform.pfad("F - G - H - I - J\\Finanzamt"),
+              plattform.pfad("K - L - M - N - O\\Landratsamt Musterstadt"),
+              plattform.pfad("P - Q - R - S - T\\Radiologie und nuklearmedizin MUSTERSTADT"),
+              plattform.pfad("A - B - C - D - E\\Gentilia")]
 
     def test_mehrdeutige_woerter(self):
         woerter = auto_pilot._mehrdeutige_woerter(self.ORDNER)
@@ -558,7 +560,7 @@ class TestAllerweltswoerter(unittest.TestCase):
     def test_musterstadt_magnet_ist_entschaerft(self):
         # Vorher: 'Musterstadt, VB Musterbk' schlug als längerer Name sogar den exakten Treffer
         self.assertEqual(auto_pilot.finde_passenden_ordner("Finanzamt Musterstadt", self.ORDNER),
-                         "F - G - H - I - J\\Finanzamt")
+                         plattform.pfad("F - G - H - I - J\\Finanzamt"))
 
     def test_absender_mit_ortsnamen_matcht_keinen_orts_ordner(self):
         self.assertIsNone(auto_pilot.finde_passenden_ordner("Stadt Musterstadt", self.ORDNER))
@@ -566,18 +568,18 @@ class TestAllerweltswoerter(unittest.TestCase):
 
     def test_ordner_mit_eigenem_wort_matchen_weiter(self):
         self.assertEqual(auto_pilot.finde_passenden_ordner("Landratsamt Musterstadt", self.ORDNER),
-                         "K - L - M - N - O\\Landratsamt Musterstadt")
+                         plattform.pfad("K - L - M - N - O\\Landratsamt Musterstadt"))
         self.assertEqual(auto_pilot.finde_passenden_ordner("Gentilia Deutschland Versicherung AG", self.ORDNER),
-                         "A - B - C - D - E\\Gentilia")
+                         plattform.pfad("A - B - C - D - E\\Gentilia"))
 
     def test_exakter_voller_ordnername_matcht_weiterhin(self):
         self.assertEqual(auto_pilot.finde_passenden_ordner("Musterstadt, VB Musterbk", self.ORDNER),
-                         "A - B - C - D - E\\Musterstadt, VB Musterbk")
+                         plattform.pfad("A - B - C - D - E\\Musterstadt, VB Musterbk"))
 
     def test_doppel_ordner_erzwingen_unsicher(self):
         # Vivafone/Vivafone Kabel: solange zwei ähnliche Ordner existieren, wird nicht
         # geraten - Zusammenführen (oder Alias) löst die Mehrdeutigkeit auf.
-        ordner = ["U - V - W\\Vivafone Deutschland GmbH", "U - V - W\\Vivafone Kabel Deutschland"]
+        ordner = [plattform.pfad("U - V - W\\Vivafone Deutschland GmbH"), plattform.pfad("U - V - W\\Vivafone Kabel Deutschland")]
         self.assertIsNone(auto_pilot.finde_passenden_ordner("Vivafone GmbH", ordner))
 
     def test_hinweis_mit_allerweltswort_zaehlt_nicht(self):
@@ -737,7 +739,7 @@ class TestWendeFreigabeAn(unittest.TestCase):
     def _entscheidung_mit_dublettenverdacht(self):
         """Vollständige Entscheidung, die nur wegen eines nicht-korrigierbaren Grundes unsicher ist."""
         e = auto_pilot.baue_entscheidung(
-            "C:\\eingang.pdf", _ki_antwort(absender="Gentilia Deutschland Versicherung AG"), VORHANDENE_ORDNER)
+            plattform.pfad("C:\\eingang.pdf"), _ki_antwort(absender="Gentilia Deutschland Versicherung AG"), VORHANDENE_ORDNER)
         self.assertTrue(e["sicher"])  # Ausgangslage: eigentlich sicher
         e["probleme"] = ["vermutlich Dublette zu '20260421_x.pdf'"]
         e["sicher"] = False
@@ -782,7 +784,7 @@ class TestWendeFreigabeAn(unittest.TestCase):
 
     def test_freigabe_ohne_probleme_bleibt_sicher(self):
         e = auto_pilot.baue_entscheidung(
-            "C:\\eingang.pdf", _ki_antwort(absender="Gentilia Deutschland Versicherung AG"), VORHANDENE_ORDNER)
+            plattform.pfad("C:\\eingang.pdf"), _ki_antwort(absender="Gentilia Deutschland Versicherung AG"), VORHANDENE_ORDNER)
         neu = auto_pilot.wende_freigabe_an(e, freigeben=False)
         self.assertTrue(neu["sicher"])  # keine Probleme -> Rücknahme ändert nichts
 
@@ -792,7 +794,7 @@ class TestWendeZurueckstellungAn(unittest.TestCase):
 
     def _sicher(self):
         e = auto_pilot.baue_entscheidung(
-            "C:\\eingang.pdf", _ki_antwort(absender="Gentilia Deutschland Versicherung AG"), VORHANDENE_ORDNER)
+            plattform.pfad("C:\\eingang.pdf"), _ki_antwort(absender="Gentilia Deutschland Versicherung AG"), VORHANDENE_ORDNER)
         self.assertTrue(e["sicher"])
         return e
 
@@ -886,8 +888,53 @@ class TestFuehreEntscheidungAus(unittest.TestCase):
         ergebnis = auto_pilot.fuehre_entscheidung_aus(entscheidung, self.master, self._verschieben)
         self.assertEqual(PDFHandler.get_metadata(ergebnis["neuer_pfad"])["keywords"], "Haftpflicht, Versicherung")
 
+    def _ordner_tags(self, tags):
+        """Ordner-Tags für den Zielordner der Gentilia-Entscheidung, Katalog mit Oberkategorie (KONZEPT_TAGS_FUER_VIELE B3)."""
+        import json
+        import ordner_tags
+        entscheidung = auto_pilot.baue_entscheidung(
+            self.pdf_path, _ki_antwort(absender="Gentilia Deutschland Versicherung AG"), VORHANDENE_ORDNER)
+        os.makedirs(app_paths.data_dir(self.master), exist_ok=True)
+        ordner_tags.speichere(self.master, {os.path.dirname(entscheidung["zielordner"]) or entscheidung["zielordner"]: tags})
+        katalog = [{"text": "Versicherung", "children": [{"text": "Haftpflicht"}]}]
+        with open(app_paths.tags_path(self.master), "w", encoding="utf-8") as f:
+            json.dump(katalog, f)
+        return entscheidung
+
+    def test_ordner_tags_kommen_dazu_vorhandene_bleiben(self):
+        """Peters Ordner-Tags (samt Oberkategorie, auch vom Elternordner geerbt) kommen zu den Tags im PDF dazu."""
+        PDFHandler.write_custom_metadata(self.pdf_path, {"keywords": "Von Hand"}, still=True)
+        entscheidung = self._ordner_tags(["Haftpflicht"])
+        self.assertTrue(entscheidung["sicher"], entscheidung["probleme"])
+        ergebnis = auto_pilot.fuehre_entscheidung_aus(entscheidung, self.master, self._verschieben)
+        self.assertEqual(PDFHandler.get_metadata(ergebnis["neuer_pfad"])["keywords"], "Von Hand, Versicherung, Haftpflicht")
+        self.assertEqual(entscheidung["ordner_tags"], ["Versicherung", "Haftpflicht"])
+
+    def test_ordner_tags_zu_den_tags_aus_der_ablage_vorschau(self):
+        entscheidung = auto_pilot.wende_korrektur_an(self._ordner_tags(["Haftpflicht"]), tags="Rechnung")
+        ergebnis = auto_pilot.fuehre_entscheidung_aus(entscheidung, self.master, self._verschieben)
+        self.assertEqual(PDFHandler.get_metadata(ergebnis["neuer_pfad"])["keywords"], "Rechnung, Versicherung, Haftpflicht")
+
+    def test_ordner_tags_nicht_bei_unsicher(self):
+        self._ordner_tags(["Haftpflicht"])
+        PDFHandler.write_custom_metadata(self.pdf_path, {"keywords": ""}, still=True)
+        entscheidung = auto_pilot.baue_entscheidung(self.pdf_path, _ki_antwort(absender=""), VORHANDENE_ORDNER)
+        self.assertFalse(entscheidung["sicher"])
+        ergebnis = auto_pilot.fuehre_entscheidung_aus(entscheidung, self.master, self._verschieben)
+        self.assertEqual(PDFHandler.get_metadata(ergebnis["neuer_pfad"])["keywords"], "")
+
+    def test_ohne_ordner_tags_wird_nichts_geschrieben(self):
+        PDFHandler.write_custom_metadata(self.pdf_path, {"keywords": "Von Hand"}, still=True)
+        entscheidung = self._ordner_tags(["Haftpflicht"])
+        import ordner_tags
+        ordner_tags.speichere(self.master, {})
+        with patch("ablage_ausfuehren.ordner_tags.tag_katalog.lade") as katalog:
+            ergebnis = auto_pilot.fuehre_entscheidung_aus(entscheidung, self.master, self._verschieben)
+        katalog.assert_not_called()                                    # ohne Regel kein Katalog-Lesen
+        self.assertEqual(PDFHandler.get_metadata(ergebnis["neuer_pfad"])["keywords"], "Von Hand")
+
     def test_unsicher_merkt_den_grund_im_pdf_sicher_loescht_ihn(self):
-        """Status-Zeile der Eigenschaften (Peter 28.10.2026): warum vorgelegt - Grund und KI-Titel, keine Tags/Datum."""
+        """Hinweis-Zeile der Eigenschaften (bis 05.12.2026 „Status“) (Peter 28.10.2026): warum vorgelegt - Grund und KI-Titel, keine Tags/Datum."""
         entscheidung = auto_pilot.baue_entscheidung(self.pdf_path, _ki_antwort(absender=""), VORHANDENE_ORDNER)
         ergebnis = auto_pilot.fuehre_entscheidung_aus(entscheidung, self.master, self._verschieben)
         meta = PDFHandler.get_metadata(ergebnis["neuer_pfad"])
@@ -1044,6 +1091,18 @@ class TestFuehreEntscheidungAus(unittest.TestCase):
         protokoll = self._lies_protokoll()
         self.assertIn("abgelegt  eingang.pdf  ->", protokoll)
         self.assertIn("(manuell freigegeben trotz: vermutlich Dublette zu 'x.pdf')", protokoll)
+
+    def test_protokoll_vermerkt_platzhalter_datum(self):
+        """Peter 04.12.2026 (T10g.98): die Ablage-Vorschau legte mit dem Platzhalter-Datum ab, ohne es zu vermerken."""
+        entscheidung = auto_pilot.baue_entscheidung(
+            self.pdf_path, _ki_antwort(absender="Gentilia Deutschland Versicherung AG", datum=""), VORHANDENE_ORDNER,
+            platzhalter="1950-01-01")
+        self.assertEqual((entscheidung["sicher"], entscheidung["datum_herkunft"]), (True, "Platzhalter"))
+        ergebnis = auto_pilot.fuehre_entscheidung_aus(entscheidung, self.master, self._verschieben)
+        auto_pilot.protokolliere_ergebnis(entscheidung, ergebnis, self.master)
+        protokoll = self._lies_protokoll()
+        self.assertIn("abgelegt  eingang.pdf  ->", protokoll)
+        self.assertIn("(Datum unbekannt: Platzhalter-Datum, echtes Datum nachtragen)", protokoll)
 
 
 class TestOrdnerlisteUndPosteingang(unittest.TestCase):
@@ -1276,13 +1335,13 @@ class TestOhneZielordnerTags(unittest.TestCase):
 
     def test_ordnername_faellt_als_tag_weg(self):
         tags = auto_pilot.ohne_zielordner_tags(
-            ["Grundsteuer", "Finanzamt Musterstadt", "2023"], r"A - B - C\Finanzamt Musterstadt")
+            ["Grundsteuer", "Finanzamt Musterstadt", "2023"], plattform.pfad(r"A - B - C\Finanzamt Musterstadt"))
         self.assertEqual(tags, ["Grundsteuer", "2023"])
 
     def test_ort_bleibt_erhalten(self):
         """Nur Gleichheit zaehlt, nie Teilstring - 'Musterstadt' ist eine eigene Information."""
         tags = auto_pilot.ohne_zielordner_tags(
-            ["Musterstadt", "Grundsteuer"], r"A - B - C\Finanzamt Musterstadt")
+            ["Musterstadt", "Grundsteuer"], plattform.pfad(r"A - B - C\Finanzamt Musterstadt"))
         self.assertEqual(tags, ["Musterstadt", "Grundsteuer"])
 
     def test_gross_klein_und_leerraum_egal(self):
@@ -1291,7 +1350,7 @@ class TestOhneZielordnerTags(unittest.TestCase):
 
     def test_telefonbuch_ordner_auch_ueber_den_kernnamen(self):
         tags = auto_pilot.ohne_zielordner_tags(
-            ["Carius", "Zahnarzt"], r"A - B - C\Carius, Dr. Emil (Zahnarzt)")
+            ["Carius", "Zahnarzt"], plattform.pfad(r"A - B - C\Carius, Dr. Emil (Zahnarzt)"))
         self.assertEqual(tags, ["Zahnarzt"])
 
     def test_ohne_zielordner_bleibt_alles(self):
@@ -1302,8 +1361,8 @@ class TestOhneZielordnerTags(unittest.TestCase):
             "scan.pdf",
             {"title": "Grundsteuerbescheid", "tags": ["Grundsteuer", "Finanzamt Musterstadt"],
              "datum": "2023-07-18", "absender": "Finanzamt Musterstadt", "ordnername": "Finanzamt Musterstadt"},
-            ["A - B - C - D - E - F", r"A - B - C - D - E - F\Finanzamt Musterstadt"])
-        self.assertEqual(entscheidung["zielordner"], r"A - B - C - D - E - F\Finanzamt Musterstadt")
+            ["A - B - C - D - E - F", plattform.pfad(r"A - B - C - D - E - F\Finanzamt Musterstadt")])
+        self.assertEqual(entscheidung["zielordner"], plattform.pfad(r"A - B - C - D - E - F\Finanzamt Musterstadt"))
         self.assertEqual(entscheidung["tags"], [])           # Etappe 6: die KI vergibt keine Tags mehr
         self.assertTrue(entscheidung["sicher"])
 
@@ -1314,7 +1373,7 @@ class TestOhneZielordnerTags(unittest.TestCase):
             "scan.pdf",
             {"title": "Grundsteuerbescheid", "tags": ["Grundsteuer", "Erfundenes Tag"],
              "datum": "2023-07-18", "absender": "Finanzamt Musterstadt", "ordnername": "Finanzamt Musterstadt"},
-            ["A - B - C - D - E - F", r"A - B - C - D - E - F\Finanzamt Musterstadt"],
+            ["A - B - C - D - E - F", plattform.pfad(r"A - B - C - D - E - F\Finanzamt Musterstadt")],
             known_tags=["Grundsteuer", "Strom"])
         self.assertEqual(entscheidung["tags"], [])
         self.assertEqual(entscheidung["tag_vorschlaege"], ["Grundsteuer"])
@@ -1372,12 +1431,12 @@ class TestOrdnernameAlsTagFilter(unittest.TestCase):
 
     def test_absendername_faellt_auch_bei_kuerzerem_ordner_weg(self):
         tags = auto_pilot.ohne_zielordner_tags(
-            ["Grundsteuer", "Finanzamt Musterstadt"], r"A - B - C\Finanzamt", "Finanzamt Musterstadt")
+            ["Grundsteuer", "Finanzamt Musterstadt"], plattform.pfad(r"A - B - C\Finanzamt"), "Finanzamt Musterstadt")
         self.assertEqual(tags, ["Grundsteuer"])
 
     def test_ort_bleibt_auch_dann_erhalten(self):
         tags = auto_pilot.ohne_zielordner_tags(
-            ["Musterstadt", "Grundsteuer"], r"A - B - C\Finanzamt", "Finanzamt Musterstadt")
+            ["Musterstadt", "Grundsteuer"], plattform.pfad(r"A - B - C\Finanzamt"), "Finanzamt Musterstadt")
         self.assertEqual(tags, ["Musterstadt", "Grundsteuer"])
 
 
@@ -1532,8 +1591,8 @@ class TestGraueKategorieNieVergeben(unittest.TestCase):
 class TestEigenbelegeUeberObjekt(unittest.TestCase):
     """Eigenbelege ohne Absender (11.09.2026): Zielordner über einen gelernten Objekt-Alias."""
 
-    ORDNER = VORHANDENE_ORDNER + ["U - Z", "U - Z\\Weidenstr. 8"]
-    ALIASE = {"Objekt: Weidenstr. 8": "U - Z\\Weidenstr. 8", "Stadtwerke Musterstadt": "Stadtwerke"}
+    ORDNER = VORHANDENE_ORDNER + ["U - Z", plattform.pfad("U - Z\\Weidenstr. 8")]
+    ALIASE = {"Objekt: Weidenstr. 8": plattform.pfad("U - Z\\Weidenstr. 8"), "Stadtwerke Musterstadt": "Stadtwerke"}
 
     def _eigenbeleg(self, **kw):
         antwort = _ki_antwort(title="Zählerstand Gas", tags=["Zählerstand"], absender="",
@@ -1543,7 +1602,7 @@ class TestEigenbelegeUeberObjekt(unittest.TestCase):
 
     def test_objekt_alias_ordnet_absenderlosen_beleg_zu(self):
         e = auto_pilot.baue_entscheidung("Zaehlerstand.pdf", self._eigenbeleg(), self.ORDNER, aliase=self.ALIASE)
-        self.assertEqual(e["zielordner"], "U - Z\\Weidenstr. 8")
+        self.assertEqual(e["zielordner"], plattform.pfad("U - Z\\Weidenstr. 8"))
         self.assertTrue(e["ordner_per_alias"])
         self.assertEqual(e["ordner_hinweis"], "Objekt")
         self.assertFalse(e["ordner_neu"])
@@ -1564,7 +1623,7 @@ class TestEigenbelegeUeberObjekt(unittest.TestCase):
         self.assertTrue(any(p.startswith("kein Zielordner und kein Absender erkannt")
                             and "Objekt 'Weidenstr. 8 Whg 4'" in p for p in e["probleme"]), e["probleme"])
         # Korrektur per Klick räumt genau dieses Problem weg
-        korrigiert = auto_pilot.wende_zielordner_an(e, "U - Z\\Weidenstr. 8", self.ORDNER)
+        korrigiert = auto_pilot.wende_zielordner_an(e, plattform.pfad("U - Z\\Weidenstr. 8"), self.ORDNER)
         self.assertTrue(korrigiert["sicher"], korrigiert["probleme"])
 
     def test_ohne_objekt_kein_wink(self):
@@ -1581,12 +1640,12 @@ class TestEigenbelegeUeberObjekt(unittest.TestCase):
         self.assertEqual(auto_pilot.alias_schluessel(ohne_absender), ("Objekt: Weidenstr. 8", "Objekt"))
         self.assertEqual(auto_pilot.alias_schluessel({"absender": "", "objekte": []}), ("", ""))
         # Objekt-Alias gilt nur für absenderlose Zeilen mit passendem Objekt
-        self.assertTrue(auto_pilot.alias_trifft(ohne_absender, "Objekt: Weidenstr. 8", "U - Z\\Weidenstr. 8"))
-        self.assertFalse(auto_pilot.alias_trifft(mit_absender, "Objekt: Weidenstr. 8", "U - Z\\Weidenstr. 8"))
-        self.assertFalse(auto_pilot.alias_trifft(anderes_objekt, "Objekt: Weidenstr. 8", "U - Z\\Weidenstr. 8"))
+        self.assertTrue(auto_pilot.alias_trifft(ohne_absender, "Objekt: Weidenstr. 8", plattform.pfad("U - Z\\Weidenstr. 8")))
+        self.assertFalse(auto_pilot.alias_trifft(mit_absender, "Objekt: Weidenstr. 8", plattform.pfad("U - Z\\Weidenstr. 8")))
+        self.assertFalse(auto_pilot.alias_trifft(anderes_objekt, "Objekt: Weidenstr. 8", plattform.pfad("U - Z\\Weidenstr. 8")))
         # Absender-Alias wie bisher nur über den Absender
-        self.assertTrue(auto_pilot.alias_trifft(mit_absender, "Gentilia", "A - B - C\\Gentilia"))
-        self.assertFalse(auto_pilot.alias_trifft(ohne_absender, "Gentilia", "A - B - C\\Gentilia"))
+        self.assertTrue(auto_pilot.alias_trifft(mit_absender, "Gentilia", plattform.pfad("A - B - C\\Gentilia")))
+        self.assertFalse(auto_pilot.alias_trifft(ohne_absender, "Gentilia", plattform.pfad("A - B - C\\Gentilia")))
 
 
 class TestUmbenennenUndOriginalname(TestFuehreEntscheidungAus):
@@ -1670,13 +1729,13 @@ class TestAdresszeileAlsAbsender(unittest.TestCase):
 
     def test_alias_auf_den_kern_macht_es_sicher(self):
         """Nach dem Zielordner-Klick: Alias-Schlüssel ist der Kern ohne Adresse - beim nächsten Brief greift er."""
-        ordner = VORHANDENE_ORDNER + ["A - B - C\\Bayerisches Landesamt für Steuern"]
+        ordner = VORHANDENE_ORDNER + [plattform.pfad("A - B - C\\Bayerisches Landesamt für Steuern")]
         e = auto_pilot.baue_entscheidung("dok.pdf", _ki_antwort(absender="Bay. LfSt, PF 0151 Straubing"), ordner)
         self.assertEqual(auto_pilot.alias_schluessel(e), ("Bay. LfSt", "Absender"))
-        aliase = {"Bay. LfSt": "A - B - C\\Bayerisches Landesamt für Steuern"}
+        aliase = {"Bay. LfSt": plattform.pfad("A - B - C\\Bayerisches Landesamt für Steuern")}
         e = auto_pilot.baue_entscheidung("dok.pdf", _ki_antwort(absender="Bay. LfSt, PF 0152 Straubing"), ordner, aliase=aliase)
         self.assertTrue(e["sicher"], e["probleme"])
-        self.assertEqual(e["zielordner"], "A - B - C\\Bayerisches Landesamt für Steuern")
+        self.assertEqual(e["zielordner"], plattform.pfad("A - B - C\\Bayerisches Landesamt für Steuern"))
         self.assertTrue(e["ordner_per_alias"])
 
     def test_adresse_ohne_kuerzel_bleibt_normaler_absender(self):
@@ -1697,10 +1756,10 @@ class TestDoppelordnerBremse(unittest.TestCase):
     lässt bei bloßer Ähnlichkeit den Menschen entscheiden.
     """
 
-    ORDNER = ["G - H - I", "G - H - I\\HKV", "S - T - U", "S - T - U\\WMV", "A - B - C",
-              "A - B - C\\Bayr. Landesamt f. Statistik", "A - B - C\\ELSTER",
-              "S - T - U\\Vivafone Kabel Deutschland", "S - T - U\\WZV Musterdorf",
-              "J - K - L", "J - K - L\\Kornmeier Landtechnik"]
+    ORDNER = ["G - H - I", plattform.pfad("G - H - I\\HKV"), "S - T - U", plattform.pfad("S - T - U\\WMV"), "A - B - C",
+              plattform.pfad("A - B - C\\Bayr. Landesamt f. Statistik"), plattform.pfad("A - B - C\\ELSTER"),
+              plattform.pfad("S - T - U\\Vivafone Kabel Deutschland"), plattform.pfad("S - T - U\\WZV Musterdorf"),
+              "J - K - L", plattform.pfad("J - K - L\\Kornmeier Landtechnik")]
 
     def _entscheidung(self, absender, ordnername=None):
         return auto_pilot.baue_entscheidung(
@@ -1708,8 +1767,8 @@ class TestDoppelordnerBremse(unittest.TestCase):
 
     # --- Stufe A: sicher zuordnen
     def test_kuerzel_ordner_trifft_gross_geschriebenes_wort(self):
-        self.assertEqual(auto_pilot.finde_passenden_ordner("HKV Versicherung AG", self.ORDNER), "G - H - I\\HKV")
-        self.assertEqual(auto_pilot.finde_passenden_ordner("WMV-Versicherung AG", self.ORDNER), "S - T - U\\WMV")
+        self.assertEqual(auto_pilot.finde_passenden_ordner("HKV Versicherung AG", self.ORDNER), plattform.pfad("G - H - I\\HKV"))
+        self.assertEqual(auto_pilot.finde_passenden_ordner("WMV-Versicherung AG", self.ORDNER), plattform.pfad("S - T - U\\WMV"))
 
     def test_kuerzel_klein_geschrieben_oder_im_wort_trifft_nicht(self):
         self.assertIsNone(auto_pilot.finde_passenden_ordner("Hkv-Fanclub Musterstadt", self.ORDNER))
@@ -1719,25 +1778,25 @@ class TestDoppelordnerBremse(unittest.TestCase):
         self.assertIsNone(auto_pilot.finde_passenden_ordner("Muster AG", ["AG"]))
 
     def test_exakter_kurzer_name_trifft(self):
-        self.assertEqual(auto_pilot.finde_passenden_ordner("WMV", self.ORDNER), "S - T - U\\WMV")
+        self.assertEqual(auto_pilot.finde_passenden_ordner("WMV", self.ORDNER), plattform.pfad("S - T - U\\WMV"))
         e = self._entscheidung("WMV")
-        self.assertEqual(e["zielordner"], "S - T - U\\WMV")
+        self.assertEqual(e["zielordner"], plattform.pfad("S - T - U\\WMV"))
         self.assertFalse(e["ordner_neu"])
 
     def test_abgekuerzter_ordnername_trifft_ausgeschriebenen_absender(self):
         self.assertEqual(auto_pilot.finde_passenden_ordner("Bayerisches Landesamt für Statistik", self.ORDNER),
-                         "A - B - C\\Bayr. Landesamt f. Statistik")
+                         plattform.pfad("A - B - C\\Bayr. Landesamt f. Statistik"))
 
     def test_abgekuerzter_ordnername_braucht_alle_vollen_woerter(self):
         # 'Landesamt' allein reicht nicht - sonst landete die Steuer-Post bei der Statistik
         self.assertIsNone(auto_pilot.finde_passenden_ordner("Bayerisches Landesamt für Steuern",
-                                                            ["A - B - C\\Bayr. Landesamt f. Statistik"]))
+                                                            [plattform.pfad("A - B - C\\Bayr. Landesamt f. Statistik")]))
 
     # --- Stufe B: ähnlich -> Mensch entscheidet
     def test_aehnlicher_ordner_statt_doppelordner(self):
-        for absender, erwartet in (("Vivafone Deutschland GmbH", "S - T - U\\Vivafone Kabel Deutschland"),
-                                   ("ElsterOnline", "A - B - C\\ELSTER"),
-                                   ("Kornmair Landtechnik", "J - K - L\\Kornmeier Landtechnik")):
+        for absender, erwartet in (("Vivafone Deutschland GmbH", plattform.pfad("S - T - U\\Vivafone Kabel Deutschland")),
+                                   ("ElsterOnline", plattform.pfad("A - B - C\\ELSTER")),
+                                   ("Kornmair Landtechnik", plattform.pfad("J - K - L\\Kornmeier Landtechnik"))):
             e = self._entscheidung(absender)
             self.assertFalse(e["sicher"], absender)
             self.assertFalse(e["ordner_neu"], absender)
@@ -1761,7 +1820,7 @@ class TestDoppelordnerBremse(unittest.TestCase):
     def test_bester_kandidat_nach_anteil(self):
         # ELSTER (1 von 1 Wort) schlägt 'Bayr. Landesamt f. Statistik' (1 von 2)
         self.assertEqual(auto_pilot.finde_aehnlichen_ordner(
-            ["Bayerisches Landesamt für Steuern Zentralstelle ElsterOnline"], self.ORDNER), "A - B - C\\ELSTER")
+            ["Bayerisches Landesamt für Steuern Zentralstelle ElsterOnline"], self.ORDNER), plattform.pfad("A - B - C\\ELSTER"))
 
     def test_ohne_aehnlichkeit_entsteht_der_neue_ordner_wie_bisher(self):
         e = self._entscheidung("Musterfirma Beispiel GmbH")
@@ -1784,72 +1843,75 @@ class TestDoppelordnerBremse(unittest.TestCase):
     def test_tippfehler_allein_reicht_nicht(self):
         # Betatest-Korpus: 'Bayerische Landesbrandversicherung' bekam 'die Bayrische' vorgeschlagen
         self.assertIsNone(auto_pilot.finde_aehnlichen_ordner(
-            ["Bayerische Landesbrandversicherung AG"], ["A - B - C\\die Bayrische"]))
+            ["Bayerische Landesbrandversicherung AG"], [plattform.pfad("A - B - C\\die Bayrische")]))
 
-    def test_gattungswort_bremst_aber_waehlt_den_neuen_ordner_vor(self):
+    def test_gattungswort_allein_bremst_sonst_eigener_ordner(self):
         # Release-Check v0.9.21: in einer frischen Sammlung bekam 'Versicherungskasse Musterland'
         # 'HKV Versicherung AG' vorgewählt - 'Versicherung' ist nur ein Gattungswort
-        ordner = ["F - G - H", "F - G - H\\HKV Versicherung AG", "U - V - W"]
+        ordner = ["F - G - H", plattform.pfad("F - G - H\\HKV Versicherung AG"), "U - V - W"]
         self.assertEqual(auto_pilot.finde_aehnlichen_ordner(["Versicherungskasse Musterland"], ordner),
-                         "F - G - H\\HKV Versicherung AG")
+                         plattform.pfad("F - G - H\\HKV Versicherung AG"))
         self.assertIsNone(auto_pilot.finde_aehnlichen_ordner(["Versicherungskasse Musterland"], ordner,
                                                              ohne_gattungswoerter=True))
-        # Steckt der Name ganz im Ordner, bremst es weiter, aber der neue Ordner ist vorgewählt
-        ordner = ["F - G - H", "F - G - H\\HKV Versicherung AG", "U - V - W"]
+        # Besteht der Name nur aus dem Gattungswort, bremst es weiter, aber der neue Ordner ist vorgewählt
+        ordner = ["F - G - H", plattform.pfad("F - G - H\\HKV Versicherung AG"), "U - V - W"]
         e = auto_pilot.baue_entscheidung("dok.pdf", _ki_antwort(absender="Versicherung", ordnername="Versicherung"),
                                          ordner)
         self.assertFalse(e["sicher"])
         self.assertTrue(e["ordner_neu"])
-        self.assertEqual(e["zielordner"], "U - V - W\\Versicherung")
-        self.assertTrue(any(p.startswith("Ähnlicher Ordner vorhanden: 'F - G - H\\HKV Versicherung AG'")
+        self.assertEqual(e["zielordner"], plattform.pfad("U - V - W\\Versicherung"))
+        self.assertTrue(any(p.startswith(plattform.pfad("Ähnlicher Ordner vorhanden: 'F - G - H\\HKV Versicherung AG'"))
                             for p in e["probleme"]), e["probleme"])
-        # Zwei Namen mit nur dem Gattungswort gemeinsam: Rückfrage, der neue Ordner ist vorgewählt (FALLSTRICKE #83;
-        # vom 05.11. bis 14.11.2026 ohne Rückfrage, zurückgenommen mit FALLSTRICKE #129)
+        # Zwei Namen mit nur dem Gattungswort gemeinsam: eigener Ordner ohne Rückfrage (Peter 02.12.2026, V2,
+        # FALLSTRICKE #156; bis dahin Rückfrage mit dem neuen Ordner vorgewählt, FALLSTRICKE #83/#129)
         e = auto_pilot.baue_entscheidung(
             "dok.pdf", _ki_antwort(absender="Versicherungskasse Musterland", ordnername="Versicherungskasse Musterland"),
             ordner)
-        self.assertFalse(e["sicher"])
+        self.assertTrue(e["sicher"], e["probleme"])
+        self.assertTrue(e["ordner_hinweis"].startswith("neu, eigenständig neben"), e["ordner_hinweis"])
         self.assertTrue(e["ordner_neu"])
-        self.assertEqual(e["zielordner"], "U - V - W\\Versicherungskasse Musterland")
+        self.assertEqual(e["zielordner"], plattform.pfad("U - V - W\\Versicherungskasse Musterland"))
 
     def test_herkunftswort_waehlt_nicht_vor(self):
         # Nachtlauf 28.10.2026: Zensus-Briefe bekamen die Landesbrandversicherung vorgewählt
-        ordner = ["A - B - C", "A - B - C\\Bayerische Landesbrandversicherung"]
+        ordner = ["A - B - C", plattform.pfad("A - B - C\\Bayerische Landesbrandversicherung")]
         self.assertIsNone(auto_pilot.finde_aehnlichen_ordner(["Bayerisches Landesamt für Statistik"], ordner,
                                                              ohne_gattungswoerter=True))
         # Klammerzusatz ist Beschreibung, kein Name
-        kaminkehrer = ["K - L - M", "K - L - M\\Kehrmann, Fritz (Kaminkehrer)"]
+        kaminkehrer = ["K - L - M", plattform.pfad("K - L - M\\Kehrmann, Fritz (Kaminkehrer)")]
         self.assertEqual(auto_pilot.finde_aehnlichen_ordner(["Max Mustermann, Kaminkehrermeister"], kaminkehrer),
-                         "K - L - M\\Kehrmann, Fritz (Kaminkehrer)")
+                         plattform.pfad("K - L - M\\Kehrmann, Fritz (Kaminkehrer)"))
         self.assertIsNone(auto_pilot.finde_aehnlichen_ordner(["Max Mustermann, Kaminkehrermeister"], kaminkehrer,
                                                              ohne_gattungswoerter=True))
         # ... ein echtes Unterscheidungswort wählt weiter vor
         self.assertEqual(auto_pilot.finde_aehnlichen_ordner(["Landesbrandversicherung Bayern"], ordner,
                                                             ohne_gattungswoerter=True),
-                         "A - B - C\\Bayerische Landesbrandversicherung")
+                         plattform.pfad("A - B - C\\Bayerische Landesbrandversicherung"))
 
     def test_ort_des_dokuments_waehlt_nicht_vor(self):
         # Rest von FALLSTRICKE #83: in einer frischen Sammlung bekam jeder '… Musterstadt' den
         # ersten Musterstadt-Ordner vorgewählt, solange der Ort erst in EINEM Ordner stand
-        ordner = ["A - B - C", "A - B - C\\Bürgerbüro Musterstadt", "L - M - N"]
+        ordner = ["A - B - C", plattform.pfad("A - B - C\\Bürgerbüro Musterstadt"), "L - M - N"]
         e = auto_pilot.baue_entscheidung(
             "dok.pdf", _ki_antwort(absender="Landratsamt Musterstadt", ordnername="Landratsamt Musterstadt",
                                    ort="12345 Musterstadt"), ordner)
-        self.assertFalse(e["sicher"])   # die Bremse bleibt
+        self.assertTrue(e["sicher"], e["probleme"])   # nur über den Ort ähnlich: eigener Ordner (Peter 02.12.2026, V2)
         self.assertTrue(e["ordner_neu"])
-        self.assertEqual(e["zielordner"], "L - M - N\\Landratsamt Musterstadt")
-        # ohne Ortsangabe der KI bleibt es bei der Vorwahl, ein echtes Namenswort wählt weiter vor
+        self.assertEqual(e["zielordner"], plattform.pfad("L - M - N\\Landratsamt Musterstadt"))
+        # ohne Ortsangabe der KI gäbe es die Vorwahl - aber beide haben ein eigenes Wort (Landratsamt/Bürgerbüro), also
+        # eigenständig: eigener Ordner (Peter 02.12.2026, V2); ein echtes Namenswort wählt weiter vor
         e = auto_pilot.baue_entscheidung(
             "dok.pdf", _ki_antwort(absender="Landratsamt Musterstadt", ordnername="Landratsamt Musterstadt"), ordner)
-        self.assertEqual(e["zielordner"], "A - B - C\\Bürgerbüro Musterstadt")
+        self.assertTrue(e["sicher"], e["probleme"])
+        self.assertEqual(e["zielordner"], plattform.pfad("L - M - N\\Landratsamt Musterstadt"))
         self.assertEqual(auto_pilot.finde_aehnlichen_ordner(
             ["Bürgerbüro der Stadt"], ordner, ohne_gattungswoerter=True, ortswoerter={"musterstadt"}),
-            "A - B - C\\Bürgerbüro Musterstadt")
+            plattform.pfad("A - B - C\\Bürgerbüro Musterstadt"))
 
     def test_gemerkte_orte_waehlen_nicht_vor(self):
         # Peter 29.10.2026: Orte, die die KI in früheren Dokumenten des Laufs gelesen hat, zählen
         # ebenfalls nicht - auch wenn dieses Dokument selbst keinen Ort nennt
-        ordner = ["A - B - C", "A - B - C\\Bürgerbüro Musterstadt", "L - M - N"]
+        ordner = ["A - B - C", plattform.pfad("A - B - C\\Bürgerbüro Musterstadt"), "L - M - N"]
         orte = set()
         auto_pilot.merke_orte(orte, {"ki_antwort": _ki_antwort(ort="12345 Musterstadt")})
         auto_pilot.merke_orte(orte, {"ki_antwort": _ki_antwort(ort="Au")})   # zu kurz, zählt nie
@@ -1858,14 +1920,61 @@ class TestDoppelordnerBremse(unittest.TestCase):
         e = auto_pilot.baue_entscheidung(
             "dok.pdf", _ki_antwort(absender="Landratsamt Musterstadt", ordnername="Landratsamt Musterstadt"),
             ordner, orte=orte)
-        self.assertFalse(e["sicher"])
-        self.assertEqual(e["zielordner"], "L - M - N\\Landratsamt Musterstadt")
+        self.assertTrue(e["sicher"], e["probleme"])   # nur über den Ort ähnlich: eigener Ordner (Peter 02.12.2026, V2)
+        self.assertEqual(e["zielordner"], plattform.pfad("L - M - N\\Landratsamt Musterstadt"))
         # über die Stapel-Bausteine gereicht
         gelesen = {"pdf_path": "dok.pdf", "schreibschutz": None, "png": b"x",
                    "ki_antwort": _ki_antwort(absender="Landratsamt Musterstadt",
                                              ordnername="Landratsamt Musterstadt")}
         e = auto_pilot.entscheide_im_stapel(gelesen, ordner, "http://x", orte=orte)
-        self.assertEqual(e["zielordner"], "L - M - N\\Landratsamt Musterstadt")
+        self.assertEqual(e["zielordner"], plattform.pfad("L - M - N\\Landratsamt Musterstadt"))
+
+
+class TestEigenstaendigeFirma(unittest.TestCase):
+    """Peter 02.12.2026 nach dem Trockenlauf (V2, FALLSTRICKE #156): 'Brunnen Apotheke' neben 'Flora Apotheke' sind
+    eigenständige Firmen - eigener Ordner ohne Rückfrage, verknüpfen notfalls später von Hand. Dieselbe Firma in
+    anderer Schreibweise fragt weiter (sonst im Bestand still falsch, FALLSTRICKE #129)."""
+
+    def test_beispiele(self):
+        for neu, alt, erwartet in (("Brunnen Apotheke", "Flora Apotheke", True),
+                                   ("Stadtwerke Musterstadt", "Stadtwerke Beispielstadt", True),
+                                   ("M-net Telekom", "Deutsche Telekom", False),            # 'Deutsche' ist Gattungswort
+                                   ("Telekom Deutschland GmbH", "Deutsche Telekom", False),
+                                   ("Telekom", "Deutsche Telekom", False),                  # nur eine Seite hat eigenes
+                                   ("Zweckverband Musterdorf", "WZV Musterdorf", False),    # Abkürzung ohne Vokal
+                                   ("Kehrer, Fritz (Kaminkehrer)", "Kehrler Fritz", False),     # ein Buchstabe Lesefehler
+                                   ("Vivafone Deutschland GmbH", "Vivafone Kabel Deutschland", False)):
+            self.assertEqual(auto_pilot.eigenstaendige_firma([neu], plattform.pfad("A - B - C\\" + alt)), erwartet,
+                             (neu, alt))
+
+    def test_absender_zaehlt_mit(self):
+        """Hat der vorhandene Ordner ein Wort, das nur im Absender steht, ist es keine eigenständige Firma."""
+        self.assertTrue(auto_pilot.eigenstaendige_firma(["Musterwerk Beispielhausen"], "Musterwerk Lindenau"))
+        self.assertFalse(auto_pilot.eigenstaendige_firma(["Musterwerk Lindenau GmbH", "Musterwerk Beispielhausen"],
+                                                         "Musterwerk Lindenau"))
+
+    def test_nur_der_ordnername_zaehlt(self):
+        """Der übergeordnete Ordner ('Steuerberater') ist kein eigenes Wort der Firma."""
+        self.assertFalse(auto_pilot.eigenstaendige_firma(["Flora Apotheke Mitte"],
+                                                         plattform.pfad("Steuerberater\\Flora Apotheke")))
+
+    def test_nur_gattungswoerter(self):
+        self.assertTrue(auto_pilot.nur_gattungswoerter("Deutsche Versicherung"))
+        self.assertFalse(auto_pilot.nur_gattungswoerter("Versicherungskasse Musterland"))
+
+    def test_ablage_eigener_ordner_ohne_rueckfrage(self):
+        ordner = ["A - B - C", plattform.pfad("A - B - C\\Flora Apotheke")]
+        e = auto_pilot.baue_entscheidung(
+            "dok.pdf", _ki_antwort(absender="Brunnen Apotheke", ordnername="Brunnen Apotheke"), ordner)
+        self.assertTrue(e["sicher"], e["probleme"])
+        self.assertTrue(e["ordner_neu"])
+        self.assertEqual(e["zielordner"], plattform.pfad("A - B - C\\Brunnen Apotheke"))
+        # dieselbe Firma anders geschrieben: Rückfrage, der vorhandene Ordner ist vorgewählt
+        ordner = ["S - T - U", plattform.pfad("S - T - U\\Deutsche Telekom")]
+        e = auto_pilot.baue_entscheidung(
+            "dok.pdf", _ki_antwort(absender="Telekom Deutschland GmbH", ordnername="Telekom Deutschland"), ordner)
+        self.assertFalse(e["sicher"])
+        self.assertEqual(e["zielordner"], plattform.pfad("S - T - U\\Deutsche Telekom"))
 
 
 class TestZweitmeinungOrdnerwahl(unittest.TestCase):
@@ -1875,12 +1984,12 @@ class TestZweitmeinungOrdnerwahl(unittest.TestCase):
     der nur an der Ordnerwahl hing. Die KI schlägt vor, der Code entscheidet.
     """
 
-    ORDNER = ["A - B - C", "A - B - C\\Gentilia", "S - T - U", "S - T - U\\Stadtwerke", "[0-9]", "_Anderes"]
+    ORDNER = ["A - B - C", plattform.pfad("A - B - C\\Gentilia"), "S - T - U", plattform.pfad("S - T - U\\Stadtwerke"), "[0-9]", "_Anderes"]
 
     def _sicher(self):
         e = auto_pilot.baue_entscheidung("dok.pdf", _ki_antwort(), self.ORDNER)
         self.assertTrue(e["sicher"])
-        self.assertEqual(e["zielordner"], "A - B - C\\Gentilia")
+        self.assertEqual(e["zielordner"], plattform.pfad("A - B - C\\Gentilia"))
         return e
 
     def _nur_ordner_unsicher(self):
@@ -1891,34 +2000,34 @@ class TestZweitmeinungOrdnerwahl(unittest.TestCase):
 
     def test_buchstabengruppen_sind_keine_kandidaten(self):
         self.assertEqual(auto_pilot.ordner_fuer_zweitmeinung(self.ORDNER),
-                         ["A - B - C\\Gentilia", "S - T - U\\Stadtwerke", "_Anderes"])
+                         [plattform.pfad("A - B - C\\Gentilia"), plattform.pfad("S - T - U\\Stadtwerke"), "_Anderes"])
 
     def test_deutlicher_widerspruch_sperrt_die_sichere_ablage(self):
         neu = auto_pilot.wende_zweitmeinung_an(
-            self._sicher(), [("S - T - U\\Stadtwerke", 0.91), ("A - B - C\\Gentilia", 0.3)], self.ORDNER)
+            self._sicher(), [(plattform.pfad("S - T - U\\Stadtwerke"), 0.91), (plattform.pfad("A - B - C\\Gentilia"), 0.3)], self.ORDNER)
         self.assertFalse(neu["sicher"])
         self.assertEqual(neu["neuer_dateiname"], "")
         # Der Ordner der Logik bleibt vorgewählt, der Vorschlag der KI steht im Hinweis
-        self.assertEqual(neu["zielordner"], "A - B - C\\Gentilia")
-        self.assertIn("S - T - U\\Stadtwerke", neu["probleme"][-1])
+        self.assertEqual(neu["zielordner"], plattform.pfad("A - B - C\\Gentilia"))
+        self.assertIn(plattform.pfad("S - T - U\\Stadtwerke"), neu["probleme"][-1])
 
     def test_zustimmung_oder_schwacher_widerspruch_aendert_nichts(self):
         e = self._sicher()
-        self.assertIs(auto_pilot.wende_zweitmeinung_an(e, [("A - B - C\\Gentilia", 0.99)], self.ORDNER), e)
-        self.assertIs(auto_pilot.wende_zweitmeinung_an(e, [("S - T - U\\Stadtwerke", 0.7)], self.ORDNER), e)
+        self.assertIs(auto_pilot.wende_zweitmeinung_an(e, [(plattform.pfad("A - B - C\\Gentilia"), 0.99)], self.ORDNER), e)
+        self.assertIs(auto_pilot.wende_zweitmeinung_an(e, [(plattform.pfad("S - T - U\\Stadtwerke"), 0.7)], self.ORDNER), e)
         self.assertIs(auto_pilot.wende_zweitmeinung_an(e, [], self.ORDNER), e)
 
     def test_zielordner_klick_raeumt_den_widerspruch_weg(self):
         gesperrt = auto_pilot.wende_zweitmeinung_an(
-            self._sicher(), [("S - T - U\\Stadtwerke", 0.95), ("A - B - C\\Gentilia", 0.1)], self.ORDNER)
+            self._sicher(), [(plattform.pfad("S - T - U\\Stadtwerke"), 0.95), (plattform.pfad("A - B - C\\Gentilia"), 0.1)], self.ORDNER)
         bestaetigt = auto_pilot.wende_zielordner_an(gesperrt, gesperrt["zielordner"], self.ORDNER)
         self.assertTrue(bestaetigt["sicher"])
 
     def test_sehr_sichere_ki_klaert_einen_reinen_ordnerfall(self):
         neu = auto_pilot.wende_zweitmeinung_an(
-            self._nur_ordner_unsicher(), [("S - T - U\\Stadtwerke", 0.97), ("_Anderes", 0.5)], self.ORDNER)
+            self._nur_ordner_unsicher(), [(plattform.pfad("S - T - U\\Stadtwerke"), 0.97), ("_Anderes", 0.5)], self.ORDNER)
         self.assertTrue(neu["sicher"])
-        self.assertEqual(neu["zielordner"], "S - T - U\\Stadtwerke")
+        self.assertEqual(neu["zielordner"], plattform.pfad("S - T - U\\Stadtwerke"))
         self.assertFalse(neu["ordner_neu"])
         self.assertEqual(neu["ordner_hinweis"], auto_pilot.ZWEITMEINUNG_HINWEIS)
         self.assertFalse(neu["ordner_per_alias"])
@@ -1927,23 +2036,23 @@ class TestZweitmeinungOrdnerwahl(unittest.TestCase):
     def test_ohne_klaren_abstand_oder_unter_der_schwelle_bleibt_es_unsicher(self):
         e = self._nur_ordner_unsicher()
         self.assertIs(auto_pilot.wende_zweitmeinung_an(
-            e, [("S - T - U\\Stadtwerke", 0.97), ("_Anderes", 0.9)], self.ORDNER), e)
+            e, [(plattform.pfad("S - T - U\\Stadtwerke"), 0.97), ("_Anderes", 0.9)], self.ORDNER), e)
         self.assertIs(auto_pilot.wende_zweitmeinung_an(
-            e, [("S - T - U\\Stadtwerke", 0.9), ("_Anderes", 0.1)], self.ORDNER), e)
+            e, [(plattform.pfad("S - T - U\\Stadtwerke"), 0.9), ("_Anderes", 0.1)], self.ORDNER), e)
 
     def test_andere_probleme_bleiben_bestehen(self):
         # Ohne Datum gibt es keinen Dateinamen - daran ändert auch der richtige Ordner nichts
         e = auto_pilot.baue_entscheidung("dok.pdf", _ki_antwort(absender="", ordnername="KM", datum=""), self.ORDNER)
-        neu = auto_pilot.wende_zweitmeinung_an(e, [("S - T - U\\Stadtwerke", 0.99), ("_Anderes", 0.1)], self.ORDNER)
-        self.assertEqual(neu["zielordner"], "S - T - U\\Stadtwerke")
+        neu = auto_pilot.wende_zweitmeinung_an(e, [(plattform.pfad("S - T - U\\Stadtwerke"), 0.99), ("_Anderes", 0.1)], self.ORDNER)
+        self.assertEqual(neu["zielordner"], plattform.pfad("S - T - U\\Stadtwerke"))
         self.assertFalse(neu["sicher"])
         e_nur_datum = dict(self._sicher(), sicher=False, probleme=[auto_pilot._PROBLEM_KEIN_DATUM])
         self.assertIs(auto_pilot.wende_zweitmeinung_an(
-            e_nur_datum, [("S - T - U\\Stadtwerke", 0.99), ("_Anderes", 0.1)], self.ORDNER), e_nur_datum)
+            e_nur_datum, [(plattform.pfad("S - T - U\\Stadtwerke"), 0.99), ("_Anderes", 0.1)], self.ORDNER), e_nur_datum)
 
     def test_alias_ordner_bleibt_unberuehrt(self):
         e = dict(self._sicher(), ordner_per_alias=True)
-        self.assertIs(auto_pilot.wende_zweitmeinung_an(e, [("S - T - U\\Stadtwerke", 0.99)], self.ORDNER), e)
+        self.assertIs(auto_pilot.wende_zweitmeinung_an(e, [(plattform.pfad("S - T - U\\Stadtwerke"), 0.99)], self.ORDNER), e)
 
     def test_analysiere_dokument_holt_die_zweitmeinung_nur_mit_modell(self):
         from unittest.mock import patch
@@ -1951,7 +2060,7 @@ class TestZweitmeinungOrdnerwahl(unittest.TestCase):
                 patch("auto_pilot.PDFHandler.render_page_png", return_value=b"png"), \
                 patch("ollama_client.suggest_filing", return_value=_ki_antwort()), \
                 patch("ollama_client.waehle_ordner",
-                      return_value=[("S - T - U\\Stadtwerke", 0.9), ("A - B - C\\Gentilia", 0.1)]) as wahl:
+                      return_value=[(plattform.pfad("S - T - U\\Stadtwerke"), 0.9), (plattform.pfad("A - B - C\\Gentilia"), 0.1)]) as wahl:
             ohne = auto_pilot.analysiere_dokument("dok.pdf", [], self.ORDNER, "http://x", "m")
             mit = auto_pilot.analysiere_dokument("dok.pdf", [], self.ORDNER, "http://x", "m",
                                                  entscheidungsmodell="clef-flash:9b")
@@ -1978,6 +2087,7 @@ class TestZweitmeinungOrdnerwahl(unittest.TestCase):
         with patch("auto_pilot.PDFHandler.get_write_protection", return_value=None), \
                 patch("auto_pilot.PDFHandler.render_page_png", return_value=b"png"), \
                 patch("ollama_client.suggest_filing", return_value=_ki_antwort(datum="")), \
+                patch("ollama_client.lies_art", return_value=("Brief", "")), \
                 patch("ollama_client.waehle_ordner") as wahl:
             auto_pilot.analysiere_dokument("dok.pdf", [], self.ORDNER, "http://x", "m",
                                            entscheidungsmodell="clef-flash:9b")
@@ -2014,7 +2124,7 @@ class TestZweitmeinungOrdnerwahl(unittest.TestCase):
                 patch("auto_pilot.PDFHandler.render_page_png", return_value=b"png"), \
                 patch("ollama_client.suggest_filing", return_value=_ki_antwort()), \
                 patch("ollama_client.waehle_ordner",
-                      return_value=[("S - T - U\\Stadtwerke", 0.9), ("A - B - C\\Gentilia", 0.1)]) as wahl:
+                      return_value=[(plattform.pfad("S - T - U\\Stadtwerke"), 0.9), (plattform.pfad("A - B - C\\Gentilia"), 0.1)]) as wahl:
             gelesen = auto_pilot.lies_dokument("dok.pdf", [], "http://x", "m")
             rangliste = auto_pilot.hole_zweitmeinung(gelesen, self.ORDNER, "http://x", "clef-flash:9b")
             e = auto_pilot.entscheide_gelesen(gelesen, self.ORDNER, "http://x",
@@ -2041,14 +2151,14 @@ class TestZweitmeinungOrdnerwahl(unittest.TestCase):
                 patch("auto_pilot.PDFHandler.render_page_png", return_value=b"png"), \
                 patch("ollama_client.suggest_filing", return_value=_ki_antwort()), \
                 patch("ollama_client.waehle_ordner",
-                      side_effect=[[("A - B - C\\Gentilia", 0.9)], OSError("weg")]) as wahl:
+                      side_effect=[[(plattform.pfad("A - B - C\\Gentilia"), 0.9)], OSError("weg")]) as wahl:
             stapel = [auto_pilot.lies_dokument(f"dok{i}.pdf", [], "http://x", "m") for i in range(2)]
             abgerufen = []
             ranglisten = auto_pilot.zweitmeinungen_fuer_stapel(stapel, self.ORDNER, "http://x", "clef-flash:9b",
                                                                vor_abruf=lambda g: abgerufen.append(g["pdf_path"]))
         self.assertEqual(wahl.call_count, 2)
         self.assertEqual(abgerufen, ["dok0.pdf", "dok1.pdf"])
-        self.assertEqual(ranglisten["dok0.pdf"], [("A - B - C\\Gentilia", 0.9)])
+        self.assertEqual(ranglisten["dok0.pdf"], [(plattform.pfad("A - B - C\\Gentilia"), 0.9)])
         self.assertIsInstance(ranglisten["dok1.pdf"], OSError)
         self.assertEqual(auto_pilot.zweitmeinungen_fuer_stapel(stapel, self.ORDNER, "http://x", ""), {})
         self.assertEqual(auto_pilot.zweitmeinungen_fuer_stapel(stapel, self.ORDNER, "http://x", "clef",
@@ -2172,7 +2282,7 @@ class TestAblageGedaechtnis(unittest.TestCase):
     """Ablage-Gedächtnis (27.10.2026): Rangfolge Alias > Gedächtnis > Namensregeln, keine Zweitmeinung."""
 
     LBV = "Bayerische Landesbrandversicherung AG"
-    VKB = "S - Z\\Versicherungskasse Musterland"
+    VKB = plattform.pfad("S - Z\\Versicherungskasse Musterland")
     ORDNER = VORHANDENE_ORDNER + ["S - Z", VKB]
 
     def _gedaechtnis(self, ordner=None, stimmen=2):
@@ -2207,7 +2317,7 @@ class TestAblageGedaechtnis(unittest.TestCase):
 
     def test_verschwundener_ordner_zaehlt_nicht(self):
         e = auto_pilot.baue_entscheidung("x.pdf", _ki_antwort(absender=self.LBV), self.ORDNER,
-                                         gedaechtnis=self._gedaechtnis(ordner="S - Z\\Weg"))
+                                         gedaechtnis=self._gedaechtnis(ordner=plattform.pfad("S - Z\\Weg")))
         self.assertEqual(e["ordner_gedaechtnis"], 0)
 
     def test_zweitmeinung_laesst_gedaechtnis_stehen(self):
@@ -2238,3 +2348,247 @@ class TestAbsenderWirdEingebrannt(TestFuehreEntscheidungAus):
         e = auto_pilot.baue_entscheidung(self.pdf_path, _ki_antwort(absender="Gentilia", title=""), VORHANDENE_ORDNER)
         ergebnis = auto_pilot.fuehre_entscheidung_aus(e, self.master, self._verschieben)
         self.assertEqual(PDFHandler.get_metadata(ergebnis["neuer_pfad"])["KID_Absender"], "")
+
+
+class TestDatumWeitereSeiten(unittest.TestCase):
+    """Etappe 17 Schritt 1b (Peter 02.12.2026): ohne Datum auf Seite 1 noch Seite 2 - bis 10 Seiten. Die letzte Seite
+    lag in der Trockenlauf-Stichprobe 7-mal von 7 daneben und wird nicht gefragt."""
+
+    def _suche(self, seiten, antworten, ki_antwort=None):
+        ki_antwort = ki_antwort if ki_antwort is not None else _ki_antwort(datum="")
+        with patch("auto_pilot.PDFHandler.get_page_count", return_value=seiten), \
+                patch("auto_pilot.PDFHandler.render_page_png", side_effect=lambda p, page_number=0: f"s{page_number}"), \
+                patch("ollama_client.lies_datum", side_effect=antworten) as lesen:
+            neu = auto_pilot.datum_von_weiteren_seiten("dok.pdf", ki_antwort, "http://x", "m")
+        return neu, [c.args[0] for c in lesen.call_args_list]
+
+    def test_welche_seiten(self):
+        self.assertEqual(auto_pilot.weitere_datumsseiten(1), [])
+        self.assertEqual(auto_pilot.weitere_datumsseiten(2), [1])
+        self.assertEqual(auto_pilot.weitere_datumsseiten(3), [1])
+        self.assertEqual(auto_pilot.weitere_datumsseiten(10), [1])
+        self.assertEqual(auto_pilot.weitere_datumsseiten(11), [])     # Handbuch oder mehrere Briefe
+
+    def test_seite_2_reicht(self):
+        neu, gefragt = self._suche(5, ["12.03.2024"])
+        self.assertEqual((neu["datum"], neu["datum_seite"]), ("2024-03-12", 2))
+        self.assertEqual(gefragt, ["s1"])
+
+    def test_die_letzte_seite_wird_nicht_gefragt(self):
+        neu, gefragt = self._suche(5, ["", "2024-03-12"])
+        self.assertEqual(neu["datum"], "")
+        self.assertEqual(gefragt, ["s1"])
+
+    def test_unplausibles_datum_zaehlt_nicht(self):
+        for falsch in ("2099-01-01", "1890-05-05", "Juli"):
+            neu, gefragt = self._suche(3, [falsch])
+            self.assertEqual(neu["datum"], "", falsch)
+            self.assertTrue(neu["datum_seiten_gelesen"])
+            self.assertNotIn("datum_seite", neu)
+            self.assertEqual(gefragt, ["s1"])
+
+    def test_fragt_nur_ohne_datum_und_nur_einmal(self):
+        alt = _ki_antwort()
+        neu, gefragt = self._suche(5, [], ki_antwort=alt)
+        self.assertIs(neu, alt)
+        self.assertEqual(gefragt, [])
+        neu, gefragt = self._suche(5, [], ki_antwort=_ki_antwort(datum="", datum_seiten_gelesen=True))
+        self.assertEqual(gefragt, [])
+        for seiten in (1, 11, 120):
+            self.assertEqual(self._suche(seiten, [])[1], [], seiten)
+
+    def test_fehler_laesst_die_antwort_stehen(self):
+        with self.assertLogs("DocManager", "WARNING"):
+            neu, gefragt = self._suche(4, OSError("weg"))
+        self.assertEqual(neu["datum"], "")
+        self.assertEqual(gefragt, ["s1"])
+
+    def test_lies_dokument_entscheidet_mit_dem_datum_von_seite_2(self):
+        with patch("auto_pilot.PDFHandler.get_write_protection", return_value=None), \
+                patch("auto_pilot.PDFHandler.get_page_count", return_value=3), \
+                patch("auto_pilot.PDFHandler.render_page_png", return_value=b"png"), \
+                patch("ollama_client.suggest_filing", return_value=_ki_antwort(datum="")), \
+                patch("ollama_client.lies_datum", return_value="2024-03-12"):
+            gelesen = auto_pilot.lies_dokument("dok.pdf", [], "http://x", "m")
+            e = auto_pilot.entscheide_gelesen(gelesen, VORHANDENE_ORDNER, "http://x")
+        self.assertEqual(e["datum"], "2024-03-12")
+        self.assertNotIn(auto_pilot._PROBLEM_KEIN_DATUM, e["probleme"])
+
+
+class TestDokumentart(unittest.TestCase):
+    """Etappe 17 Schritt 1b Punkt 3 (KONZEPT_DOKUMENTART, Peter 02.12.2026): Anleitungen flach nach „Anleitungen“,
+    Info und Werbung ohne Tagesdatum mit dem Monat aus dem Dokument, sonst mit dem Eingangsdatum."""
+
+    def _e(self, art, hinweise=None, **ki):
+        antwort = _ki_antwort(art=art, **dict({"datum": ""}, **ki))
+        return auto_pilot.baue_entscheidung("scan.pdf", antwort, VORHANDENE_ORDNER, art_hinweise=hinweise)
+
+    def test_fragt_nur_wo_es_die_ablage_aendert(self):
+        def frage(ki, seiten, fehler=None):
+            with patch("auto_pilot.PDFHandler.get_page_count", return_value=seiten), \
+                    patch("ollama_client.lies_art", side_effect=fehler, return_value=("Info", "2019-05")) as lesen:
+                return auto_pilot.dokumentart_erfragen("dok.pdf", ki, b"png", "http://x", "m"), lesen.call_count
+        mit_datum = _ki_antwort()
+        self.assertEqual(frage(mit_datum, 3), (mit_datum, 0))
+        neu, n = frage(mit_datum, 11)                                 # Handbuch mit Datum auf dem Deckblatt
+        self.assertEqual((neu["art"], neu["art_monat"], n), ("Info", "2019-05", 1))
+        neu, n = frage(_ki_antwort(datum=""), 1)
+        self.assertEqual((neu["art"], n), ("Info", 1))
+        schon = _ki_antwort(datum="", art="")                          # Lesung vom NAS: schon gefragt
+        self.assertEqual(frage(schon, 3), (schon, 0))
+        with self.assertLogs("DocManager", "WARNING"):
+            neu, n = frage(_ki_antwort(datum=""), 3, fehler=OSError("weg"))
+        self.assertNotIn("art", neu)
+
+    def test_anleitung_mit_beleg_flach_in_den_hauptordner(self):
+        for hinweise in ({"anleitungswort": True, "seiten": 2}, {"anleitungswort": False, "seiten": 11}):
+            # Absender Gentilia hätte einen vorhandenen Ordner - die Anleitung geht trotzdem nach „Anleitungen“
+            e = self._e("Anleitung", hinweise, datum="2019-03-01")
+            self.assertTrue(e["sicher"], e["probleme"])
+            self.assertEqual((e["zielordner"], e["datum"], e["neuer_dateiname"]),
+                             (auto_pilot.ANLEITUNGEN_ORDNER, "", "Beitragsrechnung Haftpflichtversicherung.pdf"))
+            self.assertTrue(e["ordner_sammel"])                       # kein Gedächtnis, Steckbrief, Zweitmeinung
+            self.assertFalse(e["ordner_per_alias"])                   # kein Alias - das Protokoll sagte sonst „per Alias“
+            self.assertFalse(auto_pilot.braucht_zweitmeinung(e))
+
+    def test_anleitung_ohne_beleg_bleibt_unsicher(self):
+        e = self._e("Anleitung", {"anleitungswort": False, "seiten": 4})
+        self.assertFalse(e["sicher"])
+        self.assertTrue(any(p.startswith(auto_pilot._PROBLEM_ANLEITUNG) for p in e["probleme"]))
+        self.assertIn(auto_pilot._PROBLEM_KEIN_DATUM, e["probleme"])
+        self.assertNotEqual(e["zielordner"], auto_pilot.ANLEITUNGEN_ORDNER)
+
+    def test_info_und_werbung_mit_dem_monat_aus_dem_dokument(self):
+        for art in ("Info", "Werbung"):
+            e = self._e(art, {"monate": {"2019-05", "2003-01"}, "scantag": "2024-03-12"}, art_monat="2019-05")
+            self.assertTrue(e["sicher"], e["probleme"])
+            self.assertEqual((e["datum"], e["datum_herkunft"], e["zielordner"]), ("2019-05-01", "Monat", plattform.pfad("A - B - C\\Gentilia")))
+        # ohne Textebene gibt es keine Gegenprobe
+        self.assertEqual(self._e("Info", {"monate": None}, art_monat="2019-05")["datum"], "2019-05-01")
+
+    def test_sonst_das_eingangsdatum(self):
+        # Monat nicht in der Textebene, ungültig oder fehlt: Eingangsdatum
+        for monat, monate in (("2019-05", {"2020-01"}), ("2019-13", None), ("", None), ("2099-01", None)):
+            e = self._e("Info", {"monate": monate, "scantag": "2024-03-12"}, art_monat=monat)
+            self.assertEqual((e["datum"], e["datum_herkunft"]), ("2024-03-12", "Eingangsdatum"), monat)
+            self.assertTrue(e["sicher"])
+        e = self._e("Info", {"monate": None, "scantag": ""})
+        self.assertFalse(e["sicher"])
+        self.assertIn(auto_pilot._PROBLEM_KEIN_DATUM, e["probleme"])
+
+    def test_bremse_kein_eingangsdatum_mit_persoenlichem_empfaenger(self):
+        """Peter 03.12.2026 „passt, mit Bremse“: eine persönliche Unterlage bekommt nicht still das Eingangsdatum."""
+        hinweise = {"monate": {"2019-05"}, "scantag": "2024-03-12"}
+        e = self._e("Info", hinweise, empfaenger="Max Mustermann")
+        self.assertFalse(e["sicher"])
+        self.assertEqual((e["datum"], e["datum_herkunft"]), ("", ""))
+        self.assertIn(auto_pilot._PROBLEM_KEIN_DATUM, e["probleme"])
+        # der Monat aus dem Dokument gilt trotzdem - er steht auf dem Dokument selbst
+        e = self._e("Info", hinweise, empfaenger="Max Mustermann", art_monat="2019-05")
+        self.assertEqual((e["datum"], e["datum_herkunft"]), ("2019-05-01", "Monat"))
+        self.assertEqual(self._e("Werbung", hinweise, empfaenger="  ")["datum_herkunft"], "Eingangsdatum")
+
+    def test_brief_und_datum_bleiben_wie_sie_sind(self):
+        e = self._e("Brief", {"monate": {"2019-05"}, "scantag": "2024-03-12"}, art_monat="2019-05")
+        self.assertIn(auto_pilot._PROBLEM_KEIN_DATUM, e["probleme"])
+        e = self._e("Info", {"scantag": "2024-03-12"}, datum="2021-06-30")
+        self.assertEqual((e["datum"], e["datum_herkunft"]), ("2021-06-30", ""))
+        e = self._e("", None)
+        self.assertEqual((e["art"], e["datum_herkunft"]), ("", ""))
+
+    def test_hinweise_aus_der_textebene(self):
+        self.assertIsNone(auto_pilot.art_hinweise("dok.pdf", _ki_antwort(), "Bedienungsanleitung"))
+        with patch("auto_pilot.PDFHandler.get_page_count", return_value=4), \
+                patch("auto_pilot.PDFHandler.scan_tag", return_value="2024-03-12"):
+            h = auto_pilot.art_hinweise("dok.pdf", _ki_antwort(art="Info"), "Stand 05/2019, Bedienungsanleitung")
+            ohne = auto_pilot.art_hinweise("dok.pdf", _ki_antwort(art="Info"), "Installation: Seriennummer")
+        self.assertEqual(h, {"seiten": 4, "anleitungswort": True, "monate": {"2019-05"}, "scantag": "2024-03-12"})
+        self.assertFalse(ohne["anleitungswort"])                       # Lizenzblatt der Stichprobe
+
+    def test_lies_dokument_bis_zur_ablage(self):
+        with patch("auto_pilot.PDFHandler.get_write_protection", return_value=None), \
+                patch("auto_pilot.PDFHandler.get_page_count", return_value=24), \
+                patch("auto_pilot.PDFHandler.render_page_png", return_value=b"png"), \
+                patch("auto_pilot.PDFHandler.get_fulltext", return_value="Gebrauchsanweisung"), \
+                patch("auto_pilot.PDFHandler.scan_tag", return_value="2024-03-12"), \
+                patch("ollama_client.suggest_filing", return_value=_ki_antwort(datum="")), \
+                patch("ollama_client.lies_art", return_value=("Anleitung", "")):
+            gelesen = auto_pilot.lies_dokument("dok.pdf", [], "http://x", "m")
+            e = auto_pilot.entscheide_gelesen(gelesen, VORHANDENE_ORDNER, "http://x")
+        self.assertTrue(e["sicher"], e["probleme"])
+        self.assertEqual(e["zielordner"], auto_pilot.ANLEITUNGEN_ORDNER)
+
+    def test_anleitungen_nie_in_der_ordnerliste(self):
+        master = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, master, ignore_errors=True)
+        for pfad in ("Anleitungen", os.path.join("Musterwerk", "Anleitungen"), "Stadtwerke"):
+            os.makedirs(os.path.join(master, pfad))
+        self.assertEqual(auto_pilot.sammle_ordnerliste(master),
+                         ["Musterwerk", os.path.join("Musterwerk", "Anleitungen"), "Stadtwerke"])
+
+
+class TestMonateImText(unittest.TestCase):
+    def test_schreibweisen(self):
+        self.assertEqual(auto_pilot.monate_im_text("Stand 05/2019, ANB Stand: 11.2019 (06/16)"),
+                         {"2019-05", "2019-11", "2016-06"})
+        self.assertEqual(auto_pilot.monate_im_text("vom 01.07. – 31.12.2020, Stand 1.11.2019"), {"2020-12", "2019-11"})
+        self.assertEqual(auto_pilot.monate_im_text("Ausgabe Oktober 2023 / Okt. 2023 / März 2021 / 2018-03"),
+                         {"2023-10", "2021-03", "2018-03"})
+        self.assertEqual(auto_pilot.monate_im_text("Telefon 08131/7009-929"), set())
+        self.assertIsNone(auto_pilot.monate_im_text("  "))
+
+    def test_datum_aus_monat(self):
+        self.assertEqual(auto_pilot.datum_aus_monat("2019-05"), "2019-05-01")
+        self.assertEqual(auto_pilot.datum_aus_monat(" 2019-05 ", {"2019-05"}), "2019-05-01")
+        for monat, monate in (("2019-05", set()), ("2019-5", None), ("2019-00", None), ("1949-12", None),
+                              ("2099-01", None), ("", None), (None, None)):
+            self.assertEqual(auto_pilot.datum_aus_monat(monat, monate), "", monat)
+
+    def test_dateiname_ohne_datum_nur_der_titel(self):
+        self.assertEqual(auto_pilot.baue_dateiname("", "Bedienungsanleitung Waschmaschine"),
+                         "Bedienungsanleitung Waschmaschine.pdf")
+        self.assertEqual(auto_pilot.baue_dateiname("2019-05-01", "Kundeninformation"), "20190501_Kundeninformation.pdf")
+
+
+class TestPlatzhalterAblage(unittest.TestCase):
+    """Etappe 17 Schritt 1b Punkt 4 (Peter 04.12.2026): fehlt NUR das Datum und steht der Ordner schon, mit dem
+    Platzhalter-Datum ablegen - nie in einen neuen Ordner (gemessen: dort fast alle Fehlablagen). Musterdatum."""
+
+    P = "1950-01-01"
+
+    def _e(self, platzhalter=P, **ki):
+        antwort = _ki_antwort(**dict({"datum": ""}, **ki))
+        return auto_pilot.baue_entscheidung("scan.pdf", antwort, VORHANDENE_ORDNER, platzhalter=platzhalter)
+
+    def test_nur_datum_fehlt_vorhandener_ordner(self):
+        e = self._e()
+        self.assertTrue(e["sicher"], e["probleme"])
+        self.assertEqual((e["zielordner"], e["datum"], e["datum_herkunft"]), (VORHANDENE_ORDNER[1], self.P, "Platzhalter"))
+        self.assertEqual(e["neuer_dateiname"], "Beitragsrechnung Haftpflichtversicherung.pdf")   # Platzhalter nicht im Namen
+
+    def test_bleibt_unsicher(self):
+        for fall, e in (("aus", self._e(platzhalter="")),
+                        ("neuer Ordner", self._e(absender="Musterfirma Neu")),
+                        ("auch kein Titel", self._e(title="")),
+                        ("Platzhalter kein Text", self._e(platzhalter=object()))):
+            with self.subTest(fall):
+                self.assertFalse(e["sicher"])
+                self.assertIn(auto_pilot._PROBLEM_KEIN_DATUM, e["probleme"])
+                self.assertNotEqual(e.get("datum_herkunft"), "Platzhalter")
+        self.assertTrue(self._e(absender="Musterfirma Neu")["ordner_neu"])
+
+    def test_mit_datum_aendert_nichts(self):
+        e = self._e(datum="2026-06-18")
+        self.assertEqual((e["datum"], e["datum_herkunft"]), ("2026-06-18", ""))
+
+    def test_dateiname_bleibt_ohne_platzhalter_bis_zum_echten_datum(self):
+        e = auto_pilot.wende_zielordner_an(self._e(), "Stadtwerke", VORHANDENE_ORDNER)
+        self.assertEqual(e["neuer_dateiname"], "Beitragsrechnung Haftpflichtversicherung.pdf")
+        e = auto_pilot.wende_korrektur_an(e, datum="18.06.2026")
+        self.assertEqual((e["datum_herkunft"], e["neuer_dateiname"]),
+                         ("", "20260618_Beitragsrechnung Haftpflichtversicherung.pdf"))
+
+    def test_entscheide_gelesen_reicht_ihn_durch(self):
+        gelesen = {"pdf_path": "scan.pdf", "png": b"png", "ki_antwort": _ki_antwort(datum=""), "schreibschutz": None}
+        e = auto_pilot.entscheide_gelesen(gelesen, VORHANDENE_ORDNER, "http://x", platzhalter=self.P)
+        self.assertEqual((e["sicher"], e["datum"]), (True, self.P))

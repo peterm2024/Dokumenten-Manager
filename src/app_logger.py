@@ -27,6 +27,12 @@ class AppLogger:
         self.fh.setFormatter(self.formatter)
         self.logger.addHandler(self.fh)
 
+    def schliesse(self):
+        if self.fh:
+            self.logger.removeHandler(self.fh)
+            self.fh.close()
+            self.fh = None
+
     def info(self, message):
         self.logger.info(message)
         

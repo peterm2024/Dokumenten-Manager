@@ -9,7 +9,7 @@ import menue_hilfe
 
 APP_NAME = "Dokumenten-Manager (KI Edition)"
 # Release-Version (Git-Tag "v<Version>", GitHub-Release mit der gebauten EXE, siehe README "Release bauen")
-APP_VERSION = "0.9.38"
+APP_VERSION = "0.9.39"
 
 
 def build_stempel():
@@ -107,7 +107,12 @@ TAB_QUICKSTART = [
           "findet nur genau dieses Wort: \"Ramen\" findet dann weder \"Rahmen\" noch \"Ramensuppe\". Beim Tippen schlägt das Suchfeld passende Tags "
           "vor (wie das Tags-Feld), und ein Tag im Suchtext erscheint blau-fett wie im Tag-Baum. "
           "Zusätzlich kannst du nach Zeitraum eingrenzen oder den "
-          "Tag-Baum als Filter benutzen (Umschalter \"Filtern\")."),
+          "Tag-Baum als Filter benutzen (Umschalter \"Filtern\"). Den Bearbeitungsstand findest du mit "
+          "status: im Suchfeld: \"status:bezahlen\" zeigt alle Dokumente mit dem Status Bezahlen aus allen "
+          "Ordnern, der Wortanfang genügt (\"status:einr\"), Status mit Leerzeichen stehen in "
+          "Anführungszeichen (status:\"in arbeit\"), \"status:*\" zeigt alle mit irgendeinem Status. Das lässt "
+          "sich mit Suchwörtern und Zeitraum kombinieren (\"status:einreichen Arzt\"). Schneller geht es per "
+          "Rechtsklick auf ein Dokument: \"Alle mit diesem Status zeigen\"."),
 
     ("h1", "⌨️	Tastenkürzel"),
 
@@ -147,8 +152,9 @@ TAB_QUICKSTART = [
         ("Strg + Mausrad", "Vergrößern/verkleinern an der Mausposition"),
         ("Ziehen mit der Maus", "Ausschnitt verschieben"),
         ("Doppelklick", "Ansicht wieder einpassen (Seite füllt die Breite)"),
-        ("Doppelklick auf Greifer", "Ganze Seite einpassen: der Greifer links neben der Ansicht rückt so, dass die "
-                                    "komplette Seite ohne Scrollen zu sehen ist"),
+        ("Doppelklick auf Greifer", "Ganze Seite einpassen (Greifer links neben der Ansicht): die komplette Seite ohne "
+                                    "Scrollen. Im Fenster passt sich die Fensterbreite nach rechts an (höchstens bis "
+                                    "zum Bildschirmrand), maximiert wird die Seite in die Fläche eingepasst. Geblätterte Seiten passen danach in die vorhandene Fläche, bis von Hand gezoomt wird"),
         ("Pfeil links / rechts", "Eine Seite zurück / vor"),
         ("Bild auf / Bild ab", "Drei Seiten zurück / vor"),
     ]),

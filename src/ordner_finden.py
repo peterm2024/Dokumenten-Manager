@@ -21,6 +21,9 @@ POSTEINGANG_ORDNER = "0_Posteingang"
 UNSICHER_ORDNER = "0_Unsicher"
 # Sammelablage einzelner Mails (E17, Peter 06.11.2026): je Buchstabengruppe einer, nie Ziel für etwas anderes
 SAMMEL_ORDNER = "Einzelne Mails"
+# Anleitungen und Handbücher (Etappe 17, KONZEPT_DOKUMENTART, Peter 02.12.2026: ein flacher Hauptordner): wie die
+# Sammelablage nie in der Ordnerliste - sonst schickte das Ablage-Gedächtnis die nächste Rechnung des Herstellers dorthin
+ANLEITUNGEN_ORDNER = "Anleitungen"
 
 # Gerätenamen, die Windows als Datei-/Ordnernamen ablehnt - maßgeblich ist der Teil vor dem ersten Punkt
 # ("Aux.Bank" ist ebenso gesperrt). Analyse der Firmen-KI 17.11.2026.
@@ -479,6 +482,51 @@ def finde_aehnlichen_ordner(namen, vorhandene_ordner, ohne_gattungswoerter=False
     return bester
 
 
+def nur_gattungswoerter(name):
+    """Besteht ein Name nur aus Gattungswörtern ('Versicherung', 'Deutsche Versicherung')? Dann hat die KI die Firma nicht
+    gelesen - so ein Name wird nie still ein neuer Ordner (Peter 02.12.2026, V2)."""
+    woerter = {w for w in _namenswoerter(name) if len(w) >= MIN_EIGENES_WORT}
+    return not (woerter - _GATTUNGSWOERTER)
+
+
+MIN_EIGENES_WORT = 3   # 'net' aus 'M-net' zählt, 'AG' nicht (Rechtsformen fängt _NAMENS_RAUSCHEN ohnehin ab)
+_ABKUERZUNG_OHNE_VOKAL = re.compile(r"^[^aeiouyäöü]{1,4}$")   # 'wzv', 'hkv': kurz und ohne Vokal = Abkürzung
+
+
+def eigenstaendige_firma(namen, ordner):
+    """
+    Sind der neue Name und ein ähnlicher vorhandener Ordner verschiedene Firmen? Ja, wenn BEIDE ein eigenes Wort haben,
+    das im anderen nicht (auch nicht ähnlich) vorkommt: 'Brunnen Apotheke' / 'Flora Apotheke' (Peter 02.12.2026,
+    Trockenlauf: „eigenständige Firmen, sollten nicht zusammengelegt werden“ - lieber ein eigener Ordner, den er
+    notfalls später von Hand verknüpft, als eine Rückfrage). Hat nur EINE Seite ein eigenes Wort, ist es eher dieselbe
+    Firma anders geschrieben ('Vivafone Deutschland GmbH' / 'Vivafone Kabel Deutschland') - dann bleibt die Rückfrage
+    (Betatest 25.10.2026). Ortswörter zählen mit: 'Stadtwerke Musterstadt' und 'Stadtwerke Beispielstadt' sind zwei
+    Firmen.
+
+    Kein eigenes Wort sind (ablage_messlauf 02.12.2026, sonst 11 richtige Vorwahlen im Bestand still daneben):
+    Gattungswörter ('Telekom Deutschland' / 'Deutsche Telekom' ist dieselbe Firma - darum fragt auch
+    'M-net Telekom' / 'Deutsche Telekom' weiter), kurze Abkürzungen ohne Vokal ('WZV' neben dem ausgeschriebenen
+    Verband) und Lesefehler um einen Buchstaben ab 5 Zeichen ('Kehrer' / 'Kehrler').
+
+    :param namen: Absender und vorgeschlagener Ordnername (alle zählen für die neue Seite)
+    :param ordner: der ähnliche vorhandene Ordner (relativer Pfad)
+    """
+    def woerter(text):
+        return {w for w in _namenswoerter(re.sub(r"\([^)]*\)", " ", text or ""))
+                if len(w) >= MIN_EIGENES_WORT and not w.isdigit()}
+
+    def gleich(a, b):
+        return a == b or bool(_woerter_aehnlich(a, b)) or (min(len(a), len(b)) >= 5 and _editierdistanz(a, b, 1) <= 1)
+
+    def eigene(a, b):
+        return {w for w in a if w not in _GATTUNGSWOERTER and not _ABKUERZUNG_OHNE_VOKAL.match(w)
+                and not any(gleich(w, x) for x in b)}
+
+    neu = set().union(*(woerter(n) for n in namen if n)) if namen else set()
+    alt = woerter(os.path.basename(ordner or ""))
+    return bool(eigene(neu, alt)) and bool(eigene(alt, neu))
+
+
 _NUR_ADRESSE = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
 
 
@@ -599,13 +647,15 @@ def sammle_ordnerliste(master_folder):
     nie aktiv "einsortiert").
     """
     ordner = []
-    for dirpath, dirnames, _filenames in os.walk(master_folder):
+    for dirpath, dirnames, _filenames in app_paths.begehe(master_folder):
         dirnames[:] = [
             d for d in dirnames
             if not d.startswith(".")
             and "posteingang" not in d.lower()
             and d.lower() != UNSICHER_ORDNER.lower()
             and d.lower() != SAMMEL_ORDNER.lower()   # sonst schickten Gedächtnis und Namensvergleich mehr dorthin
+            and not (d.lower() == ANLEITUNGEN_ORDNER.lower()
+                     and app_paths.pfad_schluessel(dirpath) == app_paths.pfad_schluessel(master_folder))
             and not app_paths.is_trash_path(os.path.join(dirpath, d), master_folder)
         ]
         for d in dirnames:

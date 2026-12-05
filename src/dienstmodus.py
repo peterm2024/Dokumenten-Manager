@@ -5,7 +5,8 @@ nur das Statusfenster der Hintergrund-Automatik, keine Dokumentenliste und keine
 
 Start: `KID.exe --dienst` (bzw. `python main.py --dienst`), z.B. als Verknüpfung im Autostart-Ordner. Einstellungen,
 Sammlung und Sammlungssperre (einzelstart) wie beim normalen Start; die Sammlung richtet man vorher einmal mit
-Oberfläche ein (KI-Adresse, Modelle).
+Oberfläche ein (KI-Adresse, Modelle). Autostart und Neustart aus der Oberfläche heraus: `autostart.py`
+(Einstellungen → Vollautomatik).
 
 `DienstApp` ist der schlanke Stellvertreter des Hauptfensters (gui.DokumentenVerwaltung) für den
 AutoPilotService: Einstellungen, Sammlung, Protokoll, Ordner-Wächter, Index, Verschieben. Den Tag-Katalog liest der
@@ -17,22 +18,34 @@ Die Hintergrund-Automatik ist hier immer an (`AutoPilotService(immer_an=True)`),
 Rückfrage) - danach endet der ganze Prozess.
 
 Sperre über Rechnergrenzen (Schritt 4, posteingang_sperre.py): Beim Start Hinweis in den Posteingang und Lebenszeichen
-in den Daten-Ordner, jede Minute aufgefrischt; überwacht schon ein KID auf einem anderen Rechner, startet der Dienst
+in den Daten-Ordner, jede Minute aufgefrischt (`dienst_ohne_bildschirm.Lebenszeichen`); überwacht schon ein KID auf einem anderen Rechner, startet der Dienst
 nicht. Beim Beenden verschwinden beide Dateien.
+
+Nach der Anmeldung ist ein Netzlaufwerk oft noch nicht da: Ist die eingerichtete Sammlung nicht erreichbar, wartet der
+Dienst bis zu `WARTEN_S` Sekunden darauf (Peter 25.11.2026: „soll warten, zumindest eine Zeit lang“), mit einem kleinen
+Fenster auf dem Schirm. Erst danach meldet er einen Fehler.
 """
 
 import os
+import queue
 import threading
-from tkinter import messagebox
+import time
+import tkinter as tk
+import traceback
+from tkinter import messagebox, ttk
 
 import app_paths
 import auto_pilot
+import autostart
+import fehlerfaenger
 import ollama_client
 import posteingang_sperre
 import ui_theme
+import vollautomatik_fenster
 from app_logger import AppLogger
 from auto_pilot_service import AutoPilotService
 from config import Config
+from dienst_ohne_bildschirm import KeineWerkzeuge, Lebenszeichen
 from fehlerfaenger import Fehlerfaenger
 from file_operations import FileOperations
 from folder_monitor import FolderMonitor
@@ -40,7 +53,9 @@ from index_manager import IndexManager
 from ui_utils import UIUtils
 
 TITEL = "KID – Hintergrund-Automatik"
-SCHALTER = "--dienst"
+SCHALTER = autostart.SCHALTER
+WARTEN_S = 600          # so lange auf eine nicht erreichbare Sammlung warten
+PRUEFEN_S = 5           # Pause zwischen zwei Versuchen
 
 
 def ist_dienststart(argv):
@@ -48,16 +63,46 @@ def ist_dienststart(argv):
     return SCHALTER in (argv or [])[1:]
 
 
-class _KeineWerkzeuge:
-    """Ersatz für den ToolManager: Im Dienstmodus gibt es keine offenen Werkzeuge, die von Verschiebungen hören."""
-
-    def notify_file_moved(self, alt, neu):
-        pass
+def wartezeit(argv):
+    """Sekunden, die der Start auf die Sammlung wartet: nur nach „Jetzt im Dienstmodus starten“, bis das alte KID zu ist."""
+    return 20 if autostart.NEUSTART in (argv or [])[1:] else 0
 
 
-class DienstApp:
+class WarteFenster(tk.Toplevel):
+    """Das einzige Fenster, solange der Dienst auf die Sammlung wartet: Lebenszeichen, Restzeit, „Abbrechen“."""
+
+    def __init__(self, root, abbrechen):
+        super().__init__(root)
+        self.withdraw()                       # unsichtbar aufbauen, erst platzieren, dann zeigen (FALLSTRICKE #90)
+        self.title(TITEL)
+        self.protocol("WM_DELETE_WINDOW", abbrechen)
+        rand = UIUtils.px(self, 16)
+        ttk.Label(self, text="Warte auf die Dokumenten-Sammlung").pack(anchor="w", padx=rand, pady=(rand, 4))
+        self.lbl = ttk.Label(self, foreground="gray40", justify="left", wraplength=UIUtils.px(self, 420))
+        self.lbl.pack(anchor="w", padx=rand)
+        ttk.Button(self, text="Abbrechen", command=abbrechen).pack(anchor="e", padx=rand, pady=rand)
+        self.zeige(WARTEN_S)
+        self.update_idletasks()
+        b, h = self.winfo_reqwidth(), self.winfo_reqheight()
+        self.geometry(f"+{max(0, (self.winfo_screenwidth() - b) // 2)}+{max(0, (self.winfo_screenheight() - h) // 2)}")
+        self.deiconify()
+        self.attributes("-topmost", True)     # wie das Statusfenster im Dienstmodus
+
+    def zeige(self, rest_s):
+        self.lbl.config(text=warte_text(rest_s))
+
+
+def warte_text(rest_s):
+    """Ohne Ordnernamen - der Schirm steht offen."""
+    minuten = max(1, -(-int(rest_s) // 60))
+    return ("Sie ist noch nicht erreichbar (Netzlaufwerk?). KID versucht es von selbst weiter, noch "
+            f"{'eine Minute' if minuten == 1 else f'{minuten} Minuten'}.")
+
+
+class DienstApp(Lebenszeichen):
     """Stellvertreter des Hauptfensters für die Hintergrund-Automatik. `gestartet` ist False, wenn es nichts zu tun gab
-    (keine gültige Sammlung) - dann ist das Wurzelfenster schon zerstört."""
+    (keine Sammlung eingerichtet, ein anderes KID überwacht sie) - dann ist das Wurzelfenster schon zerstört. Solange er auf
+    die Sammlung wartet, ist es True (die mainloop muss laufen), aber `auto_pilot_service` noch None."""
 
     dienstmodus = True
 
@@ -73,18 +118,81 @@ class DienstApp:
         self.current_preview_path = None
         self.save_manager = None
         self.tag_manager = None
-        self.tool_manager = _KeineWerkzeuge()
+        self.tool_manager = KeineWerkzeuge()
         self.vollautomatik_fenster = None
         self.posteingang = None
+        self.auto_pilot_service = None
+        self.warte_fenster = None
         self.gestartet = False
 
-        if not self.master_folder or not os.path.isdir(self.master_folder):
-            messagebox.showerror(TITEL, "Es ist keine Dokumenten-Sammlung eingerichtet (oder sie ist nicht erreichbar).\n\n"
+        if not self.master_folder:
+            messagebox.showerror(TITEL, "Es ist keine Dokumenten-Sammlung eingerichtet.\n\n"
                                         "Bitte KID einmal normal starten und die Sammlung wählen, dann erneut im "
                                         "Dienstmodus starten.")
             root.destroy()
             return
+        ui_theme.wende_an(root)      # dasselbe helle Design wie mit Oberfläche (Etappe 11) - vor dem ersten Fenster
+        UIUtils.mindestgroesse_ueberall(root)        # B5: Mindestgröße wie mit Oberfläche
+        if os.path.isdir(self.master_folder):
+            self._starte()
+        else:
+            self._warte_auf_sammlung()
 
+    # ---------------------------------------------------------------- Warten auf die Sammlung
+    def _warte_auf_sammlung(self):
+        """Die Sammlung im Hintergrund suchen (ein Blick auf ein totes Netzlaufwerk kann viele Sekunden hängen)."""
+        self.gestartet = True
+        self._warten_stopp, self._postfach = threading.Event(), queue.Queue()
+        self._warten_ende = time.monotonic() + WARTEN_S
+        self.warte_fenster = WarteFenster(self.root, self._warten_abbrechen)
+        stopp, postfach, ordner = self._warten_stopp, self._postfach, self.master_folder    # kein self im Thread (FALLSTRICKE #95)
+
+        def suche():
+            while not stopp.is_set():
+                if os.path.isdir(ordner):
+                    postfach.put(True)
+                    return
+                stopp.wait(PRUEFEN_S)
+        threading.Thread(target=suche, name="Warten auf die Sammlung", daemon=True).start()
+        self._warten_schritt()
+
+    def _warten_schritt(self):
+        """Hauptthread: gefunden, Zeit abgelaufen oder weiter warten."""
+        rest = self._warten_ende - time.monotonic()
+        if not self._postfach.empty():
+            self._warten_zu()
+            try:
+                self._starte()
+            except Exception:                 # main.py fängt nur den sofortigen Start ab - hier ginge der Fehler sonst verloren
+                text = traceback.format_exc()
+                pfad = fehlerfaenger.startfehler_sichern(text, app_paths.app_dir())
+                messagebox.showerror(TITEL, "Der Dienstmodus konnte nicht gestartet werden.\n\n"
+                                            f"{text.strip().splitlines()[-1]}" + (f"\n\n{pfad}" if pfad else ""))
+                self.root.destroy()
+        elif rest <= 0:
+            self._warten_zu()
+            messagebox.showerror(TITEL, f"Die Dokumenten-Sammlung ist seit {WARTEN_S // 60} Minuten nicht erreichbar:\n"
+                                        f"{self.master_folder}\n\nDer Dienstmodus startet deshalb nicht. Bitte Netzlaufwerk "
+                                        "und Verbindung prüfen und KID erneut starten.")
+            self.gestartet = False
+            self.root.destroy()
+        else:
+            self.warte_fenster.zeige(rest)
+            self._warten_id = self.root.after(500, self._warten_schritt)
+
+    def _warten_zu(self):
+        self._warten_stopp.set()
+        self.warte_fenster.destroy()
+        self.warte_fenster = None
+
+    def _warten_abbrechen(self):
+        self.root.after_cancel(self._warten_id)
+        self._warten_zu()
+        self.root.quit()
+
+    # ---------------------------------------------------------------- Start
+    def _starte(self):
+        root, self.gestartet = self.root, False
         app_paths.migrate_legacy_layout(self.master_folder)
         self.logger = AppLogger()
         self.logger.set_log_file(app_paths.log_path(self.master_folder))
@@ -117,38 +225,10 @@ class DienstApp:
 
         auto_pilot.protokolliere(self.master_folder, "DIENST    gestartet - Hintergrund-Automatik ohne Hauptfenster",
                                  self.logger)
-        ui_theme.wende_an(root)      # dasselbe helle Design wie mit Oberfläche (Etappe 11) - vor dem Statusfenster
-        UIUtils.mindestgroesse_ueberall(root)        # B5: Mindestgröße wie mit Oberfläche
-        self.auto_pilot_service = AutoPilotService(self, immer_an=True)
+        self.auto_pilot_service = AutoPilotService(self, immer_an=True, anzeige=vollautomatik_fenster)
         self.auto_pilot_service.start()               # öffnet auch das Statusfenster (vollautomatik_fenster)
         threading.Thread(target=self._lebenszeichen, name="Posteingang-Sperre", daemon=True).start()
         self.gestartet = True
-
-    def _lebenszeichen(self):
-        """Hintergrund-Thread: Sperre jede Minute auffrischen. Hat sie inzwischen ein anderes KID (zwei Dienste fast
-        gleichzeitig gestartet), pausiert dieser Dienst, bis sie wieder frei ist - eine Zeile im Protokoll."""
-        while not self._lebenszeichen_stopp.wait(posteingang_sperre.LEBENSZEICHEN_S):
-            self.pruefe_sperre()
-
-    def pruefe_sperre(self):
-        try:
-            frei = posteingang_sperre.erneuere(self.master_folder)
-        except OSError as e:
-            self.logger.warning(f"Dienstmodus: Lebenszeichen nicht geschrieben ({e}).")
-            return
-        if not frei and not self._sperre_verloren:
-            wer = posteingang_sperre.beschreibung(posteingang_sperre.lies(self.master_folder) or {})
-            auto_pilot.protokolliere(self.master_folder, f"WARNUNG   Posteingang wird inzwischen von KID auf {wer} "
-                                                         "überwacht - dieser Dienst pausiert", self.logger)
-            self._sperre_verloren = True
-            self.auto_pilot_service.pausieren()
-            self.auto_pilot_service._status("fremd", text=f"Diesen Posteingang überwacht inzwischen KID auf {wer} - "
-                                                          "hier pausiert die Hintergrund-Automatik.")
-        elif frei and self._sperre_verloren:
-            auto_pilot.protokolliere(self.master_folder, "OK        Posteingang wieder frei - Dienst läuft weiter",
-                                     self.logger)
-            self._sperre_verloren = False
-            self.auto_pilot_service.fortsetzen()
 
     def _oeffne_log(self):
         if os.path.exists(self.logger.log_file):

@@ -6,6 +6,7 @@ import tkinter as tk
 from difflib import SequenceMatcher
 import app_paths
 import aktivitaet
+import dokumentstatus
 import index_manager
 import scan_date
 import suchsyntax
@@ -205,7 +206,7 @@ class SearchManager:
     def _iter_documents_live(master_folder):
         """Live-Variante ohne Index: öffnet jede PDF für die Metadaten (langsam, aber immer verfügbar)."""
         documents = []
-        for root_dir, _, files in os.walk(master_folder):
+        for root_dir, _, files in app_paths.begehe(master_folder):
             for entry_name in files:
                 if entry_name.startswith('.') or not entry_name.lower().endswith(".pdf"):
                     continue
@@ -222,6 +223,7 @@ class SearchManager:
                     "erfasst": meta.get("KID_Erfasst", "") or "",
                     "kid_id": meta.get("KID_ID", "") or "",
                     "richtung": meta.get("KID_Richtung", "") or "",
+                    "status": meta.get("KID_Status", "") or "",
                     "mtime": os.path.getmtime(abs_path),
                 })
         return documents
@@ -242,6 +244,8 @@ class SearchManager:
 
         date_from = self.parse_date(date_from_str)
         date_to = self.parse_date(date_to_str, ende=True)
+        # status:… (Dokumentstatus, KONZEPT_DOKUMENTSTATUS) ist ein Filter, kein Suchbegriff
+        search_text, status_muster = suchsyntax.trenne_status(search_text)
         search_text = search_text.strip().lower()
         # Mehrwort-Suche: jeder Begriff darf in einem ANDEREN Feld stehen ("steuer" im
         # Titel, "2023" nur im Volltext) - darum je Begriff ein eigener Matcher und ein
@@ -320,6 +324,8 @@ class SearchManager:
                 if filter_tags:
                     if not all(ft in splitted_tags_lower for ft in filter_tags):
                         continue
+                if not suchsyntax.status_passt(doc.get("status", ""), status_muster):
+                    continue
 
                 # Text abgleichen (mit * und ? als Wildcards, siehe build_matcher)
                 if search_text:
@@ -366,20 +372,20 @@ class SearchManager:
                 # so muss es später nicht nochmal aus dem Text zurückgewonnen werden (siehe
                 # FALLSTRICKE #18, dasselbe Problem gab es hier ursprünglich auch).
                 file_data_list.append((display_date, titel, splitted_tags, entry_name, doc["rel_path"], sort_date.year, is_untouched, scan_zeit,
-                                       scan_date.erfasst_anzeige(doc.get("erfasst", ""), scan_zeit)))
+                                       scan_date.erfasst_anzeige(doc.get("erfasst", ""), scan_zeit), doc.get("status", "") or ""))
 
         # 2. Sortieren nach Datum (neueste zuerst)
         file_data_list.sort(key=lambda x: datetime.datetime.strptime(x[0], "%d.%m.%Y"), reverse=True)
 
         # 3. Für die GUI aufbereiten
         results = []
-        for d_str, titel, splitted_tags, name, rel_path, jahr, is_untouched, scan_zeit, erfasst in file_data_list:
+        for d_str, titel, splitted_tags, name, rel_path, jahr, is_untouched, scan_zeit, erfasst, status in file_data_list:
             if splitted_tags:
                 splitted_tags.sort(key=lambda t: global_tag_counts.get(t, 0), reverse=True)
                 sorted_tags_str = ", ".join(splitted_tags)
             else:
                 sorted_tags_str = "---"
-            results.append((d_str, titel, sorted_tags_str, name, rel_path, jahr, is_untouched, scan_zeit, erfasst))
+            results.append((d_str, titel, sorted_tags_str, name, rel_path, jahr, is_untouched, scan_zeit, erfasst, status))
 
         return results
 
@@ -406,7 +412,7 @@ class SearchManager:
         Leere Liste ohne angezeigte Suche.
         """
         text = self._angezeigt[0] if self._angezeigt else ""
-        return self.split_terms(text) if isinstance(text, str) else []
+        return self.split_terms(suchsyntax.trenne_status(text)[0]) if isinstance(text, str) else []
 
     @staticmethod
     def anzeige_nach_suche(angezeigt_rel, treffer_rels, suchtext, ocr):
@@ -482,6 +488,20 @@ class SearchManager:
         if hasattr(self, '_search_timer'): 
             self.app.root.after_cancel(self._search_timer)
         self._search_timer = self.app.root.after(400, self.apply_filters)
+
+    def suche_status(self, status):
+        """Alle Dokumente mit diesem Status in der ganzen Sammlung zeigen (Rechtsklick in der Liste, „Status ▼“,
+        KONZEPT_DOKUMENTSTATUS): schreibt `status:…` ins Suchfeld und sucht sofort. Ohne Status geschieht nichts."""
+        if not status:
+            return
+        feld = self.app.entry_search
+        text = suchsyntax.status_suchtext(status)
+        if hasattr(feld, "setze_text"):
+            feld.setze_text(text)
+        else:
+            feld.delete(0, tk.END)
+            feld.insert(0, text)
+        self.apply_filters()
 
     def reset_search(self):
         """Setzt alle Suchfelder und Filter zurück."""
@@ -588,7 +608,8 @@ class SearchManager:
         angezeigt = getattr(self.app, 'current_preview_path', None)
         angezeigt_rel = os.path.relpath(angezeigt, self.app.master_folder) if angezeigt else ""
         use_ocr = bool(getattr(self.app, 'use_ocr_var', None) and self.app.use_ocr_var.get())
-        hinweis = self.anzeige_nach_suche(angezeigt_rel, [r[4] for r in results], search_text, use_ocr)
+        hinweis = self.anzeige_nach_suche(angezeigt_rel, [r[4] for r in results],
+                                          suchsyntax.trenne_status(search_text)[0], use_ocr)   # ohne status: kein OCR-Rat
         if hinweis is not None:
             self.app.leere_dokumentanzeige(hinweis)
 
@@ -659,6 +680,7 @@ class SearchManager:
 
             # Textqualität bleibt in Suchergebnissen leer - sie würde für jeden Treffer der ganzen
             # Sammlung einen PDF-Zugriff kosten
-            werte = tuple(str(w) for w in row_data[:5] + (ordner, row_data[7], "", row_data[8]))
+            status = dokumentstatus.anzeige(row_data[9] if len(row_data) > 9 else "")
+            werte = tuple(str(w) for w in row_data[:5] + (ordner, row_data[7], "", row_data[8], status))
             zeilen.append((werte, tuple(tags)))
         return zeilen

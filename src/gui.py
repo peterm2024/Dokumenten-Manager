@@ -6,6 +6,7 @@ from tkinter import ttk, messagebox
 
 import app_paths
 import bestaetigung
+import pdf_handler
 from pdf_handler import PDFHandler
 from config import Config
 from folder_monitor import FolderMonitor
@@ -14,6 +15,7 @@ from app_logger import AppLogger
 from file_operations import FileOperations
 from tag_manager import TagManager
 from preview_manager import PreviewManager, DATUM_VORSCHLAG_FARBE
+from dokument_eigenschaften import EINSTELLUNG_PLATZHALTER, ist_platzhalter_datum
 from tag_editor import TagEditor
 from search_manager import SearchManager
 from folder_manager import FolderManager
@@ -26,15 +28,20 @@ import menue_tooltip
 from kurzbefehle import Kurzbefehle
 from tool_manager import ToolManager
 from auto_pilot_service import AutoPilotService
+import vollautomatik_fenster
 from ki_status import KiStatus
 import fehlerfaenger
 import sicher_speichern
 from fehlerfaenger import Fehlerfaenger, ausgabe_absichern
 import versionspruefung
+import nas_austausch
 import ollama_client
 from help_window import open_help, fenstertitel
 from ui_utils import UIUtils
 import ui_theme
+
+# Fehler beim Schreiben von PDFs als Meldungsfenster (pdf_handler selbst kennt kein tkinter)
+pdf_handler.melde_fehler = lambda titel, text: messagebox.showerror(titel, text)
 
 
 # --- Trennlinien (Sash) des Haupt-PanedWindows ---------------------------------------
@@ -261,7 +268,7 @@ class DokumentenVerwaltung:
 
         # Vollautomatik-Dienst (Seniorenmodus Schritt 4): läuft als Hintergrund-Thread,
         # tut aber nur etwas, wenn "auto_pilot_enabled" in den Einstellungen gesetzt ist.
-        self.auto_pilot_service = AutoPilotService(self)
+        self.auto_pilot_service = AutoPilotService(self, anzeige=vollautomatik_fenster)
         self.auto_pilot_service.start()
 
         # Verbindungsanzeige KI-Server (ki_status.py, 13.09.2026): Hintergrund-Prüfung,
@@ -285,6 +292,9 @@ class DokumentenVerwaltung:
         # neueres Release liegt; abschaltbar unter Einstellungen → Allgemein.
         if self.config.get(versionspruefung.EINSTELLUNG, True):
             self.root.after(5000, lambda: versionspruefung.pruefe(self, still=True))
+        # Arbeitsgrundlage für den Dienst auf dem NAS (Etappe 16 Schritt 7c): Hintergrund-Thread, tut ohne
+        # Einrichtung in der geöffneten Sammlung (nas_austausch.json im Daten-Ordner) nichts
+        self._nas_austausch_stopp = nas_austausch.starte(self)
 
     def start_dialoge_zeigen(self):
         """Start-Dialoge nacheinander (`start_dialoge`): beim allerersten Start erst der Schnellstart, dann die
@@ -329,6 +339,8 @@ class DokumentenVerwaltung:
         except tk.TclError:
             pass
 
+    dienst_danach = False      # „Jetzt im Dienstmodus starten“: main.py startet nach dem Ende der Oberfläche den Dienst
+
     def on_closing(self):
         """Speichert das aktuelle Layout ab und beendet die App sicher."""
         try:
@@ -354,6 +366,9 @@ class DokumentenVerwaltung:
         except Exception as e:
             self.logger.error(f"Fehler beim Speichern des Layouts: {e}")
 
+        stopp = getattr(self, "_nas_austausch_stopp", None)
+        if stopp is not None:
+            stopp.set()
         self.logger.info("Anwendung wird beendet.\n" + "-"*40)
         if hasattr(self, 'auto_pilot_service'):
             self.auto_pilot_service.stop()
@@ -496,12 +511,19 @@ class DokumentenVerwaltung:
         # Lesen ("format" fehlt im Fehler-Dict von get_metadata) - sonst bleibt die Zeile die Quelle.
         current_title = row_values[1]
         tags_text = row_values[2]
+        status = None                       # None = kein lesbares PDF, das Statusfeld bleibt leer
         if abs_path.lower().endswith(".pdf"):
             meta = PDFHandler.get_metadata(abs_path)
             if "format" in meta:
                 current_title = meta.get("title") or current_title
                 tags_text = tags_bereinigen(meta.get("keywords", ""))
+                status = meta.get("KID_Status", "")
         self.entry_title.insert(0, current_title)
+        if hasattr(self, "status_feld"):
+            if status is None:
+                self.status_feld.leeren()
+            else:
+                self.status_feld.zeige(abs_path, status)
 
         if tags_text not in ("---", ""):
             self.entry_tags.insert("1.0", tags_text)
@@ -545,6 +567,8 @@ class DokumentenVerwaltung:
         if hasattr(self, "date_entry"):      # stand sonst noch orange da (FALLSTRICKE #111)
             self.date_entry.delete(0, tk.END)
             self.setze_datum_stil()
+        if hasattr(self, "status_feld"):
+            self.status_feld.leeren()
         self.save_manager.mark_clean()
         if hasattr(self, "eigenschaften_panel"):
             self.eigenschaften_panel.leeren()
@@ -575,6 +599,11 @@ class DokumentenVerwaltung:
             self.date_entry.config(foreground="red" if fehler else "black",
                                    background=getattr(self, 'date_entry_hintergrund', "white"),
                                    insertbackground="black")
+
+    def datum_ist_platzhalter(self, datum):
+        """Ist das gespeicherte Datum das Platzhalter-Datum für „unbekannt“ aus den Einstellungen (04.12.2026)? Dann
+        bleibt das Feld orange wie ein vermutetes - Ziffer in der Liste oder Klick ins Feld überschreibt es."""
+        return ist_platzhalter_datum(datum, self.config.get(EINSTELLUNG_PLATZHALTER, ""))
 
     def datum_aus_liste_tippen(self, event):
         """
@@ -685,7 +714,7 @@ class DokumentenVerwaltung:
                 # 2. Textfeld aktualisieren
                 self.date_entry.delete(0, tk.END)
                 self.date_entry.insert(0, cleaned_date)
-                self.setze_datum_stil(vermutet=False)
+                self.setze_datum_stil(vermutet=self.datum_ist_platzhalter(cleaned_date))
                 # Fokus zurück in die Liste: mit den Pfeiltasten gleich weiterblättern
                 (self.tree_files if hasattr(self, 'tree_files') else self.root).focus_set()
                 

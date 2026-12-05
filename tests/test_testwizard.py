@@ -7,6 +7,7 @@ import tempfile
 import unittest
 
 import testwizard
+from tests import plattform
 
 BEISPIEL = """# Manuelle Test-Checkliste
 
@@ -235,11 +236,11 @@ class TestKonfiguration(unittest.TestCase):
         self.assertEqual(testwizard.TITEL, testwizard.STANDARD_TITEL)
 
     def test_werte_aus_der_datei(self):
-        self._schreibe({"checkliste": "UI-Tests.md", "testordner": "C:/Testdaten/App",
+        self._schreibe({"checkliste": "UI-Tests.md", "testordner": plattform.pfad("C:/Testdaten/App"),
                         "app_start": ["python", "main.py"], "app_knopf": "Start", "titel": "MeinApp"})
         testwizard.lade_konfiguration(self.ordner)
         self.assertEqual(testwizard.CHECKLISTE, os.path.join(self.ordner, "UI-Tests.md"))
-        self.assertEqual(testwizard.TESTORDNER, "C:/Testdaten/App")   # absoluter Pfad bleibt, wie er ist
+        self.assertEqual(testwizard.TESTORDNER, plattform.pfad("C:/Testdaten/App"))   # absoluter Pfad bleibt, wie er ist
         self.assertEqual(testwizard.APP_START, ["python", "main.py"])
         self.assertEqual(testwizard.APP_KNOPF, "Start")
         self.assertEqual(testwizard.TITEL, "MeinApp")

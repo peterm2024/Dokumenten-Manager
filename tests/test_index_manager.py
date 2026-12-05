@@ -1083,7 +1083,8 @@ class TestMetadatenFuerOrdnerliste(unittest.TestCase):
 
     def _erwartet(self, meta):
         return dict({k: meta[k] for k in ("title", "keywords", "KID_DokumentenDatum", "creationDate", "KID_ScanZeitpunkt")},
-                    KID_Erfasst=meta.get("KID_Erfasst", ""), KID_Richtung=meta.get("KID_Richtung", ""))
+                    KID_Erfasst=meta.get("KID_Erfasst", ""), KID_Richtung=meta.get("KID_Richtung", ""),
+                    KID_Status=meta.get("KID_Status", ""))
 
     def test_liest_einmal_und_liefert_danach_aus_dem_index(self):
         with patch("index_manager.PDFHandler.get_metadata", return_value=self.META) as lesen:

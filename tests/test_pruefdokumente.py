@@ -4,6 +4,7 @@ import os
 import re
 import tempfile
 import unittest
+import unittest.mock
 
 import fitz
 
@@ -18,6 +19,14 @@ class TestSatz(unittest.TestCase):
         # Peter 20.11.2026: Der Satz liegt gedruckt und eingescannt als fester Download bei - ändert sich ein Brief,
         # passen Benchmark, Download und Scans nicht mehr zusammen. Gewollte Änderung = neuer Satz mit neuem Namen.
         self.assertEqual(p.fingerabdruck(), p.FINGERABDRUCK)
+
+    def test_fingerabdruck_gleich_unter_windows_und_linux(self):
+        """Etappe 16 Schritt 6c: Unter Linux kam ein anderer Fingerabdruck heraus - math.sin/cos weichen dort in der
+        letzten Stelle ab. Hier nachgestellt: Sinus und Kosinus um eine Winzigkeit verschoben."""
+        sin, cos = p.math.sin, p.math.cos
+        with unittest.mock.patch.object(p.math, "sin", lambda x: sin(x) * (1 + 1e-15)), \
+                unittest.mock.patch.object(p.math, "cos", lambda x: cos(x) * (1 + 1e-15)):
+            self.assertEqual(p.fingerabdruck(), p.FINGERABDRUCK)
 
     def test_marke_als_eigener_ordner_ist_richtig(self):
         # Peter 21.11.2026: Congstar gehört nicht unter Telekom - Brief 18 (Marke „Musterfunk“ der Telemuster GmbH)

@@ -20,20 +20,43 @@ from suchfeld import SuchFeld
 from ki_status import KiLed
 from help_window import open_help
 from dokument_eigenschaften import EigenschaftenPanel
+from status_feld import StatusFeld, MENUE_STATUS_SETZEN, MENUE_STATUS_SUCHEN
+from ordner_tags_fenster import MENUE_ORDNER_TAGS
 
 # Sichtbare Spalten der Dokumentenliste beim ersten Start und nach „Fensteraufteilung zurücksetzen“
 # (eine Quelle für beide; „tags“ gehört seit 25.10.2026 dazu - Peter, Release-Check T0.10)
-STANDARD_SPALTEN = ("datum", "titel", "tags", "ordner")
+STANDARD_SPALTEN = ("datum", "titel", "tags", "status", "ordner")
+# Spalten, die nach einem Update EINMAL eingeblendet werden (Spalte, davor einsetzen) - danach entscheidet das
+# Spaltenmenü; gemerkt in settings.json „spalten_eingeblendet“. Status: Etappe 17 Schritt 2 (05.12.2026)
+NEU_EINBLENDEN = (("status", "ordner"),)
+EINSTELLUNG_EINGEBLENDET = "spalten_eingeblendet"
+# Alle Spalten der Dokumentenliste. Neue Spalten nur ANHÄNGEN (der Code greift per Index auf values zu) und auch in
+# settings_editor.COLUMN_LABELS eintragen - sonst scheitert dort jedes Häkchen an der neuen Spalte (Release-Check
+# v0.9.39, T0.9: KeyError 'status'; Test prüft das)
+ALLE_SPALTEN = ("datum", "titel", "tags", "name", "path", "ordner", "scan_zeit", "qualitaet", "erfasst", "status")
 
 # Spaltenbreiten der Dokumentenliste in 100-%-Pixeln - auf dem Bildschirm immer über UIUtils.px()
 # hochgerechnet, gespeichert (settings.json "column_widths") wieder durch die Skalierung geteilt.
 # Vorher galten sie als echte Pixel: bei 125 % Skalierung + 125 % Textgröße war das Datum
 # abgeschnitten („27.04.202“, Release-Check T0.16, 25.10.2026, FALLSTRICKE #77).
 STANDARD_BREITEN = {"datum": 85, "titel": 250, "tags": 180, "name": 180, "path": 150, "ordner": 140,
-                    "scan_zeit": 85, "qualitaet": 90, "erfasst": 110}
+                    "scan_zeit": 85, "qualitaet": 90, "erfasst": 110, "status": 90}
 MINDEST_BREITEN = {"datum": 85, "titel": 150, "tags": 180, "name": 100, "path": 80, "ordner": 80,
-                   "scan_zeit": 85, "qualitaet": 60, "erfasst": 110}
+                   "scan_zeit": 85, "qualitaet": 60, "erfasst": 110, "status": 60}
 GESPEICHERTE_SPALTEN = ("datum", "titel", "tags", "name", "path", "ordner")
+
+
+def neue_spalten_einblenden(sichtbar, schon_eingeblendet):
+    """Sichtbare Spalten nach einem Update: jede Spalte aus NEU_EINBLENDEN, die noch nie eingeblendet wurde, vor
+    ihren Nachbarn setzen (fehlt der, ans Ende). :return: (sichtbare Spalten, eingeblendete Spalten) - beide neu."""
+    sichtbar, gemerkt = list(sichtbar), list(schon_eingeblendet or [])
+    for spalte, vor in NEU_EINBLENDEN:
+        if spalte in gemerkt:
+            continue
+        gemerkt.append(spalte)
+        if spalte not in sichtbar:
+            sichtbar.insert(sichtbar.index(vor) if vor in sichtbar else len(sichtbar), spalte)
+    return sichtbar, gemerkt
 
 
 def breiten_fuer_bildschirm(breiten, skalierung):
@@ -216,12 +239,17 @@ class LayoutBuilder:
         self.app.tree_folders.bind("<Button-1>", self.app.folder_manager.on_tree_click)
 
         # --- NEU: Kontextmenü für den Ordnerbaum ---
+        # Die Befehle wirken auf den rechtsgeklickten Ordner (kontext_pfad), nicht auf die Auswahl - der Rechtsklick
+        # wählt nicht aus (04.12.2026). Grau hinterlegt, solange das Menü offen ist.
+        fm = self.app.folder_manager
+        self.app.tree_folders.tag_configure("kontext_ziel", background=ui_theme.FARBEN["knopf_hover"])
         self.app.folder_context_menu = tk.Menu(self.root, tearoff=0)
-        self.app.folder_context_menu.add_command(label="Neuer Unterordner...", command=self.app.folder_manager.create_new_folder)
-        self.app.folder_context_menu.add_command(label="Umbenennen (F2)", command=self.app.folder_manager.rename_folder)
-        self.app.folder_context_menu.add_command(label="Zusammenführen mit…", command=self.app.folder_manager.merge_folder)
+        self.app.folder_context_menu.add_command(label="Neuer Unterordner...", command=lambda: fm.create_new_folder(fm.kontext_pfad))
+        self.app.folder_context_menu.add_command(label="Umbenennen (F2)", command=lambda: fm.rename_folder(fm.kontext_pfad))
+        self.app.folder_context_menu.add_command(label="Zusammenführen mit…", command=lambda: fm.merge_folder(fm.kontext_pfad))
+        self.app.folder_context_menu.add_command(label=MENUE_ORDNER_TAGS, command=lambda: fm.ordner_tags_bearbeiten(fm.kontext_pfad))
         self.app.folder_context_menu.add_separator()
-        self.app.folder_context_menu.add_command(label="Im Explorer / Finder öffnen", command=self.app.folder_manager.open_folder_in_explorer)
+        self.app.folder_context_menu.add_command(label="Im Explorer / Finder öffnen", command=lambda: fm.open_folder_in_explorer(fm.kontext_pfad))
         self.app.folder_context_menu.add_separator()
         self.app.folder_context_menu.add_command(label="Alle Unterordner aufklappen", command=self.app.folder_manager.expand_all_folders)
         self.app.folder_context_menu.add_command(label="Alle Unterordner zuklappen", command=self.app.folder_manager.collapse_all_folders)
@@ -392,7 +420,9 @@ class LayoutBuilder:
         self.app.lbl_treffer.pack(side=tk.LEFT, padx=(10, 0))
         such_hinweis = ('Tippfehler werden verziehen. Mehrere Wörter müssen alle vorkommen.\n'
                         '"Wort" in Anführungszeichen findet nur genau dieses Wort, "zwei Wörter" genau diese Folge.\n'
-                        '* und ? sind Platzhalter. Gesucht wird mit der Eingabetaste.')
+                        '* und ? sind Platzhalter. Gesucht wird mit der Eingabetaste.\n'
+                        'status:offen zeigt alle Dokumente mit diesem Status (Wortanfang genügt, status:* = alle mit '
+                        'einem Status), auch zusammen mit Suchwörtern.')
         Tooltip(self.app.entry_search, such_hinweis)
         Tooltip(self.app.entry_search.platzhalter, such_hinweis)   # liegt über dem leeren Feld
 
@@ -407,12 +437,19 @@ class LayoutBuilder:
         # Code greift per festem Index auf values zu (z.B. values[4] = rel_path), Anhängen
         # hält die bestehenden Indizes stabil. Sichtbarkeit wird separat über
         # displaycolumns gesteuert.
-        columns = ("datum", "titel", "tags", "name", "path", "ordner", "scan_zeit", "qualitaet", "erfasst")
+        columns = ALLE_SPALTEN
         self.app.tree_files = ttk.Treeview(frame_files, columns=columns, show="headings", selectmode="extended")
 
-        # Sichtbare Spalten aus der Config (Standard: STANDARD_SPALTEN)
+        # Sichtbare Spalten aus der Config (Standard: STANDARD_SPALTEN); neue Spalten einmal dazu
         visible = self.app.config.get("visible_columns", list(STANDARD_SPALTEN))
         visible = [c for c in visible if c in columns] or list(STANDARD_SPALTEN)
+        gemerkt = self.app.config.get(EINSTELLUNG_EINGEBLENDET, [])
+        visible_neu, gemerkt_neu = neue_spalten_einblenden(visible, gemerkt)
+        if gemerkt_neu != list(gemerkt or []):
+            self.app.config.set(EINSTELLUNG_EINGEBLENDET, gemerkt_neu)
+            if visible_neu != visible:
+                self.app.config.set("visible_columns", visible_neu)
+            visible = visible_neu
         self.app.tree_files["displaycolumns"] = visible
 
         scroll_y = ttk.Scrollbar(frame_files, orient="vertical", command=self.app.tree_files.yview)
@@ -424,7 +461,7 @@ class LayoutBuilder:
         scroll_x.grid(row=1, column=0, sticky="ew", padx=(ui_theme.BEREICH_PX, 0), pady=(0, ui_theme.BEREICH_PX))
 
         # Headings & Spalteneinstellungen
-        headings = {"datum": "Datum", "titel": "Titel", "tags": "Tags", "name": "Dateiname", "path": "Pfad (relativ)", "ordner": "Ordner", "scan_zeit": "Scan-Zeitpunkt", "qualitaet": "Textqualität", "erfasst": "Erfasst"}
+        headings = {"datum": "Datum", "titel": "Titel", "tags": "Tags", "name": "Dateiname", "path": "Pfad (relativ)", "ordner": "Ordner", "scan_zeit": "Scan-Zeitpunkt", "qualitaet": "Textqualität", "erfasst": "Erfasst", "status": "Status"}
         for col, text in headings.items():
             self.app.tree_files.heading(col, text=text, command=lambda _col=col: UIUtils.sort_treeview(self.app.tree_files, _col, False))
 
@@ -477,6 +514,11 @@ class LayoutBuilder:
         self.app.file_context_menu = tk.Menu(self.root, tearoff=0)
         self.app.file_context_menu.add_command(label="Öffnen (Enter / Doppelklick)", command=self.app.file_ops.open_file_native)
         self.app.file_context_menu.add_command(label="Im Ordner anzeigen (Explore...)", command=self.app.file_ops.open_in_explorer)
+        self.app.file_context_menu.add_separator()
+        # „Status setzen ▸“ für die ganze Markierung - die Einträge füllt file_ops.show_context_menu bei jedem Öffnen
+        self.app.menu_status_setzen = tk.Menu(self.app.file_context_menu, tearoff=0)
+        self.app.file_context_menu.add_cascade(label=MENUE_STATUS_SETZEN, menu=self.app.menu_status_setzen)
+        self.app.file_context_menu.add_command(label=MENUE_STATUS_SUCHEN, command=self.app.file_ops.suche_status_der_zeile)
         self.app.file_context_menu.add_separator()
         self.app.file_context_menu.add_command(label="Wiederherstellen...", command=self.app.file_ops.restore_file)
         self.app.file_context_menu.add_separator()
@@ -558,9 +600,16 @@ class LayoutBuilder:
                 "Zum Ändern einfach in der Dokumentenliste das richtige Datum tippen (Esc = zurück). "
                 "Return speichert; Speichern von Titel/Tags und mit Auto-Save das Weiterklicken auch.")
 
+        # Dokumentstatus (Etappe 17 Schritt 2): wie das Datum eine bearbeitbare Zelle im Raster, „Status ▼“ klappt
+        # die Werteliste auf (status_feld.py)
+        self.app.status_feld = StatusFeld(self.app, tabelle)
+
         self.app.eigenschaften_panel.setze_eingabefelder(
             feste=[("Titel", self.app.entry_title), ("Tags", self.app.entry_tags)],
-            fluss={"datum": self.app.datum_zelle})
+            fluss={"datum": self.app.datum_zelle, "dokumentstatus": self.app.status_feld.zelle})
+        self.app.eigenschaften_panel.beschriftung_klickbar(
+            "dokumentstatus", self.app.status_feld.liste_aufklappen,
+            "Status-Liste aufklappen (auch Alt+↓ im Feld) - die Wahl wird sofort gespeichert")
         self.app.btn_kalender = self.app.eigenschaften_panel.beschriftung_klickbar(
             "datum", self.app.datum_kalender, "Kalender aufklappen (auch Alt+↓ im Feld) - ein Klick auf einen Tag "
                                               "speichert ihn")

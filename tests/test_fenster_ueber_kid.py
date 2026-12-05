@@ -16,6 +16,8 @@ AUSNAHMEN = {
     # transient verschwände es mit dem minimierten Hauptfenster; über KID hält es vollautomatik_fenster.vorn_halten
     # (B1, 21.11.2026), über allen Programmen nur im Dienstmodus
     "VollautomatikFenster",
+    # Dienstmodus wartet auf die Sammlung: kein Hauptfenster da (transient zum versteckten Wurzelfenster machte es unsichtbar)
+    "WarteFenster",
 }
 
 

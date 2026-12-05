@@ -1,0 +1,19 @@
+# Vorlage für den einmaligen Testlauf im Container Manager (Etappe 16 Schritt 6c), aus `python nas_paket.py --tests`.
+# Das Ergebnis landet in ergebnis/tests.txt neben dieser Datei.
+services:
+  kid-tests:
+    build: .
+    image: kid-tests
+    # Bei jedem Erstellen neu aus dem Paket bauen - sonst nähme Docker das vorhandene Abbild gleichen Namens,
+    # und neuer Code käme nie an (Etappe 16 Schritt 6c: zweiter Testlauf prüfte den alten Stand)
+    pull_policy: build
+    container_name: kid-tests
+    user: "${KID_UID}:${KID_GID}"
+    volumes:
+      - "./ergebnis:/ergebnis"
+    tmpfs:
+      - /tmp
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: 2g
+    restart: "no"

@@ -56,7 +56,7 @@ def sammle_tag_vorkommen(master_folder, ist_papierkorb=None):
     """
     vorkommen = {}
     schluessel = {}  # lower -> kanonischer Text
-    for wurzel, dirs, files in os.walk(master_folder):
+    for wurzel, dirs, files in app_paths.begehe(master_folder):
         if ist_papierkorb is not None:
             dirs[:] = [d for d in dirs if not ist_papierkorb(os.path.join(wurzel, d))]
         for name in files:

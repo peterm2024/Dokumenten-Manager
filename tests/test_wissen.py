@@ -517,6 +517,90 @@ class TestWissen(unittest.TestCase):
         logger.warning.assert_called_once()
         self.assertEqual(wissen.ausgeschlossene_merkmale(None), [])
 
+    # ------------------------------------------------ Spiegel für den Dienst (Etappe 16 Schritt 5a)
+    def test_spiegel_folgt_jeder_aenderung(self):
+        ordner = "S - T\\Stadtwerke Musterstadt"
+        spiegel = app_paths.merkmal_aus_path(self.sammlung)
+        self.assertEqual(self.w.pfad_spiegel, spiegel)
+        self.assertFalse(self.w.merkmal_zulassen(ordner, "Nummer", "47110815"))
+        self.assertFalse(os.path.exists(spiegel))                         # ohne Wiki nichts anlegen
+        self.w.merkmal_ausschliessen(ordner, "Nummer", "47110815")
+        self.w.merkmal_ausschliessen(ordner, "IBAN", "DE12345678901234567890")
+        self.assertEqual(wissen.lies_spiegel(spiegel), [(ordner, "Nummer", "47110815"),
+                                                        (ordner, "IBAN", "DE12345678901234567890")])
+        self.w.merkmal_zulassen(ordner, "Nummer", "47110815")
+        self.assertEqual(wissen.lies_spiegel(spiegel), [(ordner, "IBAN", "DE12345678901234567890")])
+        self.w.merkmal_zulassen(ordner, "IBAN", "DE12345678901234567890")
+        self.assertEqual(wissen.lies_spiegel(spiegel), [])                 # leer, aber da: „keine Ausschlüsse“
+
+    def test_dienst_liest_nur_den_spiegel_und_oeffnet_das_wiki_nie(self):
+        ordner = "Musterbank"
+        self.w.merkmal_ausschliessen(ordner, "Nummer", "47110815")
+        with patch.object(wissen.Wissen, "_verbinde", side_effect=AssertionError("Wiki geöffnet")), \
+                patch.object(wissen.sqlite3, "connect", side_effect=AssertionError("SQLite geöffnet")):
+            self.assertEqual(wissen.ausgeschlossene_merkmale(self.sammlung, aus_dem_wiki=False),
+                             [(ordner, "Nummer", "47110815")])
+
+    def test_windows_kid_zieht_einen_fehlenden_oder_alten_spiegel_nach(self):
+        """Ausschlüsse von vor dem 26.11.2026 (ohne Spiegel) oder ein zurückgespieltes Wiki: beim nächsten Lesen
+        aus dem Wiki steht der Spiegel wieder richtig - und unverändert wird er nicht neu geschrieben."""
+        self.w.merkmal_ausschliessen("Musterbank", "Nummer", "47110815")
+        spiegel = app_paths.merkmal_aus_path(self.sammlung)
+        os.remove(spiegel)
+        self.assertEqual(wissen.ausgeschlossene_merkmale(self.sammlung), [("Musterbank", "Nummer", "47110815")])
+        self.assertEqual(wissen.lies_spiegel(spiegel), [("Musterbank", "Nummer", "47110815")])
+        with patch.object(wissen.sicher_speichern, "schreibe_json") as schreibe:
+            wissen.ausgeschlossene_merkmale(self.sammlung)
+        schreibe.assert_not_called()
+
+    def test_dienst_ohne_spiegel_legt_ohne_ausschluesse_ab_und_sagt_es_einmal(self):
+        from unittest.mock import MagicMock
+        self.w.merkmal_ausschliessen("Musterbank", "Nummer", "47110815")
+        os.remove(app_paths.merkmal_aus_path(self.sammlung))
+        logger = MagicMock()
+        for _ in range(3):
+            self.assertEqual(wissen.ausgeschlossene_merkmale(self.sammlung, logger, aus_dem_wiki=False), [])
+        logger.info.assert_called_once()
+        self.assertFalse(os.path.exists(app_paths.merkmal_aus_path(self.sammlung)))
+
+    def test_kaputter_spiegel_bleibt_liegen(self):
+        """Der Dienst benennt in fremden Dateien nichts um; der nächste Abgleich am Windows-KID ersetzt sie."""
+        self.w.merkmal_ausschliessen("Musterbank", "Nummer", "47110815")
+        spiegel = app_paths.merkmal_aus_path(self.sammlung)
+        with open(spiegel, "w", encoding="utf-8") as f:
+            f.write("{kaputt")
+        self.assertEqual(wissen.ausgeschlossene_merkmale(self.sammlung, aus_dem_wiki=False), [])
+        self.assertTrue(os.path.exists(spiegel))
+        self.assertEqual(wissen.ausgeschlossene_merkmale(self.sammlung), [("Musterbank", "Nummer", "47110815")])
+        self.assertEqual(wissen.lies_spiegel(spiegel), [("Musterbank", "Nummer", "47110815")])
+
+    def test_ausschluss_ueber_den_verwechslungs_schluessel(self):
+        """Einschub A: früher als „0E000000099“ ausgeschlossen, heute als „DE000000099“ angezeigt - dasselbe Merkmal.
+        „Wieder zulassen“ muss die alte Schreibweise mitnehmen, sonst bliebe es heimlich ausgeschlossen."""
+        self.assertTrue(self.w.merkmal_ausschliessen("Beispielbank", "Kennung", "0E000000099"))
+        self.assertFalse(self.w.merkmal_ausschliessen("beispielbank", "Kennung", "DE000000099"))   # schon da
+        self.w.merkmal_ausschliessen("Beispielbank", "Kennung", "OE000000099")   # alter Stand mit zwei Zeilen
+        self.w._mit(lambda con: con.execute("INSERT INTO merkmal_aus (ordner, art, wert, wann) VALUES (?, ?, ?, ?)",
+                                            ("Beispielbank", "Kennung", "OE000000099", "2026-11-20")))
+        self.w.merkmal_ausschliessen("Beispielbank", "Kennung", "12345678")
+        self.assertTrue(self.w.merkmal_zulassen("Beispielbank", "Kennung", "DE000000099"))
+        self.assertEqual(self.w.ausgeschlossene_merkmale(), [("Beispielbank", "Kennung", "12345678")])
+        self.assertEqual(wissen.lies_spiegel(app_paths.merkmal_aus_path(self.sammlung)),
+                         [("Beispielbank", "Kennung", "12345678")])
+        self.assertFalse(self.w.merkmal_zulassen("Beispielbank", "Kennung", "DE000000099"))
+
+    def test_zulassen_ueber_die_art_hinweg(self):
+        """Als Kennung ausgeschlossen, heute als Nummer angezeigt (gleicher Wert): „Wieder zulassen“ trifft beide."""
+        self.w.merkmal_ausschliessen("Finanzamt", "Kennung", "12345678901")
+        self.assertFalse(self.w.merkmal_ausschliessen("Finanzamt", "Nummer", "123/456/78901"))     # schon da
+        self.assertTrue(self.w.merkmal_zulassen("Finanzamt", "Nummer", "123/456/78901"))
+        self.assertEqual(self.w.ausgeschlossene_merkmale(), [])
+
+    def test_spiegel_nicht_schreibbar_aenderung_im_wiki_gilt(self):
+        with patch.object(wissen.sicher_speichern, "schreibe_json", side_effect=PermissionError("gesperrt")):
+            self.assertTrue(self.w.merkmal_ausschliessen("Musterbank", "Nummer", "47110815"))
+        self.assertEqual(self.w.ausgeschlossene_merkmale(), [("Musterbank", "Nummer", "47110815")])
+
     def test_alte_datei_wird_beiseitegelegt(self):
         # Aufbau bis 12.11.2026 (feste Felder, user_version 1): beiseite als wissen_alt.sqlite, leer neu beginnen
         os.makedirs(os.path.dirname(self.w.pfad))
@@ -552,6 +636,41 @@ class TestWissen(unittest.TestCase):
         with self.assertRaises(RuntimeError):
             self.w._mit(kaputt)
         self.assertEqual(self.w.lade(e)["belege"], [])
+
+    def test_nur_lesen(self):
+        """Etappe 16 Schritt 5b: Ein anderer Rechner bearbeitet das Wiki - hier lesen ja, schreiben nie."""
+        e = self.w.speichere(self.art("Person"), "Max Mustermann")
+        person = self.art("Person")
+        leser = wissen.Wissen(self.sammlung, nur_lesen=True)
+        self.assertEqual(([x["bezeichnung"] for x in leser.liste()], leser.lade(e)["bezeichnung"]),
+                         (["Max Mustermann"], "Max Mustermann"))
+        for schreibe in (lambda: leser.speichere(person, "Erika Musterfrau"), lambda: leser.loesche(e),
+                         lambda: leser.angabe_hinzu(e, ("Telefon", "01234 5678")),
+                         lambda: leser.merke_gelesen(["AAAA-0001"]), lambda: leser.art_neu("Haustier"),
+                         lambda: leser.merkmal_ausschliessen("Strom", "Nummer", "47110815")):
+            with self.assertRaises(wissen.Eingabefehler) as fehler:    # die Fenster zeigen ihn wie jeden Eingabefehler
+                schreibe()
+            self.assertIsInstance(fehler.exception, wissen.NurLesen)
+        self.assertEqual((self.w.anzahl(), self.w.lade(e)["angaben"], self.w.gelesene()), (1, [], set()))
+        self.assertFalse(leser.sichere())
+        self.assertFalse(os.path.exists(self.w.pfad + ".bak"))
+        # auch an `_mit` vorbei schreibt die Verbindung nichts (PRAGMA query_only)
+        with self.assertRaises(sqlite3.OperationalError):
+            leser._transaktion(lambda con: con.execute("DELETE FROM eintrag"))
+        self.assertEqual(self.w.anzahl(), 1)
+
+    def test_nur_lesen_legt_nichts_an_und_ruestet_nicht_nach(self):
+        leser = wissen.Wissen(self.sammlung, nur_lesen=True)
+        self.assertEqual((leser.liste(), leser.anzahl()), ([], 0))
+        self.assertFalse(os.path.exists(self.w.pfad))
+        self.w.speichere(self.art("Person"), "Max Mustermann")
+        con = sqlite3.connect(self.w.pfad)
+        con.execute(f"PRAGMA user_version = {wissen.SCHEMA - 1}")    # wie von einem älteren KID am anderen Rechner
+        con.close()
+        self.assertEqual(leser.anzahl(), 1)
+        con = sqlite3.connect(self.w.pfad)
+        self.assertEqual(con.execute("PRAGMA user_version").fetchone()[0], wissen.SCHEMA - 1)
+        con.close()
 
     def test_aus_einem_anderen_thread(self):
         e = self.w.speichere(self.art("Person"), "Max Mustermann")

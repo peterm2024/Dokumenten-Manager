@@ -14,6 +14,7 @@ from tools.ai_title_suggest import (
     exclude_folder_name_tag,
     AiTitleSuggestWindow,
 )
+from tests import plattform
 
 
 def _make_pdf(path, title=""):
@@ -28,14 +29,14 @@ def _make_pdf(path, title=""):
 class TestCurrentTitleOrFilename(unittest.TestCase):
     def test_uses_existing_title(self):
         meta = {"title": "Beitragsrechnung Kfz-Versicherung"}
-        self.assertEqual(current_title_or_filename(r"C:\docs\20260413_foo.pdf", meta), "Beitragsrechnung Kfz-Versicherung")
+        self.assertEqual(current_title_or_filename(plattform.pfad(r"C:\docs\20260413_foo.pdf"), meta), "Beitragsrechnung Kfz-Versicherung")
 
     def test_falls_back_to_filename_without_extension(self):
         meta = {"title": ""}
-        self.assertEqual(current_title_or_filename(r"C:\docs\20260413_foo.pdf", meta), "20260413_foo")
+        self.assertEqual(current_title_or_filename(plattform.pfad(r"C:\docs\20260413_foo.pdf"), meta), "20260413_foo")
 
     def test_none_metadata_falls_back_to_filename(self):
-        self.assertEqual(current_title_or_filename(r"C:\docs\bar.pdf", None), "bar")
+        self.assertEqual(current_title_or_filename(plattform.pfad(r"C:\docs\bar.pdf"), None), "bar")
 
 
 class TestKatalogVorschlaege(unittest.TestCase):
@@ -69,40 +70,40 @@ class TestFormatTagsPreview(unittest.TestCase):
 
 class TestExcludeFolderNameTag(unittest.TestCase):
     def test_removes_tag_matching_folder_name(self):
-        result = exclude_folder_name_tag(["Gentilia", "Rechnung"], r"C:\KID\G - H - I\Gentilia")
+        result = exclude_folder_name_tag(["Gentilia", "Rechnung"], plattform.pfad(r"C:\KID\G - H - I\Gentilia"))
         self.assertEqual(result, ["Rechnung"])
 
     def test_case_insensitive(self):
-        result = exclude_folder_name_tag(["gentilia", "Rechnung"], r"C:\KID\G - H - I\Gentilia")
+        result = exclude_folder_name_tag(["gentilia", "Rechnung"], plattform.pfad(r"C:\KID\G - H - I\Gentilia"))
         self.assertEqual(result, ["Rechnung"])
 
     def test_no_match_leaves_list_unchanged(self):
-        result = exclude_folder_name_tag(["Rechnung", "Haftpflicht"], r"C:\KID\G - H - I\Gentilia")
+        result = exclude_folder_name_tag(["Rechnung", "Haftpflicht"], plattform.pfad(r"C:\KID\G - H - I\Gentilia"))
         self.assertEqual(result, ["Rechnung", "Haftpflicht"])
 
     def test_trailing_slash_folder_path(self):
-        result = exclude_folder_name_tag(["Gentilia"], r"C:\KID\G - H - I\Gentilia\ ".rstrip())
+        result = exclude_folder_name_tag(["Gentilia"], plattform.pfad(r"C:\KID\G - H - I\Gentilia\ ").rstrip())
         self.assertEqual(result, [])
 
     def test_removes_truncated_variant_of_folder_name(self):
         # KI liest den Firmennamen manchmal abgeschnitten ("Gentili" statt "Gentilia")
-        result = exclude_folder_name_tag(["Gentili", "Rechnung"], r"C:\KID\G - H - I\Gentilia")
+        result = exclude_folder_name_tag(["Gentili", "Rechnung"], plattform.pfad(r"C:\KID\G - H - I\Gentilia"))
         self.assertEqual(result, ["Rechnung"])
 
     def test_removes_extended_variant_containing_folder_name(self):
         # ... oder erweitert um die Rechtsform ("Gentilia Deutschland Versicherung AG")
-        result = exclude_folder_name_tag(["Gentilia Deutschland Versicherung AG", "Rechnung"], r"C:\KID\G - H - I\Gentilia")
+        result = exclude_folder_name_tag(["Gentilia Deutschland Versicherung AG", "Rechnung"], plattform.pfad(r"C:\KID\G - H - I\Gentilia"))
         self.assertEqual(result, ["Rechnung"])
 
     def test_keeps_year_tag_when_folder_contains_year(self):
         # Jahres-Tags sind gewollt und dürfen NICHT gefiltert werden, nur weil die
         # Jahreszahl zufällig im Ordnernamen vorkommt
-        result = exclude_folder_name_tag(["2023", "Rechnung"], r"C:\KID\Rechnungen 2023")
+        result = exclude_folder_name_tag(["2023", "Rechnung"], plattform.pfad(r"C:\KID\Rechnungen 2023"))
         self.assertEqual(result, ["2023", "Rechnung"])
 
     def test_keeps_short_prefix_tags(self):
         # Kurz-Tags unter 4 Zeichen lösen den Präfix-Check nicht aus (zu viele Zufallstreffer)
-        result = exclude_folder_name_tag(["Gen"], r"C:\KID\G - H - I\Gentilia")
+        result = exclude_folder_name_tag(["Gen"], plattform.pfad(r"C:\KID\G - H - I\Gentilia"))
         self.assertEqual(result, ["Gen"])
 
 
@@ -136,7 +137,7 @@ class TestSiblingTitleExamples(unittest.TestCase):
             self.assertEqual(sibling_title_examples(target), [])
 
     def test_missing_folder_returns_empty_list(self):
-        self.assertEqual(sibling_title_examples(r"C:\this\folder\does\not\exist\file.pdf"), [])
+        self.assertEqual(sibling_title_examples(plattform.pfad(r"C:\this\folder\does\not\exist\file.pdf")), [])
 
 
 

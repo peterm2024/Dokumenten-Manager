@@ -12,6 +12,7 @@ import mail_import
 import mail_lesen
 import mail_quellen
 from tests import mail_testprofil
+from tests.plattform import nur_windows
 
 
 def fingerabdruck(wurzel):
@@ -199,6 +200,7 @@ class TestKopie(_Basis):
         self.assertIn("frei sind", str(fehler.exception))
         self.assertFalse(os.path.exists(self.kopie))
 
+    @nur_windows("Dateisperren über kernel32 (ein Programm hält die Datei ohne Teilen offen)")
     def test_gesperrte_datei_meldet_das_programm_und_der_neue_versuch_klappt(self):
         # So sperrt klassisches Outlook seine .pst: ohne Teilen geöffnet
         pst = os.path.join(self.basis, "archiv.pst")

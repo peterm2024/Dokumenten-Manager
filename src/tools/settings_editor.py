@@ -6,16 +6,18 @@ from tkinter import ttk, messagebox
 import aktivitaet
 import app_paths
 import auto_pilot
+import autostart
 import bestaetigung
+import dokumentstatus
 import ollama_client
 import server_wecken
 import versionspruefung
 import vollautomatik_fenster
 import dokument_eigenschaften as de
-from dokument_eigenschaften import EINSTELLUNG_DETAILS, EINSTELLUNG_FELDER
+from dokument_eigenschaften import EINSTELLUNG_DETAILS, EINSTELLUNG_FELDER, EINSTELLUNG_PLATZHALTER, platzhalter_eingabe
 from preview_manager import EINSTELLUNG_NACHLAUF
 from tools.base_tool import BaseTool, ToolContext
-from ui_utils import UIUtils, ProgressDialog
+from ui_utils import UIUtils, ProgressDialog, Tooltip
 
 
 def wahl_aenderung(angezeigt, eingabe):
@@ -133,13 +135,13 @@ class SettingsEditorWindow(tk.Toplevel):
                     "ollama_model", "auto_pilot_enabled",
                     "auto_pilot_nur_bekannte_tags", "auto_pilot_neue_tags_ab",   # seit Etappe 6 ohne Wirkung, ausgeblendet
                     "auto_pilot_umbenennen", "ki_cpu_erlauben", "ki_entscheidungsmodell", "ki_wol_mac", versionspruefung.EINSTELLUNG,
-                    bestaetigung.EINSTELLUNG, EINSTELLUNG_DETAILS, EINSTELLUNG_FELDER,
+                    bestaetigung.EINSTELLUNG, EINSTELLUNG_DETAILS, EINSTELLUNG_FELDER, EINSTELLUNG_PLATZHALTER,
                     vollautomatik_fenster.EINSTELLUNG_DAUER, vollautomatik_fenster.EINSTELLUNG_DAUER_DIENST,
-                    vollautomatik_fenster.EINSTELLUNG_FAKTOR)
+                    vollautomatik_fenster.EINSTELLUNG_FAKTOR, dokumentstatus.EINSTELLUNG_WERTE)
 
     COLUMN_LABELS = {"datum": "Datum", "titel": "Titel", "tags": "Tags",
                      "name": "Dateiname", "path": "Pfad", "ordner": "Ordner", "scan_zeit": "Scan-Zeitpunkt",
-                     "qualitaet": "Textqualität", "erfasst": "Erfasst"}
+                     "qualitaet": "Textqualität", "erfasst": "Erfasst", "status": "Status"}
 
     def __init__(self, parent, app):
         super().__init__(parent)
@@ -252,6 +254,7 @@ class SettingsEditorWindow(tk.Toplevel):
         self._reiter_allgemein(self._reiter("Allgemein"))
         self._reiter_liste(self._reiter("Dokumentenliste"))
         self._reiter_eigenschaften(self._reiter("Eigenschaften"))
+        self._reiter_status(self._reiter("Status"))
         self._reiter_vorschau(self._reiter("Vorschau"))
         self._reiter_suche(self._reiter("Suche & Volltext"))
         self._reiter_ki(self._reiter("KI-Server"))
@@ -329,7 +332,7 @@ class SettingsEditorWindow(tk.Toplevel):
                            "dem Abschneiden.", einzug=8, pady=(0, 4))
         min_frame = ttk.Frame(tab)
         min_frame.pack(fill=tk.X, padx=8, pady=(0, 6))
-        defaults = {"datum": 85, "titel": 150, "tags": 180, "name": 100, "path": 80, "ordner": 80, "scan_zeit": 85, "erfasst": 110}
+        defaults = {"datum": 85, "titel": 150, "tags": 180, "name": 100, "path": 80, "ordner": 80, "scan_zeit": 85, "erfasst": 110, "status": 60}
         saved_min = dict(defaults)
         saved_min.update(self.app.config.get("column_min_widths", {}))
         self.min_width_vars = {}
@@ -381,6 +384,21 @@ class SettingsEditorWindow(tk.Toplevel):
         self._hinweis(tab, "Graue, schreibgeschützte Zellen zum Markieren und Kopieren (Rechtsklick: Kopieren / "
                            "Alles kopieren). Dieselbe Checkbox „Details“ sitzt im Hauptfenster unter der Tabelle.")
 
+        # Platzhalter-Datum für „Datum unbekannt“ (Peter 04.12.2026) - persönlicher Wert, nur in settings.json
+        zeile = ttk.Frame(tab)
+        zeile.pack(fill=tk.X, padx=8, pady=(6, 0))
+        ttk.Label(zeile, text="Platzhalter-Datum für „Datum unbekannt“:").pack(side=tk.LEFT)
+        self.var_platzhalter = tk.StringVar(value=self.app.config.get(EINSTELLUNG_PLATZHALTER, ""))
+        self.feld_platzhalter = ttk.Entry(zeile, textvariable=self.var_platzhalter, width=12)
+        self.feld_platzhalter.pack(side=tk.LEFT, padx=(8, 0), fill=tk.X, expand=True)
+        self.feld_platzhalter.bind("<Return>", lambda e: self._platzhalter_uebernehmen())
+        self.feld_platzhalter.bind("<FocusOut>", lambda e: self._platzhalter_uebernehmen())
+        self.lbl_platzhalter = self._hinweis(
+            tab, "Ein Dokument mit genau diesem Datum gilt als „Datum unbekannt“: Das Datumsfeld bleibt orange "
+                 "hinterlegt und der Hinweis in den Details sagt es, bis ein echtes Datum eingetragen ist. Gedacht für "
+                 "ein Datum, das bei echten Dokumenten nicht vorkommt, z. B. das eigene Geburtsdatum - früher kann "
+                 "kaum ein eigenes Dokument sein. Leer = aus.", einzug=8)
+
         ttk.Label(tab, text="Felder der Eigenschaften-Tabelle - Reihenfolge, Sichtbarkeit und Breite:").pack(anchor="w", padx=8, pady=(6, 2))
         self._hinweis(tab, "Über dem ersten Trenner: immer sichtbar. Dazwischen: nur mit „Details“. Unter dem zweiten: "
                            "nie. Feld markieren und mit den Knöpfen oder Alt+Hoch/Runter verschieben, mit + und - die "
@@ -409,6 +427,17 @@ class SettingsEditorWindow(tk.Toplevel):
         for taste in ("<minus>", "<KP_Subtract>"):
             self.liste_felder.bind(taste, lambda e: self._felder_breite(-1) or "break")
         self._felder_fuellen(self._aktuelle_aufteilung())
+
+    def _platzhalter_uebernehmen(self):
+        """Platzhalter-Datum prüfen und speichern (JJJJ-MM-TT); ungültig = rote Schrift, nichts gespeichert."""
+        wert = platzhalter_eingabe(self.var_platzhalter.get())
+        if wert is None:
+            self.lbl_platzhalter.configure(foreground="red")
+            return
+        self.lbl_platzhalter.configure(foreground="gray40")
+        self.var_platzhalter.set(wert)
+        if wert != self.app.config.get(EINSTELLUNG_PLATZHALTER, ""):
+            self.app.config.set(EINSTELLUNG_PLATZHALTER, wert)
 
     def _aktuelle_aufteilung(self):
         panel = getattr(self.app, "eigenschaften_panel", None)
@@ -473,6 +502,117 @@ class SettingsEditorWindow(tk.Toplevel):
             aufteilung = de.feldaufteilung(aufteilung)
             self.app.config.set(EINSTELLUNG_FELDER, aufteilung)
         self._felder_fuellen(aufteilung, markiere=markiere)
+
+    # ---------- Reiter: Status (Dokumentstatus, KONZEPT_DOKUMENTSTATUS Bauschritt 5) ----------
+    def _reiter_status(self, tab):
+        ttk.Label(tab, text="Werte für den Status eines Dokuments (Feld „Status“, Rechtsklick „Status setzen“):").pack(
+            anchor="w", padx=8, pady=(0, 2))
+        self._hinweis(tab, "Reihenfolge wie in den Auswahllisten. Umbenennen und Löschen ändern nur diese Liste, keine "
+                           "Dokumente: Wer schon einen alten Wert trägt, behält ihn und bleibt über status: im Suchfeld "
+                           "findbar. Einen neuen Wert kann man auch einfach ins Feld „Status“ tippen.",
+                      einzug=8, pady=(0, 4))
+        unten = ttk.Frame(tab)
+        unten.pack(side=tk.BOTTOM, fill=tk.X, padx=8, pady=(4, 0))
+        ttk.Label(unten, text="Wert:").pack(side=tk.LEFT)
+        self.var_status_wert = tk.StringVar()
+        feld = ttk.Entry(unten, textvariable=self.var_status_wert)
+        feld.pack(side=tk.LEFT, fill=tk.X, expand=True, padx=(8, 8))
+        feld.bind("<Return>", lambda e: self._status_hinzufuegen())
+        ttk.Button(unten, text="Hinzufügen", command=self._status_hinzufuegen).pack(side=tk.LEFT)
+        ttk.Button(unten, text="Umbenennen", command=self._status_umbenennen).pack(side=tk.LEFT, padx=(4, 0))
+        self.lbl_status = self._hinweis(tab, "", einzug=8, pady=(2, 0))
+        self.lbl_status.pack_configure(side=tk.BOTTOM)
+
+        rahmen = ttk.Frame(tab)
+        rahmen.pack(fill=tk.BOTH, expand=True, padx=8, pady=(0, 4))
+        knoepfe = ttk.Frame(rahmen)
+        knoepfe.pack(side=tk.RIGHT, fill=tk.Y, padx=(8, 0))
+        ttk.Button(knoepfe, text="▲ Nach oben", command=lambda: self._status_verschieben(-1)).pack(fill=tk.X)
+        ttk.Button(knoepfe, text="▼ Nach unten", command=lambda: self._status_verschieben(1)).pack(fill=tk.X, pady=(4, 0))
+        ttk.Button(knoepfe, text="Löschen", command=self._status_loeschen).pack(fill=tk.X, pady=(12, 0))
+        ttk.Button(knoepfe, text="Startliste", command=self._status_startliste).pack(fill=tk.X, pady=(16, 0))
+        Tooltip(knoepfe.winfo_children()[-1], "Die mitgelieferten Werte: " + ", ".join(dokumentstatus.STARTLISTE))
+        scroll = ttk.Scrollbar(rahmen, orient="vertical")
+        scroll.pack(side=tk.RIGHT, fill=tk.Y)
+        self.liste_status = tk.Listbox(rahmen, exportselection=False, activestyle="none", yscrollcommand=scroll.set)
+        self.liste_status.pack(side=tk.LEFT, fill=tk.BOTH, expand=True)
+        scroll.configure(command=self.liste_status.yview)
+        self.liste_status.bind("<<ListboxSelect>>", lambda e: self._status_gewaehlt())
+        self.liste_status.bind("<Alt-Up>", lambda e: self._status_verschieben(-1) or "break")
+        self.liste_status.bind("<Alt-Down>", lambda e: self._status_verschieben(1) or "break")
+        self.liste_status.bind("<Delete>", lambda e: self._status_loeschen() or "break")
+        self._status_fuellen(self._status_werte())
+
+    def _status_werte(self):
+        return dokumentstatus.werte(self.app.config.get(dokumentstatus.EINSTELLUNG_WERTE, None))
+
+    def _status_markiert(self):
+        auswahl = self.liste_status.curselection()
+        return auswahl[0] if auswahl else None
+
+    def _status_fuellen(self, werte, markiere=None):
+        self.liste_status.delete(0, tk.END)
+        for wert in werte:
+            self.liste_status.insert(tk.END, wert)
+        if markiere is not None and werte:
+            i = max(0, min(markiere, len(werte) - 1))
+            self.liste_status.selection_set(i)
+            self.liste_status.activate(i)
+            self.liste_status.selection_anchor(i)
+            self.liste_status.see(i)
+
+    def _status_speichern(self, werte, markiere=None, meldung=""):
+        self.app.config.set(dokumentstatus.EINSTELLUNG_WERTE, list(werte))
+        self._status_fuellen(werte, markiere)
+        self.lbl_status.configure(text=meldung, foreground="gray40")
+
+    def _status_fehler(self, text):
+        self.lbl_status.configure(text=text, foreground="red")
+
+    def _status_gewaehlt(self):
+        i = self._status_markiert()
+        if i is not None:
+            self.var_status_wert.set(self._status_werte()[i])
+
+    def _status_hinzufuegen(self):
+        werte = self._status_werte()
+        wert = dokumentstatus.bereinige(self.var_status_wert.get())
+        neu = dokumentstatus.mit_neuem_wert(werte, wert)
+        if neu is None:
+            self._status_fehler("Bitte einen neuen Wert eintragen." if not wert else f"„{wert}“ steht schon in der Liste.")
+            return
+        self._status_speichern(neu, len(neu) - 1, f"„{wert}“ hinzugefügt.")
+
+    def _status_umbenennen(self):
+        i = self._status_markiert()
+        if i is None:
+            self._status_fehler("Erst einen Wert in der Liste markieren, dann den neuen Namen eintragen.")
+            return
+        werte = self._status_werte()
+        neu = dokumentstatus.umbenannt(werte, i, self.var_status_wert.get())
+        if neu is None:
+            self._status_fehler("Den Namen gibt es schon - oder das Feld ist leer.")
+            return
+        self._status_speichern(neu, i, f"„{werte[i]}“ heißt jetzt „{neu[i]}“ - Dokumente mit „{werte[i]}“ behalten "
+                                       f"den alten Wert.")
+
+    def _status_loeschen(self):
+        i = self._status_markiert()
+        if i is None:
+            return
+        werte = self._status_werte()
+        self._status_speichern(dokumentstatus.ohne(werte, i), i,
+                               f"„{werte[i]}“ entfernt - Dokumente damit behalten ihn und bleiben findbar.")
+
+    def _status_verschieben(self, richtung):
+        i = self._status_markiert()
+        if i is None:
+            return
+        neu, j = dokumentstatus.verschoben(self._status_werte(), i, richtung)
+        self._status_speichern(neu, j)
+
+    def _status_startliste(self):
+        self._status_speichern(list(dokumentstatus.STARTLISTE), None, "Startliste wiederhergestellt.")
 
     # ---------- Reiter: Suche & Volltext ----------
     def _reiter_suche(self, tab):
@@ -622,7 +762,8 @@ class SettingsEditorWindow(tk.Toplevel):
                                   "Dann weckt ein Doppelklick auf die rote KI-Anzeige (Punkt rechts in der Suchleiste) den "
                                   "Server per Wake-on-LAN; bis er antwortet, leuchtet sie orange. Geht nur im selben "
                                   "Heimnetz (nicht über Tailscale), und der Server-PC muss Wake-on-LAN erlauben "
-                                  "(BIOS/Netzwerkkarte). Die MAC steht z.B. in der FRITZ!Box unter Heimnetz → Netzwerk.",
+                                  "(BIOS/Netzwerkkarte). Die MAC steht z.B. in der FRITZ!Box unter Heimnetz → Netzwerk. Im "
+                                  "Dienstmodus weckt KID den Server damit auch selbst, sobald Post im Posteingang liegt.",
                              einzug=8 + 16 * 7, pady=(0, 4), breite=540)
 
         # KI ohne Grafikkarte (Beta-Vorbereitung 13.09.2026): Ollama auf einem PC ohne
@@ -670,16 +811,54 @@ class SettingsEditorWindow(tk.Toplevel):
         self._auswahl(tab, "Dokumente ausblenden nach", vollautomatik_fenster.DAUER_WAHL,
                       vollautomatik_fenster.anzeigedauer(self.app.config, dienst=False),
                       vollautomatik_fenster.EINSTELLUNG_DAUER)
+        self._hinweis(tab, "Vorschaubild, Dateiname, Zielordner und Grund eines Dokuments sind im Statusfenster nur so "
+                           "lange zu sehen, danach steht dort nur noch „abgelegt“ bzw. „unsicher“. Zustand und Tageszähler "
+                           "bleiben sichtbar. Gilt für das nächste Öffnen des Statusfensters.", pady=(2, 0))
+
+        # Dienstmodus (Etappe 10, KONZEPT_DIENSTMODUS); Häkchen und Knopf seit 25.11.2026 (autostart.py)
+        ttk.Label(tab, text="Dienstmodus (ohne Hauptfenster, nur das Statusfenster):").pack(anchor="w", padx=8, pady=(10, 0))
+        if autostart.moeglich():
+            self.var_autostart = tk.BooleanVar()
+            self._schalter(tab, "Nach der Windows-Anmeldung im Dienstmodus starten", self.var_autostart,
+                           self._apply_autostart, pady=(2, 0))
+            self.lbl_autostart = self._hinweis(tab, "", pady=0)
+            Tooltip(self.lbl_autostart, autostart.eingetragen)     # die Befehlszeile, die Windows startet
+            self._zeige_autostart()
         self._auswahl(tab, "Im Dienstmodus ausblenden nach", vollautomatik_fenster.DAUER_WAHL,
                       vollautomatik_fenster.anzeigedauer(self.app.config, dienst=True),
                       vollautomatik_fenster.EINSTELLUNG_DAUER_DIENST)
         self._auswahl(tab, "Fenstergröße im Dienstmodus", vollautomatik_fenster.FAKTOR_WAHL,
                       vollautomatik_fenster.fenster_faktor(self.app.config), vollautomatik_fenster.EINSTELLUNG_FAKTOR)
-        self._hinweis(tab, "Vorschaubild, Dateiname, Zielordner und Grund eines Dokuments sind im Statusfenster nur so "
-                           "lange zu sehen, danach steht dort nur noch „abgelegt“ bzw. „unsicher“ - gedacht für einen "
-                           "Rechner, an dem niemand sitzt. Zustand und Tageszähler bleiben sichtbar. Der Dienstmodus "
-                           "(KID.exe --dienst) startet ohne Hauptfenster direkt in die Hintergrund-Automatik. "
-                           "Gilt für das nächste Öffnen des Statusfensters.", einzug=8)
+        self._hinweis(tab, "Für einen Rechner, an dem niemand sitzt: KID legt ab, was in den Posteingang kommt, Dokumente "
+                           "sind kaum zu sehen. Zurück zur Oberfläche: „Dienst beenden“, dann KID normal starten.",
+                      pady=(4, 0))
+        ttk.Button(tab, text="Jetzt im Dienstmodus starten…", command=self._dienst_jetzt).pack(anchor="e", padx=8, pady=(4, 0))
+
+    def _zeige_autostart(self):
+        """Häkchen und Zeile darunter auf das, was Windows wirklich eingetragen hat."""
+        zustand = autostart.zustand()
+        self.var_autostart.set(zustand == autostart.AN)
+        self.lbl_autostart.config(text={
+            autostart.ABGESCHALTET: "Im Task-Manager unter „Autostart-Apps“ abgeschaltet - das Häkchen schaltet es wieder ein.",
+            autostart.ANDERES: "Eingetragen ist ein anderes KID - das Häkchen ersetzt es.",
+        }.get(zustand, "Für dieses Windows-Konto; im Task-Manager unter „Autostart-Apps“ zu sehen (KID Dienstmodus)."))
+
+    def _apply_autostart(self):
+        try:
+            autostart.setze(bool(self.var_autostart.get()))
+        except OSError as e:
+            messagebox.showerror("Autostart", f"Windows lässt den Eintrag nicht zu:\n{e}", parent=self)
+        self._zeige_autostart()
+
+    def _dienst_jetzt(self):
+        """KID ordentlich schließen und im Dienstmodus neu starten (main.py startet ihn nach dem Ende der Oberfläche)."""
+        if messagebox.askyesno("Dienstmodus starten",
+                               "KID schließt sich und startet ohne Hauptfenster neu. Alle PDFs im Posteingang dieser "
+                               f"Sammlung werden dann von der KI abgelegt:\n{self.app.config.get('master_folder', '')}\n\n"
+                               "Zurück zur Oberfläche: „Dienst beenden“, dann KID normal starten.\n\nJetzt starten?",
+                               parent=self, default="no"):
+            self.app.dienst_danach = True
+            self.app.on_closing()
 
     def _auswahl(self, parent, text, wahl, aktuell, schluessel):
         """Zeile „Beschriftung [Auswahlliste]“; die Wahl gilt sofort (Werte aus `wahl` = ((Text, Wert), ...))."""

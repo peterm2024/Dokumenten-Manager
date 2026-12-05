@@ -8,6 +8,8 @@ import unittest
 from unittest.mock import patch
 
 from tools import begleitet_erfassen as be
+from tests.plattform import WINDOWS
+from tests import plattform
 
 
 def threads_beenden():
@@ -32,7 +34,7 @@ class Einstellungen(dict):
         self[schluessel] = wert
 
 
-def vorschlag(pfad, sicher=True, ziel="M - N - O - P - Q - R\\Musterversicherung"):
+def vorschlag(pfad, sicher=True, ziel=plattform.pfad("M - N - O - P - Q - R\\Musterversicherung")):
     return {"pdf_path": pfad, "titel": "Beitragsrechnung", "titel_korrekturen": [], "tags": ["Versicherung"],
             "neue_tags": [], "tag_ersetzungen": [], "datum": "2025-01-15" if sicher else "",
             "absender": "Musterversicherung AG",
@@ -51,7 +53,7 @@ class TestPruefplatz(unittest.TestCase):
         self.addCleanup(threads_beenden)   # vor root.destroy: kein Tk-Objekt stirbt in einem Thread
         self.sammlung = tempfile.mkdtemp()
         self.addCleanup(shutil.rmtree, self.sammlung, True)
-        for ordner in ("0_Posteingang", "0_Unsicher", "M - N - O - P - Q - R\\Musterversicherung"):
+        for ordner in ("0_Posteingang", "0_Unsicher", plattform.pfad("M - N - O - P - Q - R\\Musterversicherung")):
             os.makedirs(os.path.join(self.sammlung, ordner))
         self.pfade = []
         for name in ("20250101_a.pdf", "20250102_b.pdf", "20250103_c.pdf"):
@@ -115,27 +117,28 @@ class TestPruefplatz(unittest.TestCase):
         self.assertEqual(f.lbl_status.cget("bg"), be.GELB)                    # 2: gelb, Datum fehlt
         self.assertEqual(f.eingaben["datum"].get(), "2025-02-01")             # Scandatum vorgeschlagen
         self.assertIn("Scandatum", f.lbl_datum_hinweis.cget("text"))
-        self.assertEqual(str(f.focus_get()), str(f.eingaben["datum"]))
+        if WINDOWS:                                       # ohne Fenstermanager (Linux-Container) hat niemand den Fokus
+            self.assertEqual(str(f.focus_get()), str(f.eingaben["datum"]))
         f.eingaben["datum"].delete(0, tk.END)
         f.eingaben["datum"].insert(0, "03.02.2025")
         f._ablegen()
         self.warte(lambda: f.entscheidung is not None and f.nr == 2)
         f._zurueckstellen()                                                   # 3: nach 0_Unsicher
         self.assertEqual(self.ausgefuehrt, [
-            ("20250101_a.pdf", True, "M - N - O - P - Q - R\\Musterversicherung", "2025-01-15"),
-            ("20250102_b.pdf", True, "M - N - O - P - Q - R\\Musterversicherung", "2025-02-03"),
-            ("20250103_c.pdf", False, "M - N - O - P - Q - R\\Musterversicherung", "2025-01-15")])
+            ("20250101_a.pdf", True, plattform.pfad("M - N - O - P - Q - R\\Musterversicherung"), "2025-01-15"),
+            ("20250102_b.pdf", True, plattform.pfad("M - N - O - P - Q - R\\Musterversicherung"), "2025-02-03"),
+            ("20250103_c.pdf", False, plattform.pfad("M - N - O - P - Q - R\\Musterversicherung"), "2025-01-15")])
         self.assertEqual((f.abgelegt, f.zurueckgestellt, f.nr), (2, 1, 3))
-        self.assertEqual(f.gedaechtnis.frage("Musterversicherung AG")[0], "M - N - O - P - Q - R\\Musterversicherung")
+        self.assertEqual(f.gedaechtnis.frage("Musterversicherung AG")[0], plattform.pfad("M - N - O - P - Q - R\\Musterversicherung"))
         self.assertIn("Fertig: 2 abgelegt", f.lbl_status.cget("text"))
         f._schliessen()
         self.assertEqual(self.dienst.pausen, 0)                               # Vollautomatik läuft weiter
 
     def test_b4_rueckfrage_legt_alias_an(self):
-        ziel = "M - N - O - P - Q - R\\Musterversicherung"
+        ziel = plattform.pfad("M - N - O - P - Q - R\\Musterversicherung")
         b = os.path.join(self.sammlung, "0_Posteingang", "20250102_b.pdf")
         self.vorschlaege["20250102_b.pdf"] = dict(vorschlag(b), absender="Landesbrand Musterland",
-                                                   zielordner="K - L\\Landesbrand Musterland", ordner_neu=True)
+                                                   zielordner=plattform.pfad("K - L\\Landesbrand Musterland"), ordner_neu=True)
         f = be.BegleitetFenster(self.app, self.pfade)
         self.addCleanup(f._schliessen)
         self.warte(lambda: f.entscheidung is not None)

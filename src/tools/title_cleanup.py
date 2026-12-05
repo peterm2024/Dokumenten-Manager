@@ -355,7 +355,7 @@ class TitleCleanupWindow(tk.Toplevel):
             return
 
         found = []
-        for root_dir, _, files in os.walk(master):
+        for root_dir, _, files in app_paths.begehe(master):
             if app_paths.is_trash_path(root_dir, master):
                 continue
             for name in files:

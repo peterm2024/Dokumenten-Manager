@@ -59,7 +59,11 @@ FESTE_EINTRAEGE = [
             "Setzt einen von Hand gewählten Zoom (Strg+Mausrad) zurück, die Seite füllt wieder die Breite der Vorschau.",
             "Nach dem Hineinzoomen in ein Detail schnell zurück zur ganzen Seite - derselbe Effekt wie ein "
             "Doppelklick auf die Seite. Soll die KOMPLETTE Seite ohne Scrollen sichtbar sein: Doppelklick auf den "
-            "Greifer zwischen Dokumentenliste und Vorschau - der rückt dann von selbst auf die passende Breite."),
+            "Greifer zwischen Dokumentenliste und Vorschau. Der Greifer bleibt dabei stehen: Im Fenster ändert sich "
+            "die Fensterbreite nach rechts (höchstens bis zum Bildschirmrand), maximiert wird die Seite in die "
+            "Fläche eingepasst. Beides gilt auch für die folgenden Seiten und Dokumente: Nach dem Einpassen wird "
+            "jede geblätterte Seite in die vorhandene Fläche eingepasst (die Fensterbreite ändert nur der "
+            "Doppelklick), bis von Hand gezoomt wird."),
     Eintrag("Ansicht", "Papierkorb im Ordnerbaum anzeigen",
             "Blendet den Papierkorb der Sammlung als Ordner im Baum ein oder aus.",
             "Gelöschte Dokumente landen zuerst im Papierkorb. Eingeblendet lässt sich dort per Rechtsklick "
@@ -134,6 +138,12 @@ FESTE_EINTRAEGE = [
     Eintrag("Rechtsklick Ordner", "Im Explorer / Finder öffnen",
             "Öffnet den Ordner im Windows-Explorer.",
             "Für alles, was das Programm nicht macht: Dateien von einem Stick hineinkopieren, ein Nicht-PDF ansehen."),
+    Eintrag("Rechtsklick Ordner", "Ordner-Tags…",
+            "Legt Tags fest, die jedes Dokument bekommt, das die Vollautomatik in diesen Ordner oder einen seiner "
+            "Unterordner ablegt. Tags übergeordneter Ordner stehen grau dabei; Vorschläge zeigen Tags, die fast alle "
+            "Dokumente hier schon tragen. „Speichern und anwenden“ schreibt sie auch in die vorhandenen Dokumente.",
+            "Einmal festlegen statt jedes Dokument einzeln taggen: Ordner „Musterversicherung“ → „Versicherung“, ab dann trägt "
+            "jeder Brief dorthin das Tag von selbst. Vorhandene Tags der Dokumente bleiben."),
     Eintrag("Rechtsklick Ordner", "Alle Unterordner aufklappen",
             "Klappt den ganzen Ordnerbaum unter dem angeklickten Ordner auf.",
             "Überblick über eine Buchstabengruppe mit vielen Absendern, z.B. beim Suchen per Auge."),
@@ -152,6 +162,17 @@ FESTE_EINTRAEGE = [
     Eintrag("Rechtsklick Dokument", "Im Ordner anzeigen (Explore...)",
             "Öffnet den Explorer mit dem markierten Dokument.",
             "Wenn man die Datei selbst braucht: als Anhang in eine E-Mail ziehen, auf einen Stick kopieren."),
+    Eintrag("Rechtsklick Dokument", "Status setzen",
+            "Setzt den Status (Offen, Bezahlen, Erledigt …) für alle markierten Dokumente auf einmal; „Kein Status“ "
+            "entfernt ihn. Haben alle Markierten denselben Status, ist er angehakt. Nur der Status wird geschrieben, "
+            "Titel, Tags und Datum bleiben.",
+            "Nach dem Bezahlen eines Stapels Rechnungen alle mit Strg/Umschalt markieren und auf einmal auf „Erledigt“ "
+            "setzen. Einzelne Dokumente gehen auch über das Feld „Status“ im Eigenschaften-Bereich."),
+    Eintrag("Rechtsklick Dokument", "Alle mit diesem Status zeigen",
+            "Sucht in der ganzen Sammlung alle Dokumente mit dem Status des angeklickten Dokuments - schreibt "
+            "dafür status:… ins Suchfeld. Ausgegraut, wenn das Dokument keinen Status hat.",
+            "Alles auf einen Blick, was noch zu bezahlen oder einzureichen ist, egal in welchem Ordner es liegt. "
+            "Dasselbe ohne Maus: status:bezahlen ins Suchfeld tippen."),
     Eintrag("Rechtsklick Dokument", "Wiederherstellen...",
             "Holt ein Dokument aus dem Papierkorb zurück in seinen ursprünglichen Ordner (Menüpunkt nur im Papierkorb aktiv).",
             "Der Grund, warum „Löschen“ nie endgültig ist: ein Fehlgriff lässt sich zurücknehmen."),

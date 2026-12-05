@@ -14,6 +14,7 @@ echte PDFs testbar bleiben.
 import os
 import re
 
+import app_paths
 import auto_pilot
 from pdf_handler import PDFHandler
 from text_quality import looks_garbled
@@ -116,7 +117,7 @@ def sammle_pdfs(ordner, rekursiv=False, ist_papierkorb=None):
     if not ordner or not os.path.isdir(ordner):
         return pdfs
     if rekursiv:
-        for wurzel, dirs, files in os.walk(ordner):
+        for wurzel, dirs, files in app_paths.begehe(ordner):
             if ist_papierkorb and ist_papierkorb(wurzel):
                 dirs[:] = []
                 continue

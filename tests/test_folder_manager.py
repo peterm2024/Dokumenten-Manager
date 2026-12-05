@@ -2,6 +2,7 @@ import os
 import unittest
 from unittest.mock import MagicMock, patch
 from folder_manager import FolderManager
+from tests import plattform
 
 class _FakeTreeview:
     """Minimaler Treeview-Ersatz (insert/delete/get_children/item) für Tests ohne Tk-Fenster."""
@@ -175,10 +176,10 @@ class TestZeigeDokument(unittest.TestCase):
 class TestFolderManager(unittest.TestCase):
     def setUp(self):
         self.mock_app = MagicMock()
-        self.mock_app.master_folder = "C:/TestMasterFolder"
+        self.mock_app.master_folder = plattform.pfad("C:/TestMasterFolder")
         
         self.mock_app.config = MagicMock()
-        self.mock_app.config.get.return_value = "C:/TestMasterFolder"
+        self.mock_app.config.get.return_value = plattform.pfad("C:/TestMasterFolder")
         
         self.manager = FolderManager(self.mock_app)
 
@@ -231,7 +232,7 @@ class TestFolderManager(unittest.TestCase):
             return entry
 
         def mock_scandir_side_effect(path):
-            if path == "C:/TestMasterFolder":
+            if path == plattform.pfad("C:/TestMasterFolder"):
                 return [
                     create_direntry("Rechnungen", True),
                     create_direntry(".git", True),
@@ -245,7 +246,7 @@ class TestFolderManager(unittest.TestCase):
         
         self.mock_app.tree_folders.insert = MagicMock()
         
-        self.manager._populate_tree("", "C:/TestMasterFolder")
+        self.manager._populate_tree("", plattform.pfad("C:/TestMasterFolder"))
 
         self.assertEqual(self.mock_app.tree_folders.insert.call_count, 3)
 
@@ -357,6 +358,21 @@ class TestSicherungshinweis(unittest.TestCase):
             self._fm().uebernimm_hauptordner(self.tmp)
         info.assert_not_called()
 
+    def test_wechsel_leert_die_anzeige_der_alten_sammlung(self):
+        """Peter 02.12.2026 (FALLSTRICKE #155): Nach dem Wechsel von einer Sammlung auf dem NAS nach K: hing das
+        angezeigte Dokument der alten Sammlung noch in der Vorschau, die nächste Suche brach mit ValueError ab
+        (relpath über zwei Laufwerke). Die Anzeige wird geleert, solange die alte Sammlung noch gilt."""
+        fm = self._fm()
+        fm.app.master_folder = "alt"
+        beim_leeren = []
+        fm.app.leere_dokumentanzeige.side_effect = lambda *a: beim_leeren.append(fm.app.master_folder)
+        fm.app.tree_files.get_children.return_value = ("z1", "z2")
+        fm.uebernimm_hauptordner(self.tmp)
+        self.assertEqual(beim_leeren, ["alt"])
+        self.assertEqual(fm.app.master_folder, self.tmp)
+        # Peter 02.12.2026, zweiter Fund: auch die Dateiliste zeigte noch die Zeilen der alten Sammlung
+        self.assertEqual([c.args[0] for c in fm.app.tree_files.delete.call_args_list], ["z1", "z2"])
+
     def test_willkommensdialog_nennt_kopien(self):
         import folder_manager
         self.assertIn("Kopien", folder_manager.SICHERUNGSHINWEIS)
@@ -462,6 +478,12 @@ class TestVersteckteSystemdatei(unittest.TestCase):
         self.assertTrue(folder_manager.ist_versteckte_systemdatei(self._Entry("desktop.ini")))
         self.assertTrue(folder_manager.ist_versteckte_systemdatei(self._Entry("Thumbs.db")))
 
+    def test_hinweis_des_dienstes_nicht_in_der_liste(self):
+        # Probelauf 6d-1 (29.11.2026): stand als Zeile im Posteingang und war als erste ausgewählt
+        import folder_manager
+        import posteingang_sperre
+        self.assertTrue(folder_manager.ist_versteckte_systemdatei(self._Entry(posteingang_sperre.HINWEIS_NAME, attribute=0)))
+
     def test_versteckt_attribut_wird_erkannt(self):
         import folder_manager
         import stat as stat_modul
@@ -490,12 +512,12 @@ class TestAktualisiereTextqualitaet(unittest.TestCase):
     def _app(self, sichtbar):
         from unittest.mock import MagicMock
         app = MagicMock()
-        app.master_folder = r"C:\Sammlung"
+        app.master_folder = plattform.pfad(r"C:\Sammlung")
         tree = app.tree_files
         tree.__getitem__ = lambda self, key: ("datum", "titel", "qualitaet") if sichtbar else ("datum", "titel")
         tree.get_children.return_value = ["i1", "i2"]
-        tree.item.side_effect = lambda iid, was: {"i1": ("01.01.2024", "A", "", "a.pdf", "Ordner\\a.pdf", "Ordner", "", "20 %"),
-                                                  "i2": ("01.01.2024", "B", "", "b.pdf", "Ordner\\b.pdf", "Ordner", "", "90 %")}[iid]
+        tree.item.side_effect = lambda iid, was: {"i1": ("01.01.2024", "A", "", "a.pdf", plattform.pfad("Ordner\\a.pdf"), "Ordner", "", "20 %"),
+                                                  "i2": ("01.01.2024", "B", "", "b.pdf", plattform.pfad("Ordner\\b.pdf"), "Ordner", "", "90 %")}[iid]
         return app
 
     def test_setzt_neuen_wert_in_die_richtige_zeile(self):
@@ -504,7 +526,7 @@ class TestAktualisiereTextqualitaet(unittest.TestCase):
         app = self._app(sichtbar=True)
         fm = folder_manager.FolderManager(app)
         with patch("folder_manager.PDFHandler.get_textqualitaet", return_value=97):
-            wert = fm.aktualisiere_textqualitaet(r"C:\Sammlung\Ordner\a.pdf")
+            wert = fm.aktualisiere_textqualitaet(plattform.pfad(r"C:\Sammlung\Ordner\a.pdf"))
         self.assertEqual(wert, "97 %")
         app.tree_files.set.assert_called_once_with("i1", "qualitaet", "97 %")
 
@@ -514,7 +536,7 @@ class TestAktualisiereTextqualitaet(unittest.TestCase):
         app = self._app(sichtbar=False)
         fm = folder_manager.FolderManager(app)
         with patch("folder_manager.PDFHandler.get_textqualitaet") as lesen:
-            self.assertIsNone(fm.aktualisiere_textqualitaet(r"C:\Sammlung\Ordner\a.pdf"))
+            self.assertIsNone(fm.aktualisiere_textqualitaet(plattform.pfad(r"C:\Sammlung\Ordner\a.pdf")))
             lesen.assert_not_called()
         app.tree_files.set.assert_not_called()
 
@@ -524,7 +546,7 @@ class TestAktualisiereTextqualitaet(unittest.TestCase):
         app = self._app(sichtbar=True)
         fm = folder_manager.FolderManager(app)
         with patch("folder_manager.PDFHandler.get_textqualitaet", return_value=50):
-            self.assertIsNone(fm.aktualisiere_textqualitaet(r"C:\Sammlung\Anderswo\x.pdf"))
+            self.assertIsNone(fm.aktualisiere_textqualitaet(plattform.pfad(r"C:\Sammlung\Anderswo\x.pdf")))
         app.tree_files.set.assert_not_called()
 
 
@@ -544,10 +566,10 @@ class TestOrdnerStillMarkieren(unittest.TestCase):
     def test_laden_false_markiert_ohne_neu_laden_und_schaerft_schild(self):
         app = MagicMock()
         app.tree_folders.get_children.return_value = ("F1",)
-        app.tree_folders.item.side_effect = lambda iid, was=None, **kw: ("C:/x/A",) if was == "values" else None
+        app.tree_folders.item.side_effect = lambda iid, was=None, **kw: (plattform.pfad("C:/x/A"),) if was == "values" else None
         fm = FolderManager(app)
         fm.on_folder_select = MagicMock()
-        self.assertTrue(fm._select_and_open_path("C:/x/A", laden=False))
+        self.assertTrue(fm._select_and_open_path(plattform.pfad("C:/x/A"), laden=False))
         app.tree_folders.selection_set.assert_called_once_with("F1")
         fm.on_folder_select.assert_not_called()
         self.assertTrue(fm.ignore_next_select)
@@ -558,7 +580,7 @@ class TestPapierkorbAusblenden(unittest.TestCase):
 
     def _fm(self, gewaehlt_pfad, zeigen):
         app = MagicMock()
-        app.master_folder = "C:/Sammlung"
+        app.master_folder = plattform.pfad("C:/Sammlung")
         app.show_trash_var.get.return_value = zeigen
         app.tree_folders.selection.return_value = ("P",)
         app.tree_folders.item.return_value = (gewaehlt_pfad,)
@@ -569,13 +591,65 @@ class TestPapierkorbAusblenden(unittest.TestCase):
 
     def test_ausblenden_aus_dem_papierkorb_wechselt_zum_hauptordner(self):
         with patch("folder_manager.app_paths.is_trash_path", return_value=True):
-            fm = self._fm("C:/Sammlung-Daten/Papierkorb", zeigen=False)
+            fm = self._fm(plattform.pfad("C:/Sammlung-Daten/Papierkorb"), zeigen=False)
             fm.toggle_show_trash()
-        fm._select_and_open_path.assert_called_once_with("C:/Sammlung")
+        fm._select_and_open_path.assert_called_once_with(plattform.pfad("C:/Sammlung"))
 
     def test_ausblenden_aus_normalem_ordner_laesst_auswahl(self):
         with patch("folder_manager.app_paths.is_trash_path", return_value=False):
-            fm = self._fm("C:/Sammlung/A", zeigen=False)
+            fm = self._fm(plattform.pfad("C:/Sammlung/A"), zeigen=False)
             fm.toggle_show_trash()
         fm._select_and_open_path.assert_not_called()
 
+
+
+
+class TestRechtsklickWaehltNichtAus(unittest.TestCase):
+    """Peter 04.12.2026: Der Rechtsklick im Ordnerbaum öffnet nur das Menü - Auswahl und Dokumentenliste bleiben, die
+    Befehle wirken auf den angeklickten Ordner."""
+
+    def setUp(self):
+        self.app = MagicMock()
+        self.app.master_folder = plattform.pfad("C:/S")
+        baum = self.app.tree_folders
+        baum.identify_row.return_value = "i2"
+        baum.selection.return_value = ("i1",)
+        werte = {"i1": (plattform.pfad("C:/S/Markiert"),), "i2": (plattform.pfad("C:/S/Angeklickt"),)}
+        baum.item.side_effect = lambda iid, feld=None, **k: (werte[iid] if feld == "values" else
+                                                              "trash_folder" if feld == "tags" else None)
+        self.fm = FolderManager(self.app)
+
+    def test_rechtsklick_merkt_ordner_ohne_auswahl(self):
+        event = MagicMock(y=5, x_root=1, y_root=2)
+        with patch("folder_manager.app_paths.is_trash_path", return_value=False):
+            self.fm.show_folder_context_menu(event)
+        self.app.tree_folders.selection_set.assert_not_called()
+        self.app.tree_folders.selection_add.assert_not_called()
+        self.assertEqual(self.fm.kontext_pfad, plattform.pfad("C:/S/Angeklickt"))
+        self.app.folder_context_menu.tk_popup.assert_called_once_with(1, 2)
+        # grau hinterlegt, einzelnes Tag als nackter String bleibt erhalten
+        self.app.tree_folders.item.assert_any_call("i2", tags=("trash_folder", "kontext_ziel"))
+
+    def test_befehl_nimmt_den_angeklickten_ordner(self):
+        with patch("folder_manager.UIUtils.ask_string", return_value="Neu"), patch("os.makedirs") as anlegen,                 patch.object(self.fm, "refresh_folder_tree"):
+            self.fm.create_new_folder(plattform.pfad("C:/S/Angeklickt"))
+            anlegen.assert_called_once_with(os.path.join(plattform.pfad("C:/S/Angeklickt"), "Neu"), exist_ok=True)
+            anlegen.reset_mock()
+            self.fm.create_new_folder()                    # ohne Rechtsklick (Tastatur): der markierte Ordner
+            anlegen.assert_called_once_with(os.path.join(plattform.pfad("C:/S/Markiert"), "Neu"), exist_ok=True)
+
+
+    def test_anlegen_und_umbenennen_behalten_die_markierung(self):
+        """Nach dem Neuaufbau war nichts mehr markiert - Verschieben und Watchdog ließen die Liste stehen (04.12.2026)."""
+        markiert, angeklickt = plattform.pfad("C:/S/Markiert"), plattform.pfad("C:/S/Angeklickt")
+        with patch("folder_manager.UIUtils.ask_string", return_value="Neu"), patch("os.makedirs"),                 patch.object(self.fm, "refresh_folder_tree") as neu_aufbauen,                 patch.object(self.fm, "_select_and_open_path") as markieren:
+            self.fm.create_new_folder(angeklickt)
+            neu_aufbauen.assert_called_once()
+            markieren.assert_called_once_with(markiert, laden=False)      # Liste bleibt, nur wieder markiert
+        for ordner, name, erwartet in ((angeklickt, "Anders", (markiert, False)),
+                                       (markiert, "Umbenannt", (plattform.pfad("C:/S/Umbenannt"), True))):
+            with self.subTest(ordner=ordner), patch("folder_manager.UIUtils.ask_string", return_value=name),                     patch("os.rename"), patch("os.path.exists", return_value=False),                     patch.object(self.fm, "refresh_folder_tree"),                     patch.object(self.fm, "_select_and_open_path") as markieren:
+                self.fm.rename_folder(ordner)
+                markieren.assert_called_once()
+                (pfad,), kw = markieren.call_args              # os.path.join setzt unter Windows einen Backslash
+                self.assertEqual((os.path.normpath(pfad), kw), (os.path.normpath(erwartet[0]), {"laden": erwartet[1]}))

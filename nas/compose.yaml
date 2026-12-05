@@ -1,0 +1,31 @@
+# Vorlage für das Container-Manager-Projekt (Etappe 16 Schritt 6, Betriebsart „vorlesen“ seit Schritt 7d). `python nas_paket.py` setzt die Platzhalter (KID_UID usw.)
+# aus der eigenen Einstellungsdatei ein (Muster: nas/einstellungen.beispiel.env) und legt das Ergebnis ins Paket.
+services:
+  kid-dienst:
+    build: .
+    image: kid-dienst
+    # Bei jedem Erstellen neu aus dem Paket bauen - sonst nähme Docker das vorhandene Abbild gleichen Namens,
+    # und neuer Code käme nie an (Etappe 16 Schritt 6c: zweiter Testlauf prüfte den alten Stand)
+    pull_policy: build
+    container_name: kid-dienst
+    # Benutzer und Gruppe des NAS-Kontos für den Dienst: sonst kann Windows abgelegte Dateien nicht ändern
+    user: "${KID_UID}:${KID_GID}"
+    # Wake-on-LAN ist ein Rundruf ins Heimnetz - aus dem Standard-Docker-Netz kommt er nicht hinaus
+    network_mode: host
+    environment:
+      KID_AUSTAUSCH: "/austausch"
+      KID_KI: "${KID_KI}"
+      KID_WECKEN: "${KID_WECKEN}"
+    volumes:
+      # Nur der Austausch-Ordner (Eingang/, Ausgang/, arbeitsgrundlage.json) - eine Sammlung sieht der Dienst nicht.
+      # Den Ordner vorher auf dem NAS anlegen; der Dienst legt ihn nie selbst an.
+      - "${KID_ORDNER}/${KID_AUSTAUSCH_NAME}:/austausch"
+    tmpfs:
+      - /tmp
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: 2g
+    # Fehlt der Austausch-Ordner (verschlüsselter Ordner nach einem Neustart noch zu), endet der Dienst nach 10 Minuten
+    # mit Code 2 - der Neustart sieht einen inzwischen geöffneten Ordner
+    restart: unless-stopped
+    stop_grace_period: 30s

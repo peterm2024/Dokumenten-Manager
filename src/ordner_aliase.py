@@ -76,7 +76,7 @@ def lade_aliase(master_folder):
         return {}
     if not isinstance(daten, dict):
         return {}
-    return {str(k): str(v) for k, v in daten.items() if str(k).strip() and str(v).strip()}
+    return {str(k): app_paths.mit_systemtrenner(str(v)) for k, v in daten.items() if str(k).strip() and str(v).strip()}
 
 
 def speichere_alias(master_folder, absender, zielordner):
@@ -200,6 +200,9 @@ def loese_alias_ordner(zielordner, vorhandene_ordner):
     """
     if zielordner in vorhandene_ordner:
         return zielordner
+    for ordner in vorhandene_ordner:
+        if app_paths.pfad_schluessel(ordner) == app_paths.pfad_schluessel(zielordner):
+            return ordner
     basis = os.path.basename(zielordner).lower()
     for ordner in vorhandene_ordner:
         if os.path.basename(ordner).lower() == basis:

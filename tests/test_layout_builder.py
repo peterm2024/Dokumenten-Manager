@@ -27,7 +27,8 @@ class TestSuchfeldHoehe(unittest.TestCase):
 class TestStandardSpalten(unittest.TestCase):
     def test_tags_gehoeren_zum_standard(self):
         # Erststart und „Fensteraufteilung zurücksetzen“ nutzen dieselbe Liste (T0.10, 25.10.2026)
-        self.assertEqual(layout_builder.STANDARD_SPALTEN, ("datum", "titel", "tags", "ordner"))
+        # „status“ seit 05.12.2026 (Dokumentstatus, Etappe 17 Schritt 2)
+        self.assertEqual(layout_builder.STANDARD_SPALTEN, ("datum", "titel", "tags", "status", "ordner"))
 
 
 if __name__ == "__main__":

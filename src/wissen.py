@@ -23,6 +23,11 @@ Ausgeschlossene Merkmale (15.11.2026, KONZEPT_ORDNER_STECKBRIEF.md Schritt 3): D
 nicht gespeichert; hier steht nur, welches Merkmal (Art, Wert) der Mensch für einen Ablageordner verworfen hat
 (`merkmal_ausschliessen`, `merkmal_zulassen`, `ausgeschlossene_merkmale`). Der Ordner steht mit seinem Namen in der
 Sammlung - nach dem Umbenennen gilt der Ausschluss nicht mehr (dann bildet sich auch der Steckbrief neu).
+Seit 26.11.2026 (Etappe 16 Schritt 5a) stehen sie zusätzlich in `steckbrief_ausgeschlossen.json` daneben: Der Dienst
+(auch auf dem NAS) liest nur diesen Spiegel und öffnet das Wiki nie - SQLite-Sperren zwischen einem Windows-Rechner
+über die Freigabe und einem Linux-Prozess sind nicht verlässlich, und `_verbinde` kann schreiben (nachrüsten,
+beiseitelegen). Den Spiegel schreibt nur das Windows-KID: bei jeder Änderung und immer, wenn es die Ausschlüsse aus dem
+Wiki liest und der Spiegel abweicht.
 
 Bis 12.11.2026 hatte jede Art feste Felder (Kennzeichen, Halter …). Peters Test an einer Rechnung zeigte: Dokumente
 passen selten in ein Schema. Eine Datei im alten Aufbau wird beim ersten Zugriff als `wissen_alt.sqlite` beiseitegelegt
@@ -37,15 +42,23 @@ Speicher: `wissen.sqlite` im Daten-Ordner der Sammlung (app_paths.wissen_path). 
 das Modul aus jedem Thread nutzbar bleibt. Die Spalte `geprueft` stammt aus dem Plan für Bauschritt 3b (Prüfung der
 Texte durch die KI, am 13.11.2026 verworfen) und wird nur noch geleert.
 
+Nur zum Lesen (27.11.2026, Etappe 16 Schritt 5b): Bearbeitet ein anderer Rechner das Wiki (Sperre, siehe
+posteingang_sperre.py), öffnet das Fenster `Wissen(..., nur_lesen=True)`. Dann wirft jede schreibende Methode
+`NurLesen` (ein `Eingabefehler`, die Fenster zeigen ihn wie jeden Eingabefehler), die Verbindung läuft mit
+`PRAGMA query_only`, nachgerüstet und gesichert wird nicht.
+
 GUI-frei, nur Standardbibliothek. Datenschutz: ins Protokoll gehen nur Zahlen.
 """
 import datetime
+import json
 import logging
 import os
 import re
 import sqlite3
 
 import app_paths
+import ordner_steckbrief
+import sicher_speichern
 
 START_ARTEN = ("Person", "Firma", "Behörde", "Immobilie", "Fahrzeug", "Vertrag", "Versicherung", "Sonstiges")
 MAX_ANGABE = 300                      # Zeichen je Angabe - eine Zeile, kein Aufsatz
@@ -266,6 +279,13 @@ class Eingabefehler(ValueError):
     """Ein Eintrag lässt sich so nicht speichern; der Text ist für den Nutzer gedacht."""
 
 
+class NurLesen(Eingabefehler):
+    """Das Wiki ist hier nur zum Lesen offen (ein anderer Rechner bearbeitet es)."""
+
+    def __init__(self, text="Das Wiki ist gerade an einem anderen Rechner zum Bearbeiten offen - hier nur zum Lesen."):
+        super().__init__(text)
+
+
 def _jetzt():
     return datetime.datetime.now().isoformat(timespec="seconds")
 
@@ -289,8 +309,9 @@ class _Verbindung(sqlite3.Connection):
 class Wissen:
     """Die Wissensbasis einer Sammlung. Alle Methoden öffnen ihre eigene, kurzlebige Verbindung."""
 
-    def __init__(self, master_folder=None, pfad=None):
+    def __init__(self, master_folder=None, pfad=None, nur_lesen=False):
         self.pfad = pfad or app_paths.wissen_path(master_folder)
+        self.nur_lesen = nur_lesen                        # ein anderer Rechner bearbeitet das Wiki (Schritt 5b)
 
     @property
     def pfad_alt(self):
@@ -302,6 +323,11 @@ class Wissen:
         return os.path.join(os.path.dirname(self.pfad), "wissen_vor_umbau.sqlite")
 
     def _verbinde(self):
+        if self.nur_lesen:                                # nichts anlegen, nichts nachrüsten, nichts schreiben
+            con = sqlite3.connect(self.pfad, timeout=5, factory=_Verbindung)
+            con.row_factory = sqlite3.Row
+            con.execute("PRAGMA query_only = ON")
+            return con
         os.makedirs(os.path.dirname(self.pfad), exist_ok=True)
         con = sqlite3.connect(self.pfad, timeout=5, factory=_Verbindung)
         version = con.execute("PRAGMA user_version").fetchone()[0]
@@ -333,6 +359,12 @@ class Wissen:
         return con
 
     def _mit(self, arbeit):
+        """Schreiben in einer Transaktion - nur zum Lesen geöffnet: `NurLesen`."""
+        if self.nur_lesen:
+            raise NurLesen()
+        return self._transaktion(arbeit)
+
+    def _transaktion(self, arbeit):
         con = self._verbinde()
         try:
             with con:                                           # eine Transaktion: alles oder nichts
@@ -342,12 +374,12 @@ class Wissen:
 
     def _lies(self, arbeit, leer):
         """Lesen legt keine Datei an: ohne Datei gibt es `leer`."""
-        return self._mit(arbeit) if os.path.exists(self.pfad) else leer
+        return self._transaktion(arbeit) if os.path.exists(self.pfad) else leer
 
     def sichere(self):
         """Kopie `wissen.sqlite.bak` neben der Datei (SQLite-Backup, auch bei offener Verbindung stimmig).
-        :return: True, wenn gesichert wurde (ohne Datei gibt es nichts zu sichern)"""
-        if not os.path.exists(self.pfad):
+        :return: True, wenn gesichert wurde (ohne Datei oder nur zum Lesen gibt es nichts zu sichern)"""
+        if self.nur_lesen or not os.path.exists(self.pfad):
             return False
         quelle, ziel = sqlite3.connect(self.pfad, timeout=5), sqlite3.connect(self.pfad + ".bak")
         try:
@@ -775,18 +807,59 @@ class Wissen:
     # ------------------------------------------------------------ Ordner-Steckbrief: ausgeschlossene Merkmale
     def merkmal_ausschliessen(self, ordner, art, wert):
         """Das Merkmal zählt für diesen Ablageordner nicht mehr (ordner_steckbrief.Steckbriefe(ausgeschlossen=)).
-        :return: True, wenn neu"""
+        Verglichen wird über ordner_steckbrief.schluessel: dieselbe Nummer in einer anderen Schreibweise der
+        Texterkennung ist schon ausgeschlossen (Einschub A). :return: True, wenn neu"""
         if not ordner or not art or not wert:
             raise Eingabefehler("Ordner und Merkmal fehlen.")
-        return self._mit(lambda con: con.execute(
-            "INSERT OR IGNORE INTO merkmal_aus (ordner, art, wert, wann) VALUES (?, ?, ?, ?)",
-            (ordner, art, wert, _jetzt())).rowcount == 1)
+
+        def arbeit(con):
+            if self._gleiche_ausschluesse(con, ordner, art, wert):
+                return False
+            return con.execute("INSERT OR IGNORE INTO merkmal_aus (ordner, art, wert, wann) VALUES (?, ?, ?, ?)",
+                               (ordner, art, wert, _jetzt())).rowcount == 1
+        neu = self._mit(arbeit)
+        self.spiegle_ausgeschlossene()
+        return neu
 
     def merkmal_zulassen(self, ordner, art, wert):
-        """Ein ausgeschlossenes Merkmal zählt wieder. :return: True, wenn es ausgeschlossen war"""
-        return self._lies(lambda con: con.execute(
-            "DELETE FROM merkmal_aus WHERE ordner = ? AND art = ? AND wert = ?", (ordner, art, wert)).rowcount == 1,
-            False)
+        """Ein ausgeschlossenes Merkmal zählt wieder - in jeder Schreibweise, unter der es ausgeschlossen wurde (die
+        Anzeige kann inzwischen eine andere zeigen). :return: True, wenn es ausgeschlossen war"""
+        def arbeit(con):
+            ids = self._gleiche_ausschluesse(con, ordner, art, wert)
+            con.executemany("DELETE FROM merkmal_aus WHERE id = ?", [(i,) for i in ids])
+            return bool(ids)
+        war = self._lies(arbeit, False)
+        self.spiegle_ausgeschlossene()
+        return war
+
+    @staticmethod
+    def _gleiche_ausschluesse(con, ordner, art, wert):
+        """ids der Ausschlüsse dieses Ordners, die dasselbe Merkmal meinen (ordner_steckbrief.merkmal_schluessel - auch
+        unter einer anderen Art gespeichert, etwa als Kennung, was heute als Nummer angezeigt wird)."""
+        gesucht = ordner_steckbrief.merkmal_schluessel(art, wert)
+        return [z["id"] for z in con.execute("SELECT id, art, wert FROM merkmal_aus WHERE ordner = ?", (ordner,))
+                if ordner_steckbrief.merkmal_schluessel(z["art"], z["wert"]) == gesucht]
+
+    @property
+    def pfad_spiegel(self):
+        return os.path.join(os.path.dirname(self.pfad), app_paths.MERKMAL_AUS_FILE_NAME)
+
+    def spiegle_ausgeschlossene(self, merkmale=None):
+        """Schreibt den Spiegel für den Dienst, wenn er von `merkmale` (Standard: aus dem Wiki) abweicht. Ein Fehler
+        beim Schreiben kommt nur ins Log - das Wiki bleibt die Wahrheit, der nächste Abgleich holt es nach.
+        :return: die Merkmale [(ordner, art, wert)]"""
+        if merkmale is None:
+            merkmale = self.ausgeschlossene_merkmale()
+        bisher = lies_spiegel(self.pfad_spiegel)
+        ohne_wiki = bisher is None and not merkmale and not os.path.exists(self.pfad)   # nichts da: keine Datei anlegen
+        if bisher != merkmale and not ohne_wiki:
+            try:
+                sicher_speichern.schreibe_json(self.pfad_spiegel, {"version": 1, "merkmale": [list(m) for m in merkmale]},
+                                               ensure_ascii=False, indent=1)
+            except OSError as e:
+                logging.getLogger("DocManager").warning(f"Wiki: Spiegel der ausgeschlossenen Merkmale nicht "
+                                                        f"geschrieben ({type(e).__name__})")
+        return merkmale
 
     def ausgeschlossene_merkmale(self):
         """[(ordner, art, wert)] - für ordner_steckbrief.lade. Liest nur, ohne Datei leer."""
@@ -832,12 +905,39 @@ class Wissen:
         self._mit(lambda con: con.execute("DELETE FROM verbindung WHERE a = ? AND b = ?", (min(a, b), max(a, b))))
 
 
-def ausgeschlossene_merkmale(master_folder, logger=None):
+_ohne_spiegel_gemeldet = set()
+
+
+def ausgeschlossene_merkmale(master_folder, logger=None, aus_dem_wiki=True):
     """Für Vollautomatik und Ablage-Vorschau: die ausgeschlossenen Steckbrief-Merkmale der Sammlung. Ein Fehler
-    (Datei gesperrt, kaputt) liefert [] - die Ablage darf am Wiki nie hängen bleiben."""
+    (Datei gesperrt, kaputt) liefert [] - die Ablage darf am Wiki nie hängen bleiben.
+    :param aus_dem_wiki: True (Windows-KID): aus dem Wiki lesen und den Spiegel nachziehen. False (Dienst): nur den
+                         Spiegel lesen, das Wiki bleibt zu (Schritt 5a)."""
+    if not master_folder:
+        return []
+    if not aus_dem_wiki:
+        merkmale = lies_spiegel(app_paths.merkmal_aus_path(master_folder))
+        if (merkmale is None and logger is not None and master_folder not in _ohne_spiegel_gemeldet
+                and os.path.exists(app_paths.wissen_path(master_folder))):
+            _ohne_spiegel_gemeldet.add(master_folder)               # einmal je Sammlung, nicht jede Runde
+            logger.info("Wiki: ausgeschlossene Merkmale noch nicht für den Dienst übertragen - KID einmal mit "
+                        "Oberfläche öffnen und die Ablage-Vorschau oder „Ablageordner“ im Wiki aufrufen")
+        return merkmale or []
     try:
-        return Wissen(master_folder).ausgeschlossene_merkmale() if master_folder else []
+        wissen = Wissen(master_folder)
+        return wissen.spiegle_ausgeschlossene(wissen.ausgeschlossene_merkmale())
     except Exception as e:                                   # noqa: BLE001
         if logger is not None:
             logger.warning(f"Wiki: ausgeschlossene Merkmale nicht lesbar ({type(e).__name__})")
         return []
+
+
+def lies_spiegel(pfad):
+    """Der Spiegel als [(ordner, art, wert)]; None, wenn er fehlt oder unbrauchbar ist. Liest nur - eine kaputte Datei
+    legt hier niemand beiseite (der Dienst soll in fremden Dateien nichts umbenennen), der nächste Abgleich ersetzt sie."""
+    try:
+        with open(pfad, encoding="utf-8") as f:
+            daten = json.load(f)
+        return [(str(o), str(a), str(w)) for o, a, w in daten["merkmale"]]
+    except (OSError, ValueError, KeyError, TypeError):
+        return None

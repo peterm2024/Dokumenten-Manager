@@ -4,9 +4,10 @@ import os
 import re
 import secrets
 from datetime import datetime
-import tkinter.messagebox as mb
 
+import app_paths
 import mail_lesen
+import ordner_steckbrief
 import scan_date
 import sicher_speichern
 import text_quality
@@ -17,12 +18,21 @@ try:
     # Schaltet die gesprächigen C-Level Warnungen im Terminal stumm
     fitz.TOOLS.mupdf_display_errors(False)
 
-    from PIL import Image, ImageTk
+    from PIL import Image
     HAS_PREVIEW = True
 except ImportError:
     HAS_PREVIEW = False
 
 _log = logging.getLogger("DocManager")
+
+# Meldungsfenster gibt es nur mit Oberfläche: gui setzt hier messagebox.showerror ein. Ohne Oberfläche (Dienst auf dem
+# NAS, Etappe 16) bleibt es beim Eintrag im Protokoll - dieses Modul kennt kein tkinter (tests/test_modulgrenzen.py).
+melde_fehler = None
+
+
+def _melde(titel, text):
+    if melde_fehler is not None:
+        melde_fehler(titel, text)
 
 MAX_MAIL_SEITEN = 300
 
@@ -134,7 +144,7 @@ class PDFHandler:
 
     @staticmethod
     def build_kid_subject(doc_date, scan_ts, original_name="", kid_id="", absender="", grund="", mail_id="",
-                          richtung="", erfasst="", einzeln="", eigen=""):
+                          richtung="", erfasst="", einzeln="", eigen="", gelesen="", status=""):
         """Gegenstück zu parse_kid_subject: baut den subject-String aus den KID-Feldern (leere Teile werden weggelassen)."""
         parts = []
         if doc_date:
@@ -155,10 +165,14 @@ class PDFHandler:
             parts.append(f"KID_RICHTUNG:{richtung}")
         if erfasst:
             parts.append(f"KID_ERFASST:{erfasst}")
+        if status:
+            parts.append(f"KID_STATUS:{status}")         # Dokumentstatus (KONZEPT_DOKUMENTSTATUS.md), bleibt bei jedem Speichern
         if einzeln:
             parts.append(f"KID_EINZELN:{einzeln}")      # nur bis zur Ablage nötig, ein späteres Speichern darf es verlieren
         if eigen:
             parts.append(f"KID_EIGEN:{eigen}")          # ebenso (mail_lesen.eigene_namen)
+        if gelesen:
+            parts.append(f"KID_GELESEN:{gelesen}")      # Lesung vom NAS (vorgelesen.py) - jedes spätere Speichern verliert sie
         return "|".join(parts)
 
     # Zeichen der Dokument-ID: Großbuchstaben und Ziffern OHNE Verwechsler (0/O, 1/I/L) - die ID
@@ -252,7 +266,7 @@ class PDFHandler:
                     b(felder.get("KID_Richtung") or ""), jetzt, b(felder.get("KID_Einzeln") or ""),
                     b(felder.get("KID_Eigen") or "")),
             })
-            tmp = ziel + ".tmp"
+            tmp = app_paths.temp_neben(ziel)
             try:
                 doc.save(tmp, garbage=3, deflate=True)
             except Exception:
@@ -279,7 +293,7 @@ class PDFHandler:
                 geschuetzt = doc.needs_pass or doc.is_encrypted
         except (RuntimeError, fitz.FileDataError) as e:
             raise ValueError(f"kein lesbares PDF: {e}") from e
-        tmp = ziel + ".tmp"
+        tmp = app_paths.temp_neben(ziel)
         with open(tmp, "wb") as f:
             f.write(daten)
         os.replace(tmp, ziel)
@@ -326,7 +340,7 @@ class PDFHandler:
                     s.insert_text((60, s.rect.height - 30), fusszeile, fontsize=8, fontname="helv")
             doc.set_metadata({"producer": "PyMuPDF", "creator": "KID"})
             anzahl = doc.page_count
-            tmp = ziel + ".tmp"
+            tmp = app_paths.temp_neben(ziel)
             try:
                 doc.save(tmp, garbage=3, deflate=True)
             except Exception:
@@ -382,7 +396,7 @@ class PDFHandler:
             for pfad in quellen:
                 with fitz.open(pfad) as teil:
                     ganz.insert_pdf(teil)
-            tmp = ziel + ".tmp"
+            tmp = app_paths.temp_neben(ziel)
             ganz.save(tmp, garbage=3, deflate=True)
         os.replace(tmp, ziel)
 
@@ -454,11 +468,24 @@ class PDFHandler:
                 meta["KID_Einzeln"] = PDFHandler.parse_kid_feld(meta.get("subject", ""), "EINZELN")
                 meta["KID_Eigen"] = PDFHandler.parse_kid_feld(meta.get("subject", ""), "EIGEN")
                 meta["KID_Erfasst"] = PDFHandler.parse_kid_feld(meta.get("subject", ""), "ERFASST")
+                meta["KID_Gelesen"] = PDFHandler.parse_kid_feld(meta.get("subject", ""), "GELESEN")
+                meta["KID_Status"] = PDFHandler.parse_kid_feld(meta.get("subject", ""), "STATUS")
 
                 return meta
         except Exception as e:
             _log.warning(f"Fehler beim Lesen der Metadaten: {e}")
             return {"title": "", "keywords": "", "KID_DokumentenDatum": "", "KID_ScanZeitpunkt": ""}
+
+    @staticmethod
+    def schreibe_gelesen(pdf_path, feldtext):
+        """Lesung vom NAS ins PDF (Feldtext aus `vorgelesen.verpacke`); alle übrigen Metadaten bleiben. Still: läuft im
+        Dienst ohne Bildschirm. :return: True bei Erfolg (geschützte PDFs: False, dann liest der PC selbst)"""
+        return PDFHandler.write_custom_metadata(pdf_path, {"KID_Gelesen": feldtext}, still=True)
+
+    @staticmethod
+    def lies_gelesen(pdf_path):
+        """Feldtext der Lesung vom NAS ("" ohne Lesung) - entpackt wird er mit `vorgelesen.entpacke`."""
+        return PDFHandler.get_metadata(pdf_path).get("KID_Gelesen", "")
 
     @staticmethod
     def get_document_info(filepath):
@@ -492,6 +519,7 @@ class PDFHandler:
                 info["KID_MailID"] = PDFHandler.parse_kid_feld(meta.get("subject", ""), "MAILID")
                 info["KID_Richtung"] = PDFHandler.parse_kid_feld(meta.get("subject", ""), "RICHTUNG")
                 info["KID_Erfasst"] = PDFHandler.parse_kid_feld(meta.get("subject", ""), "ERFASST")
+                info["KID_Status"] = PDFHandler.parse_kid_feld(meta.get("subject", ""), "STATUS")
                 info["seiten"] = doc.page_count
                 schutz = []
                 if doc.needs_pass or doc.is_encrypted:
@@ -724,6 +752,77 @@ class PDFHandler:
                     boxen.append(r1 | r2)
         return PDFHandler.marker_boxen_bereinigen(boxen)
 
+    # Steckbrief-Merkmal (Wiki „Ablageordner“, Einschub B): hellgrün mit grünem Rahmen - weder Suchtreffer noch Datum
+    MERKMAL_FUELLUNG = (0.65, 0.95, 0.55)
+    MERKMAL_RAHMEN = (0.0, 0.5, 0.1)
+    MERKMAL_MAX_WOERTER = 8    # so viele Wörter einer Zeile darf eine Fundstelle umfassen (IBAN in Vierergruppen: 6)
+
+    @staticmethod
+    def merkmal_boxen(page, art, wert):
+        """
+        Fundstellen eines Steckbrief-Merkmals (ordner_steckbrief) auf einer Seite - in jeder Schreibweise der
+        Texterkennung (ordner_steckbrief.schluessel, „0E000000099“ für „DE000000099“) und über mehrere Wörter einer
+        Zeile („DE89 3704 0044 …“, „Kundennummer: 4711 0815“). Erkannt wird mit derselben Funktion wie im Steckbrief
+        (ordner_steckbrief.merkmale): Ab jedem Wort wächst die Fundstelle, bis sie das Merkmal ergibt, dann wird sie von
+        vorn gekürzt, solange es dabei bleibt - bei beschrifteten Nummern bleibt die Beschriftung also mit drin.
+        """
+        gesucht = ordner_steckbrief.merkmal_schluessel(art, wert)
+
+        def passt(woerter):
+            return any(ordner_steckbrief.merkmal_schluessel(a, w) == gesucht
+                       for a, w in ordner_steckbrief.merkmale(" ".join(x[4] for x in woerter)))
+
+        woerter = page.get_text("words")
+        boxen = []
+        i = 0
+        while i < len(woerter):
+            ende = next((j for j in range(i, min(i + PDFHandler.MERKMAL_MAX_WOERTER, len(woerter)))
+                         if passt(woerter[i:j + 1])), None)
+            if ende is None:
+                i += 1
+                continue
+            anfang = i
+            while anfang < ende and passt(woerter[anfang + 1:ende + 1]):
+                anfang += 1
+            # je Zeile ein Kästchen: Straße und Hausnummer stehen auch mal in zwei Zeilen (der Steckbrief erlaubt das)
+            je_zeile = {}
+            for w in woerter[anfang:ende + 1]:
+                zeile = w[5:7]
+                je_zeile[zeile] = je_zeile[zeile] | fitz.Rect(w[:4]) if zeile in je_zeile else fitz.Rect(w[:4])
+            boxen.extend(je_zeile.values())
+            i = ende + 1
+        return PDFHandler.marker_boxen_bereinigen(boxen)
+
+    @staticmethod
+    def finde_merkmal_seite(pdf_path, art, wert, max_seiten=None):
+        """Erste Seite (0-basiert) mit dem Merkmal (merkmal_boxen), sonst None - die Vorschau springt dorthin."""
+        if not HAS_PREVIEW or not wert or not os.path.exists(pdf_path):
+            return None
+        try:
+            with fitz.open(pdf_path) as doc:
+                for nr in range(min(len(doc), max_seiten or PDFHandler.TREFFER_MAX_SEITEN)):
+                    if PDFHandler.merkmal_boxen(doc.load_page(nr), art, wert):
+                        return nr
+        except Exception as e:
+            _log.warning(f"Merkmal-Seite nicht ermittelbar: {e}")
+        return None
+
+    @staticmethod
+    def seitengroesse(pdf_path, seite=0):
+        """(Breite, Höhe) einer Seite in Punkten, ohne sie zu zeichnen - für „ganze Seite einpassen“ beim Blättern
+        (preview_manager, Peter 05.12.2026). Seite außerhalb des Dokuments = nächste vorhandene; None bei Fehler."""
+        if not HAS_PREVIEW or not os.path.exists(pdf_path):
+            return None
+        try:
+            with fitz.open(pdf_path) as doc:
+                if len(doc) == 0:
+                    return None
+                rect = doc.load_page(max(0, min(seite, len(doc) - 1))).rect
+                return rect.width, rect.height
+        except Exception as e:
+            _log.warning(f"Seitengröße nicht ermittelbar: {e}")
+        return None
+
     @staticmethod
     def finde_treffer_seite(pdf_path, terms, matcher_fuer=None, max_seiten=None):
         """
@@ -746,7 +845,8 @@ class PDFHandler:
 
     @staticmethod
     def get_preview_image(pdf_path, display_width, display_height, fixed_zoom=None, start_page=0,
-                          highlight_date=None, highlight_terms=None, matcher_fuer=None, treffer_boxen=None):
+                          highlight_date=None, highlight_terms=None, matcher_fuer=None, treffer_boxen=None,
+                          merkmal=None, merkmal_boxen=None):
         """
         Rendert eine PDF-Seite als Tkinter-kompatibles Bild (öffnet die Datei per Memory-Stream,
         rührt die Originaldatei also nicht an). Wenn ein KID_DokumentenDatum gesetzt ist, wird
@@ -754,7 +854,8 @@ class PDFHandler:
         der Seite zu finden und als gelber Marker einzuzeichnen ("virtueller Textmarker").
         highlight_terms (Liste der aktiven Suchbegriffe) werden zusätzlich hellblau markiert
         (siehe suchtreffer_boxen); wird eine Liste treffer_boxen übergeben, landen die
-        gefundenen Rechtecke darin (der Aufrufer zählt sie für die Titelzeile).
+        gefundenen Rechtecke darin (der Aufrufer zählt sie für die Titelzeile). `merkmal` = (Art, Wert) eines
+        Steckbrief-Merkmals wird hellgrün markiert (merkmal_boxen, Wiki „Ablageordner“), gezählt in `merkmal_boxen`.
         :return: Tuple (PhotoImage, zoom_pct, total_pages, gerenderte_seite) oder None bei Fehler.
         """
         if not HAS_PREVIEW or not os.path.exists(pdf_path):
@@ -773,18 +874,17 @@ class PDFHandler:
                 return None
                 
             start_page = max(0, min(start_page, total_pages - 1))
-            page0 = doc.load_page(0)
-            
+            page = doc.load_page(start_page)
+
             if fixed_zoom:
                 zoom = fixed_zoom
             else:
-                rect = page0.rect
-                zoom = display_width / rect.width
-                
+                # Breite der GEZEIGTEN Seite, nicht der ersten: Ein schmaler Beleg vorn (Kassenzettel-Streifen) machte
+                # eine breite zweite Seite beim Einpassen sonst um ein Vielfaches zu groß (FALLSTRICKE #160)
+                zoom = display_width / page.rect.width
+
             zoom_pct = int(zoom * 100)
             mat = fitz.Matrix(zoom, zoom)
-            
-            page = doc.load_page(start_page)
             
             # --- Virtueller Textmarker für das KID_Datum ---
             # Bevorzugt das (evtl. nur vorgeschlagene, noch nicht gespeicherte) highlight_date,
@@ -829,6 +929,20 @@ class PDFHandler:
                             treffer_boxen.append(rect_box)
                 except Exception as e:
                     _log.warning(f"Treffer-Marker-Fehler ignoriert: {e}")
+
+            # --- Steckbrief-Merkmal (hellgrün, grüner Rahmen) ---
+            if merkmal:
+                try:
+                    for rect_box in PDFHandler.merkmal_boxen(page, *merkmal):
+                        marker = page.add_highlight_annot(rect_box)
+                        marker.set_colors(stroke=PDFHandler.MERKMAL_FUELLUNG)
+                        marker.update()
+                        frame = fitz.Rect(rect_box.x0 - 2, rect_box.y0 - 2, rect_box.x1 + 2, rect_box.y1 + 2)
+                        page.draw_rect(frame, color=PDFHandler.MERKMAL_RAHMEN, width=1.0 / zoom)
+                        if merkmal_boxen is not None:
+                            merkmal_boxen.append(rect_box)
+                except Exception as e:
+                    _log.warning(f"Merkmal-Marker-Fehler ignoriert: {e}")
             # ----------------------------------------------------
             
             # Jetzt wird das Bild gerendert (inklusive der neuen Marker!)
@@ -837,6 +951,7 @@ class PDFHandler:
             
             doc.close() 
             
+            from PIL import ImageTk           # braucht tkinter - nur mit Oberfläche
             photo = ImageTk.PhotoImage(img)
             # Für das schnelle Zwischenbild beim Zoomen (preview_manager, FALLSTRICKE #117): Rohbild und genauer Zoom.
             # Nimmt das Bild-Objekt keine Attribute an, fehlt nur das Zwischenbild - die Vorschau selbst nie.
@@ -1087,8 +1202,16 @@ class PDFHandler:
         # sonst schöbe jedes spätere Speichern von Tags das Dokument wieder nach oben
         erfasst = (PDFHandler.parse_kid_feld(meta.get("subject", ""), "ERFASST")
                    or (custom_data_dict.get("KID_Erfasst") or "").strip())
+        # Lesung vom NAS (Etappe 16 Schritt 7a, vorgelesen.py): nur, wenn sie ausdrücklich geschrieben wird - jedes
+        # andere Speichern lässt sie fallen, damit nie eine Lesung zu einem inzwischen geänderten PDF gilt
+        gelesen = (custom_data_dict.get("KID_Gelesen") or "").strip()
+        # Dokumentstatus (Etappe 17 Schritt 2, KONZEPT_DOKUMENTSTATUS.md): bleibt bei jedem Speichern, das ihn nicht
+        # ausdrücklich setzt - "KID_Status": "" leert ihn bewusst
+        status = PDFHandler.parse_kid_feld(meta.get("subject", ""), "STATUS")
+        if "KID_Status" in custom_data_dict:
+            status = PDFHandler.bereinige_absender(custom_data_dict["KID_Status"])
         kid_subject = PDFHandler.build_kid_subject(new_date, new_scan, original_name, kid_id, absender, grund,
-                                                   mail_id, richtung, erfasst)
+                                                   mail_id, richtung, erfasst, gelesen=gelesen, status=status)
         if kid_subject:
             meta["subject"] = kid_subject
 
@@ -1121,7 +1244,7 @@ class PDFHandler:
         except Exception as e:
             _log.error(f"Inkrementelles Speichern von {os.path.basename(pdf_path)} fehlgeschlagen: {e}")
             if not still:
-                mb.showerror("Speicher-Fehler",
+                _melde("Speicher-Fehler",
                              f"Das signierte PDF konnte nicht (inkrementell) gespeichert werden:\n{e}")
             return False
 
@@ -1154,7 +1277,7 @@ class PDFHandler:
         protection = PDFHandler.get_write_protection(pdf_path)
         if protection in ("verschlüsselt", "schreibgeschützt"):
             if not still:
-                mb.showerror("PDF ist geschützt",
+                _melde("PDF ist geschützt",
                              f"Dieses PDF ist {protection} und wird nicht verändert:\n{os.path.basename(pdf_path)}")
             return False
         if protection == "signiert":
@@ -1162,7 +1285,7 @@ class PDFHandler:
 
         try:
             _log.debug(f"Speichere Metadaten für {os.path.basename(pdf_path)}")
-            temp_path = pdf_path + ".tmp"
+            temp_path = app_paths.temp_neben(pdf_path)
 
             # --- FIX: Memory-Stream auch hier, um Schreibblockaden zu vermeiden ---
             with open(pdf_path, "rb") as f:
@@ -1181,9 +1304,9 @@ class PDFHandler:
             _log.error(f"Speichern von {os.path.basename(pdf_path)} fehlgeschlagen: {e}")
             # Die halbfertige Temp-Datei darf nie liegen bleiben (FALLSTRICKE #60: sie tauchte
             # als '...pdf.tmp' in der Dokumentenliste auf).
-            PDFHandler._entferne_leise(pdf_path + ".tmp")
+            PDFHandler._entferne_leise(app_paths.temp_neben(pdf_path))
             if not still:
-                mb.showerror("Speicher-Fehler",
+                _melde("Speicher-Fehler",
                              f"Das PDF konnte nicht überschrieben werden:\n{os.path.basename(pdf_path)}\n\n{e}\n\n"
                              "Ist die Datei gerade in einem anderen Programm (PDF-Anzeige, Explorer-Vorschau) "
                              "geöffnet? Dann dort schließen und erneut speichern.")
@@ -1207,7 +1330,11 @@ class PDFHandler:
         :raises OSError: Ersetzen gescheitert, etwa weil ein anderes Programm die Datei offen hält
         """
         try:
-            with fitz.open(temp_path) as neu:
+            # Aus dem Speicher prüfen, nicht per Pfad: In Lauf1b hielt KID die Temp-Datei danach noch offen, os.replace
+            # scheiterte bei jedem Speichern und der Rest blieb liegen (FALLSTRICKE #158)
+            with open(temp_path, "rb") as f:
+                inhalt = f.read()
+            with fitz.open(stream=inhalt, filetype="pdf") as neu:
                 gefunden = neu.page_count
         except (RuntimeError, ValueError) as e:     # fitz.FileDataError ist ein RuntimeError
             raise ValueError(f"Die neue Fassung ist nicht lesbar: {e}") from e
@@ -1477,6 +1604,25 @@ class PDFHandler:
                          morph=(punkt, fitz.Matrix(streckung, 1.0)))
         return streckung
 
+    # Unter dieser Textqualität gilt die Textebene einer Scan-Seite als unbrauchbar (Etappe 16 Schritt 5): am
+    # Betatest-Korpus lagen 371 von 389 Scan-Seiten bei 90 % und mehr, alle 47 Prüfbriefe (Scan niedrig) bei 80 % und mehr
+    TEXTERKENNUNG_UNTER = 80
+
+    @staticmethod
+    def braucht_texterkennung(pdf_path, schwelle=TEXTERKENNUNG_UNTER):
+        """
+        Hat eine Scan-Seite (siehe classify_pages) keine oder eine unbrauchbare Textebene - kein bewertbarer Text oder
+        Textqualität unter `schwelle`? Dann ergänzt der Dienst vor der Ablage die Texterkennung (recapture_document,
+        KONZEPT_NAS_DIENST N1). Digitale, gemischte und leere Seiten zählen nicht; bei Fehlern False (nichts anfassen).
+        """
+        for seite in PDFHandler.classify_pages(pdf_path):
+            if seite["typ"] != "scan":
+                continue
+            qualitaet = text_quality.textqualitaet_prozent(seite["text"])
+            if qualitaet is None or qualitaet < schwelle:
+                return True
+        return False
+
     @staticmethod
     def get_textqualitaet(filepath, max_seiten=1):
         """
@@ -1588,6 +1734,10 @@ class PDFHandler:
 
                     for x0, y0, x1, y1, word, *_rest in einzusetzende_worte:
                         PDFHandler._textebene_wort_einfuegen(page, x0, y0, x1, y1, word)
+                    # insert_text legt je Wort einen eigenen Inhaltsstrom an (150-200 je Seite): Die Datei wuchs
+                    # dadurch auf das 2,5-Fache und scheiterte am Größenschutz unten - zusammengeführt sind es
+                    # ~10 %, das Bild bleibt Byte-gleich (FALLSTRICKE #150)
+                    page.clean_contents()
                     bearbeitete_seiten += 1
                     if on_progress:
                         on_progress(bearbeitete_seiten, scan_seiten_gesamt)
@@ -1608,7 +1758,7 @@ class PDFHandler:
 
         # Atomar über Temp-Datei ersetzen - ein Absturz mitten im Schreiben darf die Originaldatei
         # nie halbfertig zurücklassen.
-        temp_path = pdf_path + ".recapture_tmp"
+        temp_path = app_paths.temp_neben(pdf_path, ".recapture_tmp")
         try:
             with open(temp_path, "wb") as f:
                 f.write(neue_bytes)

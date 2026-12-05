@@ -16,6 +16,7 @@ import re
 import socket
 
 PORT = 9
+EINSTELLUNG_MAC = "ki_wol_mac"   # Einstellung mit der MAC (Oberfläche: Reiter „KI-Server“; Dienst: KID_WECKEN)
 # Hersteller-Präfixe virtueller Netzwerkkarten: Proxmox, QEMU/KVM, Hyper-V, VirtualBox, VMware
 VIRTUELLE_PRAEFIXE = ("BC:24:11", "52:54:00", "00:15:5D", "08:00:27", "00:0C:29", "00:50:56", "00:05:69")
 

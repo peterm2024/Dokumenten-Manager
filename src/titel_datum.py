@@ -9,6 +9,7 @@ import re
 from collections import Counter
 from datetime import datetime
 
+import app_paths
 import spell_correct
 from pdf_handler import PDFHandler
 
@@ -64,14 +65,29 @@ def _bereinige_titel_fuer_dateiname(titel):
     return titel[:MAX_TITEL_LAENGE].strip()
 
 
+# settings.json: 'JJJJ-MM-TT', das „Datum unbekannt“ bedeutet ("" = aus). Peter 04.12.2026: Wer bei einem Dokument ohne
+# Datum ein bewusst unmögliches Datum einträgt (z. B. das eigene Geburtsdatum), sieht es orange, bis das echte Datum
+# feststeht; die Vollautomatik vergibt es an Dokumente, die nur am fehlenden Datum scheitern (auto_pilot,
+# Etappe 17 Schritt 1b Punkt 4). Der Wert ist persönlich und steht nur in der settings.json, nie im Code.
+EINSTELLUNG_PLATZHALTER = "platzhalter_datum"
+
+
+def ist_platzhalter_datum(datum, platzhalter):
+    """True, wenn das Dokumentdatum das eingestellte Platzhalter-Datum ist (beide 'JJJJ-MM-TT'; leer = aus)."""
+    platzhalter = (platzhalter or "").strip()[:10] if isinstance(platzhalter, str) else ""
+    return bool(platzhalter) and (datum or "").strip()[:10] == platzhalter
+
+
 def baue_dateiname(datum, titel):
     """
     Baut den Ziel-Dateinamen nach dem Sammlungs-Schema 'JJJJMMTT_Titel.pdf'
     (wie die bestehenden Scanner-Dateien). Setzt validierte Eingaben voraus
     (siehe baue_entscheidung) - bei leerem Titel/Datum wäre die Entscheidung
-    ohnehin "unsicher" und es wird nie umbenannt.
+    ohnehin "unsicher" und es wird nie umbenannt. Ohne Datum (Anleitungen, KONZEPT_DOKUMENTART) nur der Titel.
     """
-    return f"{datum.replace('-', '')}_{_bereinige_titel_fuer_dateiname(titel)}.pdf"
+    if not datum:
+        return app_paths.kuerze_namen(_bereinige_titel_fuer_dateiname(titel), ".pdf")
+    return app_paths.kuerze_namen(f"{datum.replace('-', '')}_{_bereinige_titel_fuer_dateiname(titel)}", ".pdf")
 
 
 _DATEINAME_DATUM = re.compile(r"^(\d{4})-?(\d{2})-?(\d{2})(?![\d])")
@@ -163,3 +179,58 @@ def _datum_ist_plausibel(datum):
     except ValueError:
         return False
     return 1950 <= wert.year and wert.date() <= datetime.now().date()
+
+
+# Monat statt Tagesdatum (Etappe 17 Schritt 1b Punkt 3, KONZEPT_DOKUMENTART): Infos und Werbung haben oft nur
+# „Stand 05/2019“ oder „Oktober 2023“. Die KI liest den Monat, gelten lässt ihn der Code nur, wenn er auch in der
+# Textebene steht (falls es eine gibt) - als ersten Tag des Monats, so hat es ecoDMS gemacht.
+_MONATSNAMEN = {"jan": 1, "feb": 2, "mär": 3, "maer": 3, "mrz": 3, "apr": 4, "mai": 5, "jun": 6, "jul": 7,
+                "aug": 8, "sep": 9, "okt": 10, "nov": 11, "dez": 12}
+_MONAT_NAME_JAHR = re.compile(r"\b(jan|feb|mär|maer|mrz|apr|mai|jun|jul|aug|sep|okt|nov|dez)[a-zä]*\.?\s*(\d{4})\b",
+                              re.IGNORECASE)
+# Zweistellige Jahre nur mit Schrägstrich („06/16“) - „01.07.“ ist ein Tag ohne Jahr, kein Juli 2007
+_MONAT_ZAHL_JAHR = re.compile(r"(?<![\d.])(?:\d{1,2}\.\s?)?(\d{1,2})\s?(?:[./-]\s?((?:19|20)\d{2})|/(\d{2}))(?![\d])")
+_JAHR_MONAT = re.compile(r"(?<!\d)((?:19|20)\d{2})[-/.](\d{1,2})(?![\d])")
+MONAT_FORMAT = re.compile(r"^(\d{4})-(\d{2})$")
+
+
+def monate_im_text(text):
+    """
+    Alle Monate (JJJJ-MM), die in einem Text vorkommen: '05/2019', '05.2025', '(06/16)', '1.11.2019', 'Oktober 2023',
+    'Okt. 2023', '2019-05'. Großzügig - die Menge dient nur zur Gegenprobe des KI-Monats. None ohne Text (keine
+    Textebene: dann gibt es nichts zum Gegenprüfen).
+    """
+    if not (text or "").strip():
+        return None
+    monate = set()
+
+    def dazu(jahr, monat):
+        jahr, monat = int(jahr), int(monat)
+        if jahr < 100:
+            jahr = PDFHandler.jahr_vierstellig(jahr)
+        if 1 <= monat <= 12:
+            monate.add(f"{jahr:04d}-{monat:02d}")
+    for m in _MONAT_NAME_JAHR.finditer(text):
+        dazu(m.group(2), _MONATSNAMEN[m.group(1).lower()])
+    for m in _MONAT_ZAHL_JAHR.finditer(text):
+        dazu(m.group(2) or m.group(3), m.group(1))
+    for m in _JAHR_MONAT.finditer(text):
+        dazu(m.group(1), m.group(2))
+    return monate
+
+
+def datum_aus_monat(monat, monate_text=None):
+    """
+    'JJJJ-MM' der KI als Datum 'JJJJ-MM-01' - nur wenn der Monat plausibel ist und (mit Textebene) dort auch steht.
+    :param monate_text: monate_im_text der Textebene oder None (keine Textebene)
+    :return: Datum oder ""
+    """
+    m = MONAT_FORMAT.match((monat or "").strip())
+    if not m:
+        return ""
+    datum = f"{m.group(1)}-{m.group(2)}-01"
+    if not _datum_ist_plausibel(datum):
+        return ""
+    if monate_text is not None and f"{m.group(1)}-{m.group(2)}" not in monate_text:
+        return ""
+    return datum

@@ -10,10 +10,12 @@ Stelle überschreiben, die Temp-Datei bleibt bis zum Schluss, bei einem Fehler k
 Unlesbares wird nie überschrieben: `lade_json` legt eine beschädigte Datei als `<Name>.kaputt` beiseite und meldet das über
 `beiseite_gelegt`, das `gui` beim Start anzeigt. Nur Standardbibliothek, ohne tkinter.
 """
+import gc
 import json
 import logging
 import os
 import shutil
+import sys
 import threading
 import time
 
@@ -55,7 +57,9 @@ def ersetze_datei(temp, ziel, versuche=VERSUCHE, wartezeit=WARTEZEIT_S):
 def _ueberschreibe(temp, ziel):
     """Notweg, wenn ein anderes Programm das Ziel offen hält (WinError 32): den Inhalt an Ort und Stelle ersetzen, so wie
     `shutil.move` es bis v0.9.25 immer tat. Das geschieht nicht in einem Schritt. Darum bleibt die Temp-Datei bis zum Schluss
-    liegen, und scheitert das Schreiben, kommt das Original zurück (FALLSTRICKE #118)."""
+    liegen, und scheitert das Schreiben, kommt das Original zurück (FALLSTRICKE #118). Die Meldung nennt, wer Ziel und
+    Temp-Datei hält - abgefragt, solange die Sperre besteht (FALLSTRICKE #158)."""
+    wer = _wer_haelt(ziel, temp)
     with open(temp, "rb") as f:
         neu = f.read()
     with open(ziel, "r+b") as z:      # scheitert sofort und ohne Schaden, wenn der Halter auch kein Schreiben erlaubt
@@ -72,8 +76,132 @@ def _ueberschreibe(temp, ziel):
             z.truncate()
             z.flush()
             raise
-    _entferne_leise(temp)
-    _log.warning(f"{os.path.basename(ziel)} war von einem anderen Programm geöffnet und wurde an Ort und Stelle überschrieben")
+    meldung = f"{os.path.basename(ziel)} war von {wer} geöffnet und wurde an Ort und Stelle überschrieben"
+    if not _entferne_temp(temp):
+        meldung += f"; die Temp-Datei {os.path.basename(temp)} ließ sich nicht löschen"
+    _log.warning(meldung)
+
+
+def _entferne_temp(temp, versuche=VERSUCHE, wartezeit=WARTEZEIT_S):
+    """Temp-Datei nach dem Notweg löschen. Einmal gescheitert, blieb sie bis v0.9.38 still liegen - in Lauf1b bei jedem
+    Speichern (FALLSTRICKE #158). Darum mehrere Versuche; vor dem zweiten gibt `gc.collect` Dateien frei, die in KID nur
+    noch ein vergessenes Objekt offen hält. :return: True, wenn die Datei weg ist"""
+    for versuch in range(1, versuche + 1):
+        try:
+            os.remove(temp)
+            return True
+        except FileNotFoundError:
+            return True
+        except OSError:
+            if versuch >= versuche:
+                return False
+            if versuch == 1:
+                gc.collect()
+            time.sleep(wartezeit)
+    return False
+
+
+def _wer_haelt(ziel, temp):
+    """Text für die Notweg-Meldung: welche Programme Ziel und Temp-Datei offen halten (FALLSTRICKE #158). Ist es KID
+    selbst, kommt dazu, woran die anderen Threads gerade arbeiten - nur Modul, Zeile und Funktion, nie Daten."""
+    ziel_h, temp_h = _halter(ziel), _halter(temp)
+    text = ziel_h or "einem anderen Programm"
+    if temp_h:
+        text += f" (Temp-Datei: {temp_h})"
+    if _EIGENER in (ziel_h + temp_h):
+        try:
+            faeden = _eigene_faeden()
+        except Exception:      # nur Diagnose
+            faeden = ""
+        text += f" [KID arbeitet gerade in: {faeden}]" if faeden else ""
+    return text
+
+
+_EIGENER = "KID selbst"
+
+
+def _halter(pfad):
+    """Namen der Programme, die die Datei offen halten, über den Windows Restart Manager; "" wenn unbekannt oder nicht
+    Windows. Der eigene Prozess heißt „KID selbst“."""
+    if os.name != "nt":
+        return ""
+    try:
+        import ctypes
+        from ctypes import wintypes
+
+        class _Prozess(ctypes.Structure):
+            _fields_ = [("dwProcessId", wintypes.DWORD), ("ProcessStartTime", wintypes.FILETIME)]
+
+        class _Info(ctypes.Structure):
+            _fields_ = [("Process", _Prozess), ("strAppName", wintypes.WCHAR * 256),
+                        ("strServiceShortName", wintypes.WCHAR * 64), ("ApplicationType", wintypes.DWORD),
+                        ("AppStatus", wintypes.ULONG), ("TSSessionId", wintypes.DWORD), ("bRestartable", wintypes.BOOL)]
+
+        rm = ctypes.WinDLL("rstrtmgr")
+        sitzung, schluessel = wintypes.DWORD(), ctypes.create_unicode_buffer(64)
+        if rm.RmStartSession(ctypes.byref(sitzung), 0, schluessel):
+            return ""
+        try:
+            if rm.RmRegisterResources(sitzung, 1, (wintypes.LPCWSTR * 1)(pfad), 0, None, 0, None):
+                return ""
+            noetig, anzahl, grund, infos = wintypes.UINT(), wintypes.UINT(10), wintypes.DWORD(), (_Info * 10)()
+            if rm.RmGetList(sitzung, ctypes.byref(noetig), ctypes.byref(anzahl), infos, ctypes.byref(grund)):
+                return ""
+            namen = [_EIGENER if infos[i].Process.dwProcessId == os.getpid() else infos[i].strAppName
+                     for i in range(anzahl.value)]
+        finally:
+            rm.RmEndSession(sitzung)
+        return ", ".join(dict.fromkeys(namen))
+    except Exception:          # nur Diagnose: darf das Speichern nie stören
+        return ""
+
+
+def _eigene_faeden():
+    """Je anderem Thread die innerste Stelle in KIDs eigenem Code („modul:zeile funktion“), mit „ | “ getrennt."""
+    eigener_ordner = os.path.dirname(os.path.abspath(__file__))
+    namen = {t.ident: t.name for t in threading.enumerate()}
+    stellen = []
+    for ident, rahmen in sys._current_frames().items():
+        if ident == threading.get_ident():
+            continue
+        while rahmen is not None and not os.path.abspath(rahmen.f_code.co_filename).startswith(eigener_ordner):
+            rahmen = rahmen.f_back
+        if rahmen is not None:
+            stellen.append(f"{namen.get(ident, '?')}: {os.path.splitext(os.path.basename(rahmen.f_code.co_filename))[0]}"
+                           f":{rahmen.f_lineno} {rahmen.f_code.co_name}")
+    return " | ".join(stellen)
+
+
+def verschiebe(quelle, ziel, versuche=VERSUCHE, wartezeit=WARTEZEIT_S):
+    """
+    Wie shutil.move, aber robust gegen zwei Windows-Realitäten:
+
+    1. KEINE stillen Datei-Duplikate bei einem fehlgeschlagenen Verschieben:
+       shutil.move fällt bei einem os.rename()-Fehler (z.B. weil die Datei gerade
+       von einem anderen Prozess gelesen wird, siehe FALLSTRICKE #27) intern auf
+       Kopieren+Löschen zurück. Schlägt dabei NUR das Löschen der Quelle fehl
+       (die Kopie am Ziel steht schon), blieben bisher zwei Kopien derselben Datei
+       liegen, ohne dass die Fehlermeldung das erkennen ließ. Die überzählige
+       Ziel-Kopie wird in diesem Fall wieder aufgeräumt.
+
+    2. Wiederholungsversuche bei TRANSIENTEN Sperren ([WinError 32]): kurzlebige
+       Leser (Virenscanner, zweite Programm-Instanz, Index-Nachlesen) geben die
+       Datei meist nach Sekundenbruchteilen wieder frei - erst nach
+       `versuche` gescheiterten Anläufen wird der Fehler weitergereicht.
+    """
+    for versuch in range(1, versuche + 1):
+        try:
+            shutil.move(quelle, ziel)
+            return
+        except OSError:
+            if os.path.exists(ziel) and os.path.exists(quelle):
+                try:
+                    os.remove(ziel)
+                except OSError:
+                    pass
+            if versuch >= versuche:
+                raise
+            time.sleep(wartezeit)
 
 
 def _entferne_leise(pfad):

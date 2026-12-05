@@ -6,6 +6,7 @@ import unittest
 from unittest.mock import patch
 
 import dokument_eigenschaften as de
+from tests import plattform
 
 
 class TestFormatierer(unittest.TestCase):
@@ -40,12 +41,12 @@ class TestSammelnUndFormatieren(unittest.TestCase):
                 "creationDate": "D:20240220143300", "modDate": "D:20240301090000",
                 "KID_DokumentenDatum": "2024-02-20", "KID_ScanZeitpunkt": "2024-02-20 14:33",
                 "seiten": 3, "schutz": "", "fehler": ""}
-        e = de.sammle_eigenschaften(self.pfad, r"A - B\E wie einfach\20240220_Stromrechnung.pdf", lese_pdf=lambda p: info)
+        e = de.sammle_eigenschaften(self.pfad, plattform.pfad(r"A - B\E wie einfach\20240220_Stromrechnung.pdf"), lese_pdf=lambda p: info)
         self.assertEqual(e["dateiname"], "20240220_Stromrechnung.pdf")
         # Pfad einheitlich mit Systemtrennern, auch wenn der Hauptordner mit Schrägstrichen kam
         gemischt = de.sammle_eigenschaften(self.pfad.replace(os.sep, "/"), "", lese_pdf=lambda p: info)
         self.assertEqual(gemischt["pfad"], os.path.normpath(self.pfad))
-        self.assertEqual(e["ordner"], r"A - B\E wie einfach")
+        self.assertEqual(e["ordner"], plattform.pfad(r"A - B\E wie einfach"))
         self.assertEqual(e["seiten"], "3")
         self.assertEqual(e["dokumentdatum"], "20.02.2024")
         self.assertEqual(e["erstellt_mit"], "Scanner")   # Creator == Producer nur einmal
@@ -58,6 +59,7 @@ class TestSammelnUndFormatieren(unittest.TestCase):
                          "Erstellt mit: Scanner", "PDF-Datum: 20.02.2024 14:33", "PDF geändert: 01.03.2024 09:00"):
             self.assertIn(erwartet, text)
         self.assertNotIn("Schutz:", text)
+        self.assertNotIn("Lesefehler:", text)
         self.assertNotIn("Hinweis:", text)
 
     def test_leere_felder_werden_ausgelassen_und_schutz_gezeigt(self):
@@ -72,7 +74,7 @@ class TestSammelnUndFormatieren(unittest.TestCase):
     def test_fehlende_datei_und_lesefehler_werfen_nicht(self):
         e = de.sammle_eigenschaften(os.path.join(self.tmp.name, "gibt-es-nicht.pdf"), "", lese_pdf=lambda p: {})
         self.assertTrue(e["fehler"].startswith("Datei nicht lesbar"))
-        self.assertIn("Hinweis:", de.formatiere_eigenschaften(e))
+        self.assertIn("Lesefehler:", de.formatiere_eigenschaften(e))   # bis 05.12.2026 „Hinweis“
 
         def kaputt(p):
             raise RuntimeError("PyMuPDF weg")
@@ -95,7 +97,8 @@ class TestAufteilungUndPackregel(unittest.TestCase):
 
     def test_unbekannte_fliegen_raus_fehlende_kommen_nach_ausgeklappt(self):
         a = de.feldaufteilung({"immer": ["seiten", "gibt_es_nicht", "seiten"], "ausgeklappt": ["pfad"], "nie": ["titel"]})
-        self.assertEqual(a["immer"], ["seiten", "datum"])          # datum erzwungen (hinten), Dublette weg
+        # datum und (seit 05.12.2026) dokumentstatus erzwungen (hinten), Dublette weg
+        self.assertEqual(a["immer"], ["seiten", "datum", "dokumentstatus"])
         self.assertEqual(a["ausgeklappt"][0], "pfad")
         self.assertIn("dateiname", a["ausgeklappt"])               # nicht genannt -> hinten in ausgeklappt
         self.assertEqual(a["nie"], ["titel"])
@@ -103,10 +106,10 @@ class TestAufteilungUndPackregel(unittest.TestCase):
 
     def test_datum_laesst_sich_nicht_verstecken_aber_im_block_verschieben(self):
         a = de.feldaufteilung({"immer": ["seiten"], "ausgeklappt": [], "nie": ["datum"]})
-        self.assertEqual(a["immer"], ["seiten", "datum"])   # zurück ans Ende von „immer“
+        self.assertEqual(a["immer"], ["seiten", "datum", "dokumentstatus"])   # zurück ans Ende von „immer“
         self.assertNotIn("datum", a["nie"])
-        a = de.feldaufteilung({"immer": ["seiten", "groesse", "datum"], "ausgeklappt": [], "nie": []})
-        self.assertEqual(a["immer"], ["seiten", "groesse", "datum"])   # Position im Block bleibt
+        a = de.feldaufteilung({"immer": ["seiten", "groesse", "datum", "dokumentstatus"], "ausgeklappt": [], "nie": []})
+        self.assertEqual(a["immer"], ["seiten", "groesse", "datum", "dokumentstatus"])   # Position im Block bleibt
 
     def test_packregel_gierig(self):
         zeilen = de.packe_zeilen(["datum", "scan_zeitpunkt", "seiten", "groesse", "dateiname", "originalname",
@@ -187,9 +190,9 @@ class TestGitter(unittest.TestCase):
 
 class TestMailBezug(unittest.TestCase):
     """Peter 05.11.2026: der Bezug zwischen Mail und Anhang bleibt sichtbar, auch über Ordner hinweg."""
-    MAIL = ("Musterbank\\20240412_Kontoauszug.pdf",
+    MAIL = (plattform.pfad("Musterbank\\20240412_Kontoauszug.pdf"),
             {"title": "Ihr Kontoauszug", "KID_Richtung": "ein", "KID_DokumentenDatum": "2024-04-12"})
-    ANHANG = ("Rechnungen\\20240412_Beleg.pdf", {"title": ""})
+    ANHANG = (plattform.pfad("Rechnungen\\20240412_Beleg.pdf"), {"title": ""})
 
     def test_anhang_zeigt_seine_mail(self):
         self.assertEqual(de.mail_bezug(False, [self.MAIL]),
@@ -198,9 +201,9 @@ class TestMailBezug(unittest.TestCase):
         self.assertEqual(de.mail_bezug(False, [self.ANHANG, self.MAIL])[1], [("Ihr Kontoauszug, 12.04.2024", self.MAIL[0])])
 
     def test_mail_zeigt_ihre_anhaenge_titel_sonst_dateiname(self):
-        benannt = ("A\\x.pdf", {"title": "Rechnung 42"})
+        benannt = (plattform.pfad("A\\x.pdf"), {"title": "Rechnung 42"})
         self.assertEqual(de.mail_bezug(True, [benannt, self.ANHANG]),
-                         ("Anhänge:", [("Rechnung 42", "A\\x.pdf"), ("20240412_Beleg", self.ANHANG[0])]))
+                         ("Anhänge:", [("Rechnung 42", plattform.pfad("A\\x.pdf")), ("20240412_Beleg", self.ANHANG[0])]))
 
     def test_mail_ohne_anhaenge_hat_keinen_bezug(self):
         self.assertEqual(de.mail_bezug(True, []), ("", []))
@@ -294,6 +297,21 @@ class TestDokumentStatus(unittest.TestCase):
     def test_erledigt_leer(self):
         info = {"title": "Kontoauszug", "keywords": "Bank", "KID_DokumentenDatum": "2025-01-31"}
         self.assertEqual(de.dokument_status(info, "konto.pdf"), "")
+
+    def test_platzhalter_datum_als_unbekannt(self):
+        """Peter 04.12.2026: ein bewusst eingetragenes Platzhalter-Datum heißt „Datum unbekannt“ (Musterdatum)."""
+        info = {"title": "Kontoauszug", "keywords": "Bank", "KID_DokumentenDatum": "1900-01-01"}
+        self.assertIn("Datum unbekannt", de.dokument_status(info, "konto.pdf", "1900-01-01"))
+        self.assertEqual(de.dokument_status(info, "konto.pdf", ""), "")              # Einstellung leer = aus
+        self.assertEqual(de.dokument_status(info, "konto.pdf", "1900-01-02"), "")    # anderes Datum: erledigt
+
+    def test_ist_platzhalter_und_eingabe(self):
+        self.assertTrue(de.ist_platzhalter_datum("1900-01-01", "1900-01-01"))
+        self.assertFalse(de.ist_platzhalter_datum("1900-01-01", ""))
+        self.assertFalse(de.ist_platzhalter_datum("", ""))
+        self.assertEqual(de.platzhalter_eingabe("1.1.1900"), "1900-01-01")
+        self.assertEqual(de.platzhalter_eingabe("  "), "")
+        self.assertIsNone(de.platzhalter_eingabe("kein Datum"))
 
     def test_unsicher_ordner_wie_in_der_vollautomatik(self):
         import auto_pilot

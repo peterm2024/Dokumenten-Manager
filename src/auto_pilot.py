@@ -17,27 +17,33 @@ Seit Etappe 14 (23.11.2026) liegen vier Teile in eigenen Modulen: ordner_finden,
 ablage_ausfuehren. Hier stehen Entscheidung und Ablauf; die alten Namen werden weitergeleitet.
 """
 
+import logging
 import os
+import re
 
+import app_paths
 import eingangsstempel
 import ollama_client
 import ordner_aliase
 import ordner_steckbrief
 import ordnernamen
+import vorgelesen
 from pdf_handler import PDFHandler
 from personen_namen import (ohne_eigene_namen, teile_empfaenger)
 from titel_datum import (  # noqa: F401 - Weiterleitung, Aufrufer schreiben auto_pilot.<name>
     _VERBOTENE_ZEICHEN, _DATUM_FORMAT, _DATUM_DEUTSCH, _DATUM_ISO_LOCKER, MAX_TITEL_LAENGE, baue_titel_wortschatz,
     korrigiere_titel, _bereinige_titel_fuer_dateiname, baue_dateiname, _DATEINAME_DATUM, _DATEINAME_DATUM_DEUTSCH,
-    datum_aus_dateiname, normalisiere_datum, WOCHENTAGE, datum_aus_eingabe, _datum_ist_plausibel)
+    datum_aus_dateiname, normalisiere_datum, WOCHENTAGE, datum_aus_eingabe, _datum_ist_plausibel, monate_im_text,
+    datum_aus_monat, EINSTELLUNG_PLATZHALTER, ist_platzhalter_datum)
 from ordner_finden import (  # noqa: F401 - Weiterleitung, Aufrufer schreiben auto_pilot.<name>
-    POSTEINGANG_ORDNER, UNSICHER_ORDNER, SAMMEL_ORDNER, _RESERVIERTE_NAMEN, MIN_ORDNER_MATCH_LAENGE,
+    POSTEINGANG_ORDNER, UNSICHER_ORDNER, SAMMEL_ORDNER, ANLEITUNGEN_ORDNER, _RESERVIERTE_NAMEN, MIN_ORDNER_MATCH_LAENGE,
     MAX_ORDNER_LAENGE, _ANREDEN, _UMLAUT_MAP, _BUCHSTABENGRUPPE, _BUCHSTABENBEREICH, _ZIFFERNGRUPPE, kernname,
     sortierbuchstabe, finde_buchstabengruppe, buchstaben_der_gruppe, _BINDEWOERTER_AM_ENDE, bereinige_ordnername,
     _ohne_geraetenamen, _ADRESSTEIL, _ABKUERZUNG, _BINNENVERSAL, trenne_adresszeile, absender_ist_kuerzel,
     ordnername_passt_zum_absender, _NAMENS_RAUSCHEN, _namenswoerter, _mehrdeutige_woerter, _ganzes_wort,
     _namen_passen, _KUERZEL_ORDNER, _kuerzel_im_absender, finde_passenden_ordner, MIN_AEHNLICHKEITS_WORT,
-    _GATTUNGSWOERTER, _editierdistanz, _woerter_aehnlich, finde_aehnlichen_ordner, _NUR_ADRESSE,
+    _GATTUNGSWOERTER, _editierdistanz, _woerter_aehnlich, finde_aehnlichen_ordner, eigenstaendige_firma, nur_gattungswoerter,
+    _NUR_ADRESSE,
     ordnername_aus_adresse, _vergleichsname, _HINWEIS_TRENNER, finde_ordner_ueber_hinweise, finde_posteingaenge,
     finde_posteingang, sammle_posteingang_dokumente, sammle_ordnerliste)
 from tag_regeln import (  # noqa: F401 - Weiterleitung, Aufrufer schreiben auto_pilot.<name>
@@ -49,11 +55,14 @@ from tag_regeln import (  # noqa: F401 - Weiterleitung, Aufrufer schreiben auto_
     MAX_WOERTER_NEUES_TAG, _ENGLISCHE_FUELLWOERTER, _DATEIFORMATE, _ANREDE_IM_TAG, grund_gegen_neues_tag,
     ohne_unbrauchbare_neue_tags, bestimme_neue_tags)
 from ablage_ausfuehren import (  # noqa: F401 - Weiterleitung, Aufrufer schreiben auto_pilot.<name>
-    _gleicher_pfad, _naechster_freier_pfad, protokolliere, protokolliere_ergebnis, fuehre_entscheidung_aus)
+    _gleicher_pfad, _naechster_freier_pfad, protokolliere, protokolliere_ergebnis, fuehre_entscheidung_aus,
+    PLATZHALTER_VERMERK)
 
 # Ab dieser Länge wird ein Name zum NEUEN Ordner (Peter 05.11.2026: kurze Firmennamen sind häufig). Der Vergleich mit
 # vorhandenen Ordnern bleibt bei MIN_ORDNER_MATCH_LAENGE, sonst passte 'Eis' auch auf 'Eisenwaren'.
 MIN_NEUER_ORDNER = 3
+
+_log = logging.getLogger("DocManager")
 
 
 # Entfernt 14.11.2026 (Etappe 9, FALLSTRICKE #129): `_verschiedene_absender` - „teilen zwei Namen nur ein Wort, sind es
@@ -83,7 +92,8 @@ def merke_orte(orte, gelesen):
 
 def baue_entscheidung(pdf_path, ki_antwort, vorhandene_ordner, schreibschutz=None, vocabulary=None, aliase=None,
                       known_tags=None, kategorien=None, ignorierte_tags=None, tag_eltern=None,
-                      synonyme=None, gedaechtnis=None, orte=None, textdaten=None, textwoerter=None, arzt=None):
+                      synonyme=None, gedaechtnis=None, orte=None, textdaten=None, textwoerter=None, arzt=None,
+                      art_hinweise=None, platzhalter=""):
     """
     Verwandelt den KI-Vorschlag (ollama_client.suggest_filing) in eine geprüfte
     Ablage-Entscheidung - reine Funktion, kein Dateisystem-/Netzwerkzugriff.
@@ -109,12 +119,17 @@ def baue_entscheidung(pdf_path, ki_antwort, vorhandene_ordner, schreibschutz=Non
                         im Ordnernamen bekommt die Schreibweise aus dem Text; None = Name wie von der KI
     :param arzt: Ärztin/Arzt aus der Textebene (ordnernamen.arzt_im_text, von lies_dokument) - ein Arztbrief bekommt
                  den Ordner „Dr. Nachname, Vorname (Fachrichtung)“ statt des Praxisnamens; None = KI-Name
+    :param art_hinweise: Belege aus der Textebene zur Dokumentart (art_hinweise, von lies_dokument) - nur mit
+                         ki_antwort["art"] von Bedeutung (dokumentart_erfragen); None = keine Belege
+    :param platzhalter: Platzhalter-Datum für „Datum unbekannt“ (Einstellung platzhalter_datum, "" = aus) - fehlt NUR
+                        das Datum und steht der Ordner schon, wird mit ihm abgelegt (Schritt 1b Punkt 4)
     :return: Dict mit pdf_path, titel, titel_korrekturen, tags, tag_ersetzungen [(alt, neu)],
              neue_tags [(Tag, Kategorie)], tag_vorschlaege (Katalog-Tags der KI, nur zum Anklicken - B4a),
              datum, datum_stempel (das ersetzte Stempeldatum der KI oder ""),
              absender, ordnername, zielordner, ordner_neu, ordner_per_alias,
              ordner_gedaechtnis (Stimmen, 0 = Ordner nicht aus dem Gedächtnis),
-             ordner_hinweis ('Tag'/'Dateiname'/''), neuer_dateiname, sicher, probleme (Liste von Gründen).
+             ordner_hinweis ('Tag'/'Dateiname'/''), neuer_dateiname, sicher, probleme (Liste von Gründen),
+             art (grobe Dokumentart oder ""), datum_herkunft ("Monat"/"Eingangsdatum"/"Platzhalter"/"").
     """
     titel = (ki_antwort.get("title") or "").strip()
     titel, titel_korrekturen = korrigiere_titel(titel, vocabulary)
@@ -132,6 +147,14 @@ def baue_entscheidung(pdf_path, ki_antwort, vorhandene_ordner, schreibschutz=Non
     datum_stempel, briefdatum = "", eingangsstempel.briefdatum_statt_stempel(datum, textdaten)
     if briefdatum:
         datum_stempel, datum = datum, briefdatum
+    art, anleitung, datum_herkunft = (ki_antwort.get("art") or ""), False, ""
+    if art == "Anleitung":
+        anleitung = anleitung_belegt(art_hinweise)
+        if anleitung:
+            datum = ""                  # Anleitungen ohne Datum: Dateiname nur aus dem Titel (Peter 02.12.2026)
+    elif art in ("Info", "Werbung") and not _datum_ist_plausibel(datum):
+        datum, datum_herkunft = datum_ohne_briefdatum(ki_antwort.get("art_monat"), art_hinweise,
+                                                      persoenlich=bool((ki_antwort.get("empfaenger") or "").strip()))
     # Rücksendezeile statt Name ('Bay. LfSt, PF 0151 Straubing'): Adressteil weg, der Rest
     # ist der Alias-Schlüssel und Vergleichsname; ein reines Kürzel wird unten nie zum
     # neuen Ordner (siehe trenne_adresszeile / absender_ist_kuerzel).
@@ -168,8 +191,10 @@ def baue_entscheidung(pdf_path, ki_antwort, vorhandene_ordner, schreibschutz=Non
         probleme.append(f"PDF ist {schreibschutz}")
     if not titel:
         probleme.append("kein Titel erkannt")
-    if not _datum_ist_plausibel(datum):
+    if not anleitung and not _datum_ist_plausibel(datum):
         probleme.append("kein plausibles Dokumentdatum erkannt")
+    if art == "Anleitung" and not anleitung:
+        probleme.append(f"{_PROBLEM_ANLEITUNG} - wenn ja, Zielordner '{ANLEITUNGEN_ORDNER}' anklicken")
 
     # Zielordner-Wahl ist bewusst KEINE KI-Aufgabe (siehe finde_passenden_ordner) - findet
     # sich kein vorhandener Ordner, wird ein neuer vorgeschlagen: unter dem passenden
@@ -182,9 +207,15 @@ def baue_entscheidung(pdf_path, ki_antwort, vorhandene_ordner, schreibschutz=Non
     ordner_sammel = False
     ordner_gedaechtnis = 0
     ordner_hinweis = ""
-    zielordner = ordner_aliase.finde_alias(absender, aliase)
-    treffer = gedaechtnis.frage(absender) if gedaechtnis is not None and absender and not zielordner else None
-    if zielordner:
+    if anleitung:
+        # Flacher Hauptordner, nie Ziel von Gedächtnis, Steckbrief oder Zweitmeinung (wie die Sammelablage)
+        zielordner, treffer, ordner_neu, ordner_sammel, ordner_hinweis = ANLEITUNGEN_ORDNER, None, True, True, "Anleitung"
+    else:
+        zielordner = ordner_aliase.finde_alias(absender, aliase)
+        treffer = gedaechtnis.frage(absender) if gedaechtnis is not None and absender and not zielordner else None
+    if anleitung:
+        pass
+    elif zielordner:
         ordner_per_alias = True
         zielordner = ordner_aliase.loese_alias_ordner(zielordner, vorhandene_ordner)
         ordner_neu = zielordner not in vorhandene_ordner
@@ -245,22 +276,30 @@ def baue_entscheidung(pdf_path, ki_antwort, vorhandene_ordner, schreibschutz=Non
                 ordner_neu = True
                 ordner_sammel = True
                 ordner_hinweis = SAMMEL_ORDNER
-            elif vorwahl:
+            elif vorwahl and not eigenstaendige_firma(list(vergleichsnamen) + [ordnername_neu], vorwahl):
                 # Kein stiller Doppelordner: der ähnliche Ordner ist vorgewählt, der Mensch
                 # bestätigt ihn (oder tippt den neuen Namen) - Betatest 25.10.2026.
                 zielordner = vorwahl
                 probleme.append(f"{_PROBLEM_AEHNLICHER_ORDNER} '{vorwahl}' - passt er zu '{absender or ordnername}'? "
                                 f"Zielordner anklicken (oder neuen Ordner '{ordnername_neu}' eintippen)")
-            elif aehnlich:
-                # Nur über ein Gattungswort ähnlich ('Versicherung'): trotzdem bremsen, aber der NEUE
-                # Ordner ist vorgewählt - Enter in der Ablage-Vorschau legt ihn an. Bleibt das Dokument
-                # unsicher, wandert der Ordner NICHT in die Ordnerliste der Runde (auto_pilot_service,
-                # auto_filer) - sonst legte das nächste Dokument still in einen nie bestätigten Ordner ab.
+            elif aehnlich and nur_gattungswoerter(ordnername_neu):
+                # Der Name ist nur ein Gattungswort ('Versicherung'): Die KI hat die Firma nicht gelesen - bremsen,
+                # der neue Ordner ist vorgewählt (Enter in der Ablage-Vorschau legt ihn an). Bleibt das Dokument
+                # unsicher, wandert der Ordner NICHT in die Ordnerliste der Runde (auto_pilot_service, auto_filer).
                 zielordner = neuer_ordner
                 ordner_neu = True
                 probleme.append(f"{_PROBLEM_AEHNLICHER_ORDNER} '{aehnlich}' - gehört '{absender or ordnername}' "
                                 f"dorthin? Sonst wird der neue Ordner '{ordnername_neu}' angelegt - Zielordner "
                                 "anklicken oder bestätigen")
+            elif aehnlich:
+                # Nur über ein Gattungs- oder Ortswort ähnlich ('Versicherung', 'Musterstadt') oder eine eigenständige
+                # Firma ('Brunnen Apotheke' neben 'Flora Apotheke'): eigener Ordner ohne Rückfrage - Peter 02.12.2026
+                # nach dem Trockenlauf (292 + 213 Rückfragen „Ähnlicher Ordner“): „Evtl. ist es hier generell besser
+                # diese in eigene Ordner einzusortieren und ggf später per Hand verknüpfen“ (V2, FALLSTRICKE #156;
+                # die gröbere Regel vom 05.11. kostete im Bestand 20 still falsch, FALLSTRICKE #129).
+                zielordner = neuer_ordner
+                ordner_neu = True
+                ordner_hinweis = f"neu, eigenständig neben '{vorwahl or aehnlich}'"
             else:
                 zielordner = neuer_ordner
                 ordner_neu = True
@@ -285,6 +324,13 @@ def baue_entscheidung(pdf_path, ki_antwort, vorhandene_ordner, schreibschutz=Non
     tag_vorschlaege = [t for t in tags if t.lower() in katalog]
     tags, tag_ersetzungen, tags_verworfen, neue_tags = [], [], [], []
 
+    # Etappe 17 Schritt 1b Punkt 4 (Peter 04.12.2026): Fehlt NUR das Datum und liegt der Ordner schon vor, mit dem
+    # Platzhalter-Datum ablegen - der Mensch schätzt das Datum später an den Nachbarn im Ordner. Nie in einen neuen
+    # Ordner: gemessen kamen fast alle Fehlablagen von dort (bestand 4 von 13 still falsch, nur vorhandene 1 von 10).
+    platzhalter = platzhalter.strip() if isinstance(platzhalter, str) else ""
+    if platzhalter and probleme == [_PROBLEM_KEIN_DATUM] and zielordner and not ordner_neu:
+        datum, datum_herkunft, probleme = platzhalter, "Platzhalter", []
+
     sicher = not probleme
     return {
         "pdf_path": pdf_path,
@@ -306,9 +352,11 @@ def baue_entscheidung(pdf_path, ki_antwort, vorhandene_ordner, schreibschutz=Non
         "ordner_gedaechtnis": ordner_gedaechtnis,
         "objekte": objekte,
         "ordner_hinweis": ordner_hinweis,
-        "neuer_dateiname": baue_dateiname(datum, titel) if sicher else "",
+        "neuer_dateiname": baue_dateiname("" if datum_herkunft == "Platzhalter" else datum, titel) if sicher else "",
         "sicher": sicher,
         "probleme": probleme,
+        "art": art,
+        "datum_herkunft": datum_herkunft,
     }
 
 
@@ -427,12 +475,21 @@ def wende_steckbrief_an(entscheidung, vorschlag, rangliste, vorhandene_ordner, m
 
 
 def _gleicher_ordner(a, b):
-    return bool(a) and bool(b) and os.path.normcase(os.path.normpath(a)) == os.path.normcase(os.path.normpath(b))
+    return bool(a) and bool(b) and app_paths.pfad_schluessel(a) == app_paths.pfad_schluessel(b)
 
 
 _PROBLEM_KEIN_TITEL = "kein Titel erkannt"
 _PROBLEM_KEINE_TAGS = "keine Tags erkannt"
 _PROBLEM_KEIN_DATUM = "kein plausibles Dokumentdatum erkannt"
+
+
+def _dateiname(entscheidung):
+    """Dateiname einer (geänderten) Entscheidung, "" solange unsicher. Ein Platzhalter-Datum kommt nicht in den Namen -
+    er bliebe dort stehen, wenn später das echte Datum eingetragen wird (Schritt 1b Punkt 4)."""
+    if not entscheidung["sicher"]:
+        return ""
+    datum = "" if entscheidung.get("datum_herkunft") == "Platzhalter" else entscheidung["datum"]
+    return baue_dateiname(datum, entscheidung["titel"])
 
 
 def wende_korrektur_an(entscheidung, titel=None, datum=None, tags=None, known_tags=None, kategorien=None):
@@ -459,6 +516,7 @@ def wende_korrektur_an(entscheidung, titel=None, datum=None, tags=None, known_ta
             probleme.append(_PROBLEM_KEIN_TITEL)
     if datum is not None:
         neu["datum"] = normalisiere_datum(datum)
+        neu["datum_herkunft"] = ""              # vom Menschen: kein Platzhalter mehr, kein Monat, kein Eingangsdatum
         probleme = [p for p in probleme if p != _PROBLEM_KEIN_DATUM]
         if not _datum_ist_plausibel(neu["datum"]):
             probleme.append(_PROBLEM_KEIN_DATUM)
@@ -474,7 +532,7 @@ def wende_korrektur_an(entscheidung, titel=None, datum=None, tags=None, known_ta
         probleme = [p for p in probleme if p != _PROBLEM_KEINE_TAGS]
     neu["probleme"] = probleme
     neu["sicher"] = not probleme
-    neu["neuer_dateiname"] = baue_dateiname(neu["datum"], neu["titel"]) if neu["sicher"] else ""
+    neu["neuer_dateiname"] = _dateiname(neu)
     return neu
 
 
@@ -502,7 +560,7 @@ def wende_freigabe_an(entscheidung, freigeben=True):
     neu = dict(entscheidung)
     neu["manuell_freigegeben"] = bool(freigeben)
     neu["sicher"] = not neu["probleme"] or (bool(freigeben) and not korrigierbare_probleme(neu))
-    neu["neuer_dateiname"] = baue_dateiname(neu["datum"], neu["titel"]) if neu["sicher"] else ""
+    neu["neuer_dateiname"] = _dateiname(neu)
     return neu
 
 
@@ -522,7 +580,7 @@ def wende_zurueckstellung_an(entscheidung, zurueckstellen=True):
     if zurueckstellen:
         neu["probleme"].append(PROBLEM_ZURUECKGESTELLT)
     neu["sicher"] = not neu["probleme"]
-    neu["neuer_dateiname"] = baue_dateiname(neu["datum"], neu["titel"]) if neu["sicher"] else ""
+    neu["neuer_dateiname"] = _dateiname(neu)
     return neu
 
 
@@ -579,7 +637,7 @@ def wende_zielordner_an(entscheidung, zielordner, vorhandene_ordner):
     if not zielordner:
         neu["probleme"].append("kein Zielordner und kein Absender erkannt")
     neu["sicher"] = not neu["probleme"]
-    neu["neuer_dateiname"] = baue_dateiname(neu["datum"], neu["titel"]) if neu["sicher"] else ""
+    neu["neuer_dateiname"] = _dateiname(neu)
     return neu
 
 
@@ -609,6 +667,113 @@ def analysiere_dokument(pdf_path, known_tags, vorhandene_ordner, base_url, model
 # Beide Modelle passen nicht gleichzeitig in 16 GB - je Dokument gewechselt, lud Ollama jedes
 # Mal neu (~22 s statt ~9 s je Dokument, Modell-Prüfstand 27.10.2026).
 
+# Datum auf weiteren Seiten (Etappe 17 Schritt 1b, Peter 02.12.2026). Gemessen am Trockenlauf (200 datumslose
+# Dokumente mit 2-10 Seiten, Stichprobe von Peter): Seite 2 lieferte 154 Daten, rund 140 richtig - die Fehler fast nur
+# bei Infos und Werbung ohne Briefdatum. Die letzte Seite, ursprünglich als dritte gefragt, lieferte 7 Daten, KEINES
+# richtig (Werbung, zwei Briefe in einem PDF, verlesene Ziffern) - darum nur Seite 2. Nur bis MAX_SEITEN_DATUM
+# Seiten: Längere PDFs sind Handbücher oder mehrere Briefe in einem, sie bleiben ohne Datum unsicher.
+MAX_SEITEN_DATUM = 10
+
+
+def weitere_datumsseiten(seiten):
+    """Seitennummern (ab 0), auf denen nach Seite 1 noch ein Datum gesucht wird: nur Seite 2 (die letzte lag daneben)."""
+    if seiten < 2 or seiten > MAX_SEITEN_DATUM:
+        return []
+    return [1]
+
+
+def datum_von_weiteren_seiten(pdf_path, ki_antwort, base_url, model):
+    """
+    Hat die KI auf Seite 1 kein plausibles Datum gefunden, fragt sie die weiteren Seiten (weitere_datumsseiten,
+    derzeit nur Seite 2) ab (ollama_client.lies_datum); das erste plausible Datum gilt, "datum_seite" sagt, von welcher Seite (ab 1).
+    "datum_seiten_gelesen" merkt, dass gesucht wurde - so sucht der PC nach einer Lesung vom NAS nicht noch einmal.
+    Scheitert eine Nachfrage, bleibt es bei der Antwort von Seite 1 (dann eben ohne Datum, wie bisher).
+    :return: neue KI-Antwort oder die alte unverändert
+    """
+    if (not isinstance(ki_antwort, dict) or ki_antwort.get("datum_seiten_gelesen")
+            or _datum_ist_plausibel(normalisiere_datum(ki_antwort.get("datum")))):
+        return ki_antwort
+    seiten = weitere_datumsseiten(PDFHandler.get_page_count(pdf_path))
+    if not seiten:
+        return ki_antwort
+    neu = dict(ki_antwort, datum_seiten_gelesen=True)
+    for seite in seiten:
+        png = PDFHandler.render_page_png(pdf_path, page_number=seite)
+        if png is None:
+            continue
+        try:
+            datum = normalisiere_datum(ollama_client.lies_datum(png, base_url=base_url, model=model))
+        except Exception as e:
+            _log.warning("Datum von Seite %d nicht gelesen (%s): %s", seite + 1, os.path.basename(pdf_path), e)
+            return neu
+        if _datum_ist_plausibel(datum):
+            neu["datum"], neu["datum_seite"] = datum, seite + 1
+            return neu
+    return neu
+
+
+# Grobe Dokumentart (Etappe 17 Schritt 1b Punkt 3, KONZEPT_DOKUMENTART, Peter 02.12.2026). Die KI schlägt die Art vor,
+# entschieden wird hier: Eine Anleitung braucht ein zweites Zeichen - ein Anleitungswort in der Textebene oder mehr als
+# MAX_SEITEN_DATUM Seiten. „Installation“ allein zählt nicht: das stand auch auf einem Lizenzblatt (Stichprobe 03.12.).
+ANLEITUNGSWORT = re.compile(r"anleitung|handbuch|gebrauchsanweisung|bedienung|montage|manual|user guide", re.IGNORECASE)
+_PROBLEM_ANLEITUNG = "Anleitung? Die KI hält es für eine Anleitung, im Text fehlt ein Beleg"
+
+
+def dokumentart_erfragen(pdf_path, ki_antwort, png, base_url, model):
+    """
+    Fragt die grobe Art (ollama_client.lies_art) nur, wo sie die Ablage ändert: kein plausibles Datum (auch nicht
+    von Seite 2) oder mehr als MAX_SEITEN_DATUM Seiten. Ergebnis in ki_antwort["art"] und ["art_monat"]; steht
+    "art" schon da (Lesung vom NAS), wird nicht noch einmal gefragt. Scheitert die Frage, bleibt die Antwort, wie sie
+    ist - dann gilt alles wie ohne Art.
+    """
+    if not isinstance(ki_antwort, dict) or png is None or "art" in ki_antwort:
+        return ki_antwort
+    seiten = PDFHandler.get_page_count(pdf_path)
+    if _datum_ist_plausibel(normalisiere_datum(ki_antwort.get("datum"))) and seiten <= MAX_SEITEN_DATUM:
+        return ki_antwort
+    try:
+        art, monat = ollama_client.lies_art(png, seiten, base_url=base_url, model=model)
+    except Exception as e:
+        _log.warning("Dokumentart nicht gelesen (%s): %s", os.path.basename(pdf_path), e)
+        return ki_antwort
+    return dict(ki_antwort, art=art, art_monat=monat)
+
+
+def art_hinweise(pdf_path, ki_antwort, volltext):
+    """Belege aus der Textebene zur Art (nur wenn die KI eine genannt hat, sonst None): Seitenzahl, Anleitungswort,
+    Monate im Text (None ohne Textebene) und das Eingangsdatum (Scan-Tag) als letzter Ersatz für Info und Werbung."""
+    if not isinstance(ki_antwort, dict) or not ki_antwort.get("art"):
+        return None
+    return {"seiten": PDFHandler.get_page_count(pdf_path), "anleitungswort": bool(ANLEITUNGSWORT.search(volltext or "")),
+            "monate": monate_im_text(volltext), "scantag": PDFHandler.scan_tag(pdf_path)}
+
+
+def anleitung_belegt(hinweise):
+    """Zweites Zeichen für eine Anleitung: Anleitungswort in der Textebene oder mehr als MAX_SEITEN_DATUM Seiten."""
+    hinweise = hinweise or {}
+    return bool(hinweise.get("anleitungswort")) or (hinweise.get("seiten") or 0) > MAX_SEITEN_DATUM
+
+
+def datum_ohne_briefdatum(monat, hinweise, persoenlich=False):
+    """
+    Datum für Info und Werbung ohne Tagesdatum (Peter 02.12.2026): der Monat aus dem Dokument als erster Tag des
+    Monats (titel_datum.datum_aus_monat, Gegenprobe mit der Textebene), sonst das Eingangsdatum (Scan-Tag).
+    Bremse (Peter 03.12.2026, „passt, mit Bremse“): Das Eingangsdatum gilt nicht, wenn die KI einen persönlichen
+    Empfänger gelesen hat - dann ist es eher eine persönliche Unterlage, die ein eigenes Datum braucht. Gemessen an
+    23 Fällen: fing eine von zwei persönlichen Unterlagen ab, kostete keinen der 19 richtigen.
+    :param persoenlich: die KI hat auf Seite 1 einen Empfänger gelesen
+    :return: (datum, herkunft) - herkunft "Monat", "Eingangsdatum" oder "" (dann bleibt es ohne Datum)
+    """
+    hinweise = hinweise or {}
+    datum = datum_aus_monat(monat, hinweise.get("monate"))
+    if datum:
+        return datum, "Monat"
+    scantag = hinweise.get("scantag") or ""
+    if not persoenlich and _datum_ist_plausibel(scantag):
+        return scantag, "Eingangsdatum"
+    return "", ""
+
+
 def lies_dokument(pdf_path, known_tags, base_url, model, kategorien=None):
     """
     Lesemodell-Teil: Schreibschutz prüfen, Seite 1 rendern, KI befragen. Wirft Verbindungs-/
@@ -618,18 +783,30 @@ def lies_dokument(pdf_path, known_tags, base_url, model, kategorien=None):
     woerter = Schreibweisen für den Ordnernamen (ordnernamen.textwoerter), arzt = Ärztin eines Arztbriefs
     (ordnernamen.arzt_im_text); alles leer ohne Textebene - kein OCR, das
     kostete je Dokument Sekunden)
+
+    Hat der Dienst auf dem NAS das Dokument schon gelesen (Feld `KID_GELESEN`, vorgelesen.py, Etappe 16 Schritt 7b),
+    gilt seine KI-Antwort statt eines neuen KI-Aufrufs; "vorgelesen" trägt die Lesung samt Rangliste der Zweitmeinung
+    mit (gespeicherte_rangliste), sonst None. Seite 1 wird trotzdem dargestellt (Vorschau, Zweitmeinung am PC), alles
+    aus der Textebene wird wie immer hier nachgerechnet.
     """
     schreibschutz = PDFHandler.get_write_protection(pdf_path)
     png = PDFHandler.render_page_png(pdf_path)
+    meta = PDFHandler.get_metadata(pdf_path)
+    lesung = vorgelesen.entpacke(meta.get("KID_Gelesen", ""))
     ki_antwort = None
     if png is not None:
-        ki_antwort = ollama_client.suggest_filing(
-            png, known_tags=known_tags, base_url=base_url, model=model, kategorien=kategorien)
-        ki_antwort = mit_mailkopf(ki_antwort, PDFHandler.get_metadata(pdf_path))
+        if lesung is not None:
+            ki_antwort = lesung["ki_antwort"]
+        else:
+            ki_antwort = ollama_client.suggest_filing(
+                png, known_tags=known_tags, base_url=base_url, model=model, kategorien=kategorien)
+        ki_antwort = datum_von_weiteren_seiten(pdf_path, mit_mailkopf(ki_antwort, meta), base_url, model)
+        ki_antwort = dokumentart_erfragen(pdf_path, ki_antwort, png, base_url, model)
     volltext = PDFHandler.get_fulltext(pdf_path)
     return {"pdf_path": pdf_path, "schreibschutz": schreibschutz, "png": png, "ki_antwort": ki_antwort,
             "merkmale": ordner_steckbrief.merkmale(volltext), "daten": eingangsstempel.textdaten(volltext),
-            "woerter": ordnernamen.textwoerter(volltext), "arzt": ordnernamen.arzt_im_text(volltext)}
+            "woerter": ordnernamen.textwoerter(volltext), "arzt": ordnernamen.arzt_im_text(volltext),
+            "vorgelesen": lesung, "art_hinweise": art_hinweise(pdf_path, ki_antwort, volltext)}
 
 
 def mit_mailkopf(ki_antwort, meta):
@@ -703,6 +880,22 @@ def wirksames_entscheidungsmodell(config, base_url):
             if any(ollama_client._passt_modellname(n, STANDARD_ENTSCHEIDUNGSMODELL) for n in namen) else "")
 
 
+def gespeicherte_rangliste(gelesen, vorhandene_ordner, entscheidungsmodell):
+    """
+    Rangliste der Zweitmeinung aus der Lesung vom NAS (lies_dokument, "vorgelesen") - nur, wenn sie für diese Lage
+    gilt: dasselbe Entscheidungsmodell und dieselbe Ordnerliste (`vorgelesen.ordner_kennung`). Ist seitdem ein Ordner
+    dazugekommen oder weggefallen, kennt die Rangliste ihn nicht; dann None, und der PC fragt selbst wie ohne NAS.
+    """
+    lesung = gelesen.get("vorgelesen")
+    if not lesung or not lesung.get("rangliste"):
+        return None
+    if lesung.get("entscheidungsmodell") != entscheidungsmodell:
+        return None
+    if lesung.get("ordner_kennung") != vorgelesen.ordner_kennung(vorhandene_ordner):
+        return None
+    return lesung["rangliste"]
+
+
 def hole_zweitmeinung(gelesen, vorhandene_ordner, base_url, entscheidungsmodell):
     """Entscheidungsmodell-Teil: Rangliste [(ordner, p), ...] zur Seite 1 des gelesenen Dokuments.
     Wirft Fehler weiter."""
@@ -713,7 +906,7 @@ def hole_zweitmeinung(gelesen, vorhandene_ordner, base_url, entscheidungsmodell)
 def entscheide_gelesen(gelesen, vorhandene_ordner, base_url, vocabulary=None, aliase=None, known_tags=None,
                        kategorien=None, ignorierte_tags=None, tag_eltern=None,
                        synonyme=None, entscheidungsmodell="", gedaechtnis=None, rangliste=None,
-                       orte=None, steckbriefe=None):
+                       orte=None, steckbriefe=None, platzhalter=""):
     """
     Entscheidung aus einem gelesenen Dokument (lies_dokument) bauen und - mit entscheidungsmodell -
     die Zweitmeinung verrechnen. Eine im Stapel schon geholte Zweitmeinung kommt als rangliste
@@ -735,11 +928,13 @@ def entscheide_gelesen(gelesen, vorhandene_ordner, base_url, vocabulary=None, al
                                      known_tags=known_tags, kategorien=kategorien, ignorierte_tags=ignorierte_tags,
                                      tag_eltern=tag_eltern, synonyme=synonyme, gedaechtnis=gedaechtnis, orte=orte,
                                      textdaten=gelesen.get("daten"), textwoerter=gelesen.get("woerter"),
-                                     arzt=gelesen.get("arzt"))
+                                     arzt=gelesen.get("arzt"), art_hinweise=gelesen.get("art_hinweise"),
+                                     platzhalter=platzhalter)
     if entscheidungsmodell and braucht_zweitmeinung(entscheidung):
         try:
             if rangliste is None:
-                rangliste = hole_zweitmeinung(gelesen, vorhandene_ordner, base_url, entscheidungsmodell)
+                rangliste = (gespeicherte_rangliste(gelesen, vorhandene_ordner, entscheidungsmodell)
+                             or hole_zweitmeinung(gelesen, vorhandene_ordner, base_url, entscheidungsmodell))
             if isinstance(rangliste, Exception):
                 raise rangliste
             entscheidung = wende_zweitmeinung_an(entscheidung, rangliste, vorhandene_ordner)
@@ -771,6 +966,10 @@ def zweitmeinungen_fuer_stapel(stapel, vorhandene_ordner, base_url, entscheidung
         if abbrechen and abbrechen():
             break
         if gelesen.get("png") is None:
+            continue
+        gespeichert = gespeicherte_rangliste(gelesen, vorhandene_ordner, entscheidungsmodell)
+        if gespeichert is not None:             # vom NAS mitgebracht (Etappe 16 Schritt 7b): kein KI-Aufruf
+            ranglisten[gelesen["pdf_path"]] = gespeichert
             continue
         if not braucht_zweitmeinung(entscheide_gelesen(gelesen, vorhandene_ordner, base_url, **regeln)):
             continue

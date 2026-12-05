@@ -1,8 +1,11 @@
+import os
 import unittest
 from unittest.mock import MagicMock, patch
 
 import preview_manager
 from preview_manager import PreviewManager
+from tests import plattform
+from tests.plattform import nur_windows
 
 class TestPreviewManager(unittest.TestCase):
     def setUp(self):
@@ -404,6 +407,61 @@ class TestSuchtrefferInVorschau(unittest.TestCase):
         self.assertIn("nicht im Seitentext", PreviewManager.treffer_hinweis(["plesche"], 0, None))
 
 
+class TestMerkmalInDerVorschau(unittest.TestCase):
+    """Einschub B: Merkmal aus dem Wiki „Ablageordner“ im Dokument markieren - nur in diesem einen Dokument."""
+
+    def setUp(self):
+        self.app = MagicMock()
+        self.app.current_preview_path = os.path.join(plattform.pfad("C:\\Sammlung"), "Bank", "brief.pdf")
+        self.app.custom_zoom = 1.0
+        self.app.canvas_preview.winfo_width.return_value = 800
+        self.app.canvas_preview.winfo_height.return_value = 900
+        self.app.canvas_preview.bbox.return_value = (0, 0, 800, 1200)
+        self.manager = PreviewManager(self.app)
+        self.manager._aktive_suchbegriffe = lambda: []
+        self.photo = MagicMock()
+        self.photo.width.return_value = 752
+        self.photo.height.return_value = 1063
+
+    @nur_windows("Groß/klein: unter Windows derselbe Pfad, unter Linux zwei Dateien")
+    @patch('pdf_handler.PDFHandler.finde_merkmal_seite', return_value=1)
+    @patch('pdf_handler.PDFHandler.get_preview_image')
+    def test_markiert_springt_und_nennt_es_im_titel(self, render, seite):
+        render.return_value = (self.photo, 100, 3, 0)                   # gezeigt wird erst Seite 1
+        self.manager.update_preview()                                  # Dokument wird gezeigt, noch ohne Merkmal
+        self.assertIsNone(render.call_args.kwargs["merkmal"])
+        self.manager.markiere_merkmal(self.app.current_preview_path.upper(), "Kennung", "DE000000099")
+        self.assertEqual(render.call_count, 2)                         # sofort neu gezeichnet
+        self.assertEqual(render.call_args.kwargs["merkmal"], ("Kennung", "DE000000099"))
+        self.assertEqual(render.call_args.kwargs["start_page"], 1)     # auf die Seite mit dem Merkmal
+        self.manager.markiere_merkmal(self.app.current_preview_path.upper(), "Kennung", "DE000000099")
+        self.assertEqual(render.call_count, 2)                         # unverändert: nichts neu
+        self.manager.markiere_merkmal()
+        self.assertEqual(render.call_count, 3)
+        self.assertIsNone(render.call_args.kwargs["merkmal"])
+
+    @patch('pdf_handler.PDFHandler.finde_merkmal_seite', return_value=0)
+    @patch('pdf_handler.PDFHandler.get_preview_image')
+    def test_gilt_nur_fuer_sein_dokument(self, render, seite):
+        render.return_value = (self.photo, 100, 1, 0)
+        self.manager.update_preview()
+        self.manager.markiere_merkmal(os.path.join(plattform.pfad("C:\\Sammlung"), "Bank", "anderer.pdf"), "Kennung", "DE000000099")
+        self.assertEqual(render.call_count, 1)                         # anderes Dokument: jetzt nichts zeichnen
+        self.app.current_preview_path = os.path.join(plattform.pfad("C:\\Sammlung"), "Bank", "anderer.pdf")
+        self.manager.update_preview()
+        self.assertEqual(render.call_args.kwargs["merkmal"], ("Kennung", "DE000000099"))
+        seite.assert_called_once()                                      # Seitensprung beim Anzeigen
+        self.app.current_preview_path = os.path.join(plattform.pfad("C:\\Sammlung"), "Bank", "brief.pdf")
+        self.manager.update_preview()
+        self.assertIsNone(render.call_args.kwargs["merkmal"])
+
+    def test_merkmal_hinweis(self):
+        self.assertEqual(PreviewManager.merkmal_hinweis(None, 0, None), "")
+        self.assertIn("„DE000000099\" markiert", PreviewManager.merkmal_hinweis(("Kennung", "DE000000099"), 1, 0))
+        self.assertIn("auf Seite 2", PreviewManager.merkmal_hinweis(("Kennung", "DE000000099"), 0, 1))
+        self.assertIn("nicht im Seitentext", PreviewManager.merkmal_hinweis(("Kennung", "DE000000099"), 0, None))
+
+
 class TestBlaetternOhneGrau(unittest.TestCase):
     """Seitenwechsel: neue Seite direkt unter/über der alten, gleitet ohne Leerlauf ein (25.10.2026)."""
 
@@ -531,3 +589,176 @@ class TestDokumentLeiste(unittest.TestCase):
         pm.on_canvas_xview("0.0", "1.0")
         app.scroll_preview_x.pack_forget.assert_called_once()
 
+
+
+class TestGanzeSeiteEinpassen(unittest.TestCase):
+    """Doppelklick auf den rechten Greifer (Peter 05.12.2026, FALLSTRICKE #161): der Greifer bleibt stehen; im
+    Fenster ändert sich die Fensterbreite nach rechts (höchstens bis zum Bildschirmrand), maximiert passt die Seite in
+    die Fläche."""
+    RAND = 54                      # 2 x PAGE_MARGIN + Schatten
+
+    def test_maximiert_bleibt_die_breite_und_die_seite_passt_ganz(self):
+        f = preview_manager.seite_einpassen
+        zoom, breite = f(595, 842, 800, 900, self.RAND, 500, True)          # Hochformat: Höhe begrenzt
+        self.assertAlmostEqual(zoom, (900 - self.RAND) / 842)
+        self.assertEqual(breite, 800)
+        zoom, breite = f(842, 595, 800, 900, self.RAND, 500, True)          # Querformat: Breite begrenzt
+        self.assertAlmostEqual(zoom, (800 - self.RAND) / 842)
+        self.assertEqual(breite, 800)
+
+    def test_fenster_hochformat_wird_schmaler(self):
+        zoom, breite = preview_manager.seite_einpassen(595, 842, 800, 900, self.RAND, 500, False)
+        self.assertAlmostEqual(zoom, (900 - self.RAND) / 842)
+        self.assertEqual(breite, int(595 * zoom) + 1 + self.RAND)
+        self.assertLess(breite, 800)
+
+    def test_fenster_querformat_wird_breiter_bis_zum_bildschirmrand(self):
+        f = preview_manager.seite_einpassen
+        zoom, breite = f(842, 595, 800, 900, self.RAND, 500, False)        # Platz genug: volle Höhe
+        self.assertAlmostEqual(zoom, (900 - self.RAND) / 595)
+        self.assertGreater(breite, 800)
+        self.assertLessEqual(breite, 1300)
+        zoom, breite = f(842, 595, 800, 900, self.RAND, 100, False)        # Rand erreicht: Breite gibt den Zoom vor
+        self.assertAlmostEqual(zoom, (900 - self.RAND) / 842)
+        self.assertLessEqual(breite, 901)
+        zoom, breite = f(842, 595, 800, 900, self.RAND, -30, False)        # Fenster ragt schon über den Rand
+        self.assertLessEqual(breite, 801)
+
+    def test_zoom_grenzen_und_unsinn(self):
+        f = preview_manager.seite_einpassen
+        self.assertEqual(f(50, 100, 800, 900, self.RAND, 500, False)[0], 5.0)
+        self.assertIsNone(f(0, 842, 800, 900, self.RAND, 500, False))
+
+    def _app(self, zustand, sash=(300, 700)):
+        app = MagicMock()
+        app.photo_preview.width.return_value = 842          # Querseite, gerendert mit 100 %
+        app.photo_preview.height.return_value = 595
+        app.last_zoom_pct = 100
+        app.canvas_preview.winfo_width.return_value = 800
+        app.canvas_preview.winfo_height.return_value = 900
+        root = app.root
+        root.state.return_value = zustand
+        root.attributes.return_value = 0
+        root.winfo_x.return_value = 100
+        root.winfo_rootx.return_value = 108
+        root.winfo_rooty.return_value = 130
+        root.winfo_width.return_value = 1400
+        root.winfo_height.return_value = 1000
+        root.wm_minsize.return_value = (900, 600)
+        positionen = dict(enumerate(sash))
+        app.main_pane.sashpos.side_effect = lambda i, pos=None: positionen[i] if pos is None else positionen.__setitem__(i, pos)
+        return app, positionen
+
+    @patch("preview_manager.UIUtils.monitor_bounds_at", return_value=(0, 0, 2560, 1400))
+    def test_fenster_wird_breiter_greifer_bleiben(self, _monitor):
+        app, positionen = self._app("normal")
+        pm = PreviewManager(app)
+        pm.update_preview = MagicMock()
+        pm.passe_seite_ein()
+        zoom, breite = preview_manager.seite_einpassen(842, 595, 800, 900, self.RAND, 2560 - 1508 - 8, False)
+        app.root.geometry.assert_called_once_with(f"{1400 + breite - 800}x1000")
+        self.assertEqual(positionen, {0: 300, 1: 700})
+        app.main_pane.sashpos.assert_any_call(1, 700)
+        self.assertAlmostEqual(app.custom_zoom, zoom, places=3)
+
+    @patch("preview_manager.UIUtils.monitor_bounds_at", return_value=(0, 0, 2560, 1400))
+    def test_maximiert_aendert_weder_fenster_noch_greifer(self, _monitor):
+        app, positionen = self._app("zoomed")
+        pm = PreviewManager(app)
+        pm.update_preview = MagicMock()
+        pm.passe_seite_ein()
+        app.root.geometry.assert_not_called()
+        self.assertFalse(any(len(c.args) == 2 for c in app.main_pane.sashpos.call_args_list))
+        self.assertAlmostEqual(app.custom_zoom, (800 - self.RAND) / 842, places=3)
+
+    def test_nie_schmaler_als_die_mindestgroesse(self):
+        app, _ = self._app("normal")
+        pm = PreviewManager(app)
+        pm._fensterbreite_aendern(-900)
+        app.root.geometry.assert_called_once_with("900x1000")
+
+
+class TestGanzeSeiteBeimBlaettern(unittest.TestCase):
+    """„Ganze Seite“ gilt weiter für geblätterte Seiten (Peter 05.12.2026): vor dem Zeichnen wird die neue Seite
+    eingepasst; jede andere Zoomänderung beendet den Modus."""
+    RAND = 54
+    GROESSE = {0: (595, 842), 1: (842, 595)}          # Seite 1 hoch, Seite 2 quer
+
+    def setUp(self):
+        app = MagicMock()
+        self.werte = {}
+        app.config.get.side_effect = lambda k, d=None: self.werte.get(k, d)
+        app.config.set.side_effect = self.werte.__setitem__
+        app.current_preview_path = "dummy_path.pdf"
+        app.custom_zoom = None
+        app.canvas_preview.winfo_width.return_value = 800
+        app.canvas_preview.winfo_height.return_value = 900
+        app.canvas_preview.bbox.return_value = (0, 0, 800, 1200)
+        app.root.state.return_value = "zoomed"
+        app.root.attributes.return_value = 0
+        self.app = app
+        self.pm = PreviewManager(app)
+
+    def _bild(self, pfad, breite, hoehe, fixed_zoom=None, start_page=0, **_):
+        zoom = fixed_zoom or (breite / self.GROESSE[start_page][0])
+        photo = MagicMock()
+        photo.width.return_value = int(self.GROESSE[start_page][0] * zoom)
+        photo.height.return_value = int(self.GROESSE[start_page][1] * zoom)
+        photo.zoom = zoom
+        return photo, int(zoom * 100), 2, start_page
+
+    def test_aktiv_nur_solange_der_eingepasste_zoom_gilt(self):
+        self.assertFalse(self.pm._ganze_seite_aktiv())
+        self.werte[preview_manager.EINSTELLUNG_GANZE_SEITE] = 0.886
+        self.app.custom_zoom = 0.886
+        self.assertTrue(self.pm._ganze_seite_aktiv())
+        self.app.custom_zoom = 1.5                       # Strg+Mausrad
+        self.assertFalse(self.pm._ganze_seite_aktiv())
+        self.app.custom_zoom = None                      # Doppelklick auf die Seite: Seitenbreite
+        self.assertFalse(self.pm._ganze_seite_aktiv())
+        self.werte[preview_manager.EINSTELLUNG_GANZE_SEITE] = True
+        self.app.custom_zoom = 1
+        self.assertFalse(self.pm._ganze_seite_aktiv())
+
+    @patch("pdf_handler.PDFHandler.seitengroesse")
+    @patch("pdf_handler.PDFHandler.get_preview_image")
+    def test_geblaetterte_seite_wird_eingepasst_bis_von_hand_gezoomt(self, bild, groesse):
+        bild.side_effect = self._bild
+        groesse.side_effect = lambda pfad, seite=0: self.GROESSE[seite]
+        self.pm.update_preview()                           # Seitenbreite: kein Einpassen
+        groesse.assert_not_called()
+        self.pm.passe_seite_ein()                          # Doppelklick auf den rechten Greifer, Seite 1 hoch
+        self.assertAlmostEqual(self.app.custom_zoom, (900 - self.RAND) / 842, places=3)
+        groesse.assert_not_called()                        # die Größe kam aus dem gezeichneten Bild
+        self.pm.current_page = 1                           # blättern: Querseite passt nach der Breite
+        self.pm.update_preview()
+        self.assertAlmostEqual(self.app.custom_zoom, (800 - self.RAND) / 842, places=3)
+        self.assertEqual(bild.call_args.kwargs["fixed_zoom"], self.app.custom_zoom)   # gleich richtig gezeichnet
+        self.assertEqual(groesse.call_count, 1)
+        self.app.custom_zoom = 1.5                         # von Hand gezoomt: Modus aus
+        self.pm.current_page = 0
+        self.pm.update_preview()
+        self.assertEqual(self.app.custom_zoom, 1.5)
+        self.assertEqual(groesse.call_count, 1)
+
+    @patch("preview_manager.UIUtils.monitor_bounds_at", return_value=(0, 0, 2560, 1400))
+    @patch("pdf_handler.PDFHandler.seitengroesse")
+    @patch("pdf_handler.PDFHandler.get_preview_image")
+    def test_im_fenster_aendert_nur_der_doppelklick_die_breite(self, bild, groesse, _monitor):
+        """Peter 05.12.2026: beim Blättern sprang das Fenster mit - „fühlt sich komisch an“. Nur der Doppelklick
+        ändert die Breite, geblätterte Seiten passen in die vorhandene Fläche."""
+        root = self.app.root
+        root.state.return_value = "normal"
+        root.winfo_x.return_value, root.winfo_rootx.return_value, root.winfo_rooty.return_value = 100, 108, 130
+        root.winfo_width.return_value, root.winfo_height.return_value = 1400, 1000
+        root.wm_minsize.return_value = (900, 600)
+        self.app.main_pane.sashpos.return_value = 300
+        bild.side_effect = self._bild
+        groesse.side_effect = lambda pfad, seite=0: self.GROESSE[seite]
+        self.pm.update_preview()
+        self.pm.passe_seite_ein()                          # hoch: Fenster wird schmaler
+        self.assertLess(int(root.geometry.call_args.args[0].split("x")[0]), 1400)
+        self.pm.current_page = 1                           # quer: Fenster bleibt, Breite gibt den Zoom vor
+        self.pm.update_preview()
+        self.assertEqual(root.geometry.call_count, 1)
+        self.assertAlmostEqual(self.app.custom_zoom, (800 - self.RAND) / 842, places=3)

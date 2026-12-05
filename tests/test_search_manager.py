@@ -6,6 +6,7 @@ from unittest.mock import MagicMock, patch
 
 import search_manager
 from search_manager import SearchManager
+from tests import plattform
 
 
 class TestSucheAktiv(unittest.TestCase):
@@ -40,7 +41,7 @@ class TestSucheAktiv(unittest.TestCase):
         manager.app.tree_folders.selection.return_value = ()
         manager.app.tree_files.selection.return_value = ()
         manager.app.tree_files.get_children.return_value = ()
-        manager.app.master_folder = "C:/Sammlung"
+        manager.app.master_folder = plattform.pfad("C:/Sammlung")
         manager.app.current_preview_path = None
         manager._apply_filters()                         # Return
         self.assertTrue(manager.is_search_active())
@@ -301,21 +302,21 @@ class TestAnzeigeNachSuche(unittest.TestCase):
 
     def test_angezeigtes_dokument_unter_treffern_bleibt(self):
         self.assertIsNone(SearchManager.anzeige_nach_suche(
-            "A\\Brief.pdf", ["A/Brief.pdf", "B/x.pdf"], "brief", False))
+            plattform.pfad("A\\Brief.pdf"), ["A/Brief.pdf", "B/x.pdf"], "brief", False))
 
     def test_nicht_unter_treffern_wird_geleert(self):
-        self.assertEqual(SearchManager.anzeige_nach_suche("A\\Brief.pdf", ["B/x.pdf"], "brief", False), "")
+        self.assertEqual(SearchManager.anzeige_nach_suche(plattform.pfad("A\\Brief.pdf"), ["B/x.pdf"], "brief", False), "")
 
     def test_ohne_treffer_und_ohne_ocr_kommt_hinweis(self):
-        self.assertEqual(SearchManager.anzeige_nach_suche("A\\Brief.pdf", [], "Zahlung", False),
+        self.assertEqual(SearchManager.anzeige_nach_suche(plattform.pfad("A\\Brief.pdf"), [], "Zahlung", False),
                          search_manager.HINWEIS_OHNE_OCR)
         # auch wenn gerade nichts angezeigt war - die leere Liste braucht die Erklärung
         self.assertEqual(SearchManager.anzeige_nach_suche("", [], "Zahlung", False),
                          search_manager.HINWEIS_OHNE_OCR)
 
     def test_mit_ocr_oder_ohne_suchtext_kein_hinweis(self):
-        self.assertEqual(SearchManager.anzeige_nach_suche("A\\Brief.pdf", [], "Zahlung", True), "")
-        self.assertEqual(SearchManager.anzeige_nach_suche("A\\Brief.pdf", [], "  ", False), "")
+        self.assertEqual(SearchManager.anzeige_nach_suche(plattform.pfad("A\\Brief.pdf"), [], "Zahlung", True), "")
+        self.assertEqual(SearchManager.anzeige_nach_suche(plattform.pfad("A\\Brief.pdf"), [], "  ", False), "")
         self.assertEqual(SearchManager.anzeige_nach_suche("", [], "Zahlung", True), "")
 
     def test_alter_hinweis_verschwindet_bei_treffern(self):

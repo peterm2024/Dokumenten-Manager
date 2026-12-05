@@ -1,0 +1,16 @@
+# Testsuite unter Linux (Etappe 16 Schritt 6c): läuft einmal durch und schreibt das Ergebnis nach /ergebnis/tests.txt.
+# Gebaut aus dem Paket von `python nas_paket.py --tests` (öffentlicher Stand wie der Quellcode-Spiegel).
+FROM python:3.14-slim-bookworm
+
+# tk und xvfb: die Fenster-Tests brauchen tkinter und einen (unsichtbaren) Bildschirm
+RUN apt-get update && apt-get install -y --no-install-recommends tzdata tk xvfb xauth && rm -rf /var/lib/apt/lists/*
+
+COPY requirements-dienst.txt /kid/requirements-dienst.txt
+RUN pip install --no-cache-dir -r /kid/requirements-dienst.txt
+
+COPY kid /kid
+RUN chmod -R a+rX /kid
+
+ENV HOME=/tmp PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 TZ=Europe/Berlin
+# Die Tests schreiben neben sich (Temp-Sammlungen, Einstellungen): darum eine beschreibbare Kopie in /tmp
+CMD ["sh", "-c", "cp -r /kid /tmp/kid && cd /tmp/kid && xvfb-run -a python -m unittest discover -s tests -t . -p 'test_*.py' > /ergebnis/tests.txt 2>&1; echo \"Ende, Code $?\" >> /ergebnis/tests.txt; tail -n 4 /ergebnis/tests.txt"]

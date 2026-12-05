@@ -82,6 +82,27 @@ class TestSperre(_Sammlung):
         self.assertIsNone(ps.fremd_aktiv(self.master, JETZT, ICH))
 
 
+class TestWikiSperre(_Sammlung):
+    """Etappe 16 Schritt 5b: dieselbe Mechanik für das Wiki, eigene Datei, nur der Rechner zählt."""
+
+    def test_eigene_datei_nur_der_rechner_zaehlt(self):
+        pfad = app_paths.wiki_sperre_path(self.master)
+        panel, buero = {"rechner": "PANEL-01"}, {"rechner": "BUERO-PC"}
+        self.assertTrue(ps.erneuere(self.master, JETZT, panel, pfad=pfad))
+        self.assertIsNone(ps.lies(self.master))                    # die Sperre des Posteingangs bleibt frei
+        self.assertNotIn("pid", ps.lies(self.master, pfad))        # ein neuer Prozess am selben Rechner ist derselbe
+        self.assertEqual(ps.fremd_aktiv(self.master, JETZT, buero, pfad=pfad)["rechner"], "PANEL-01")
+        self.assertFalse(ps.erneuere(self.master, JETZT, buero, pfad=pfad))
+        ps.gib_frei(self.master, None, buero, pfad=pfad)           # nicht seine: bleibt
+        self.assertTrue(os.path.exists(pfad))
+        ps.gib_frei(self.master, None, panel, pfad=pfad)
+        self.assertFalse(os.path.exists(pfad))
+
+    def test_nur_rechner(self):
+        with patch("posteingang_sperre.socket.gethostname", return_value="PANEL-01"):
+            self.assertEqual(ps.nur_rechner(), {"rechner": "PANEL-01"})
+
+
 class TestHintergrundAutomatik(_Sammlung):
     """Ein KID mit Oberfläche auf einem anderen PC lässt den Posteingang in Ruhe, solange der Dienst lebt."""
 
@@ -90,7 +111,7 @@ class TestHintergrundAutomatik(_Sammlung):
         app.master_folder = self.master
         app.config.get.side_effect = lambda k, d=None: {"auto_pilot_enabled": True}.get(k, d)
         app.root.after.side_effect = lambda ms, fn: fn()
-        return AutoPilotService(app, immer_an=immer_an)
+        return AutoPilotService(app, immer_an=immer_an, anzeige=MagicMock())
 
     def _fremde_sperre(self):
         os.makedirs(os.path.dirname(app_paths.posteingang_sperre_path(self.master)), exist_ok=True)
@@ -104,17 +125,17 @@ class TestHintergrundAutomatik(_Sammlung):
         self._fremde_sperre()
         dienst = self._dienst()
         with patch.object(auto_pilot_service, "STABIL_MINDESTALTER", 0.0), \
-                patch("auto_pilot.lies_dokument") as lesen, patch("vollautomatik_fenster.melde") as melde:
+                patch("auto_pilot.lies_dokument") as lesen:
             self.assertEqual(dienst.eine_runde(), 0)
         lesen.assert_not_called()
-        self.assertIn("fremd", [c.args[1] for c in melde.call_args_list])
+        self.assertIn("fremd", [c.args[1] for c in dienst.anzeige.melde.call_args_list])
         dienst.app.logger.warning.assert_called_once()
 
     def test_der_dienst_selbst_laesst_sich_nicht_aufhalten(self):
         self._fremde_sperre()
         dienst = self._dienst(immer_an=True)
         with patch.object(dienst, "_fremd_ueberwacht") as gefragt, \
-                patch("ollama_client.is_reachable", return_value=False), patch("vollautomatik_fenster.melde"):
+                patch("ollama_client.is_reachable", return_value=False):
             dienst.eine_runde()
         gefragt.assert_not_called()
 
@@ -126,6 +147,7 @@ class TestDienstStart(_Sammlung):
         einstellungen.get.side_effect = lambda k, d=None: self.master if k == "master_folder" else d
         with patch.object(dienstmodus, "Config", return_value=einstellungen), \
                 patch.object(dienstmodus, "AppLogger"), patch.object(dienstmodus, "Fehlerfaenger"), \
+                patch.object(dienstmodus, "ui_theme"), patch.object(dienstmodus, "UIUtils"), \
                 patch.object(dienstmodus.posteingang_sperre, "fremd_aktiv", return_value=dict(PANEL, seit="")), \
                 patch.object(dienstmodus.messagebox, "showinfo") as meldung, \
                 patch.object(dienstmodus, "AutoPilotService") as dienst:

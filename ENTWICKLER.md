@@ -46,7 +46,7 @@ Diese Desktop-Anwendung (basierend auf `Tkinter` und `PyMuPDF`) wurde entwickelt
 ### 🧭 Begleitet erfassen und Vollautomatik
 * **Vollautomatik:** Beschriftet neue Dokumente aus dem Posteingang und legt sie ab, bei Zweifel in `0_Unsicher` statt still in den falschen Ordner.
 * **Begleitet erfassen:** Der Posteingang Dokument für Dokument, KID schlägt vor, der Mensch bestätigt oder korrigiert. Gedacht für eine neue oder große Sammlung.
-* **Dienstmodus:** `python main.py --dienst` (bzw. `DokumentenManager.exe --dienst`) startet ohne Hauptfenster direkt in die Vollautomatik, für einen Rechner ohne Aufsicht. Zu sehen ist nur das Statusfenster; liegt der Posteingang auf einem Netzlaufwerk, zeigt eine Sperrdatei den anderen Rechnern, dass ein Dienst ihn bearbeitet.
+* **Dienstmodus:** `python main.py --dienst` (bzw. `DokumentenManager.exe --dienst`) startet ohne Hauptfenster direkt in die Vollautomatik, für einen Rechner ohne Aufsicht; den Autostart schaltet ein Häkchen unter Einstellungen → Vollautomatik. Zu sehen ist nur das Statusfenster; liegt der Posteingang auf einem Netzlaufwerk, zeigt eine Sperrdatei den anderen Rechnern, dass ein Dienst ihn bearbeitet. Ist unter Einstellungen → KI-Server eine MAC zum Wecken eingetragen, weckt der Dienst einen schlafenden KI-Server, sobald Post kommt. Scans ohne lesbaren Text bekommen im Dienst vor der Ablage eine Texterkennung - es ist egal, ob der Scanner selbst Text erkennt.
 
 ### 📖 Wiki
 * **Nachschlagewerk zur Sammlung:** Einträge für Personen, Firmen, Behörden, Immobilien, Fahrzeuge, Verträge und Versicherungen in frei erweiterbaren Schubladen, mit kurzen Angaben, Verbindungen untereinander und Dokumenten als Beleg.

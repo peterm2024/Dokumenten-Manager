@@ -156,7 +156,10 @@ class ToolManager:
         folder_menu.configure(postcommand=lambda: self._pruefe_ordner(folder_menu, eintraege))
 
     def _ordner(self):
-        """Absoluter Pfad des im Ordnerbaum markierten Ordners (der Rechtsklick markiert ihn) oder None."""
+        """Absoluter Pfad des rechtsgeklickten Ordners (folder_manager.kontext_pfad - der Rechtsklick wählt seit 04.12.2026
+        nicht mehr aus), ohne ihn der markierte Ordner, sonst None."""
+        if self.app.folder_manager.kontext_pfad:
+            return self.app.folder_manager.kontext_pfad
         auswahl = self.app.tree_folders.selection()
         werte = self.app.tree_folders.item(auswahl[0], "values") if auswahl else ()
         return werte[0] if werte else None

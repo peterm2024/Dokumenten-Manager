@@ -1,6 +1,7 @@
 import os
 import tkinter as tk
 from tkinter import ttk, messagebox
+import app_paths
 from pdf_handler import PDFHandler
 from tools.base_tool import BaseTool, ToolContext
 from ui_utils import UIUtils
@@ -252,7 +253,7 @@ class PDFEditorWindow(tk.Toplevel):
         Ersetzt die Originaldatei über eine Temp-Datei; Watchdog wird währenddessen stummgeschaltet.
         :return: True bei Erfolg (wichtig für den Speichern-und-Schließen-Ablauf in on_close).
         """
-        temp_path = self.pdf_path + ".tmp"
+        temp_path = app_paths.temp_neben(self.pdf_path)
         self.app.is_moving = True
         try:
             # garbage/deflate räumt gelöschte Seiten wirklich aus der Datei

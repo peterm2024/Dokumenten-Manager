@@ -102,7 +102,7 @@ class DublettenFinderTool(BaseTool):
 def sammle_pdfs(master_folder):
     """Alle PDFs der Sammlung außer Papierkorb/Daten-Ordner und versteckten Ordnern (sortiert)."""
     pfade = []
-    for dirpath, dirnames, filenames in os.walk(master_folder):
+    for dirpath, dirnames, filenames in app_paths.begehe(master_folder):
         dirnames[:] = [d for d in dirnames if not d.startswith(".")
                        and not app_paths.is_trash_path(os.path.join(dirpath, d), master_folder)]
         for name in filenames:

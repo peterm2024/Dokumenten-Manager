@@ -10,9 +10,11 @@ from unittest.mock import MagicMock, patch
 import app_paths
 import index_manager
 from index_manager import IndexManager
+from tests.plattform import nur_windows
 
 
 class TestNetzlaufwerk(unittest.TestCase):
+    @nur_windows("Netzlaufwerke erkennt KID an UNC-Pfaden (\\\\server), den eigenen Index legt es unter LOCALAPPDATA")
     def test_erkennung(self):
         self.assertTrue(app_paths.ist_netzlaufwerk(r"\\server\freigabe\Dokumente"))
         self.assertTrue(app_paths.ist_netzlaufwerk("//server/freigabe/Dokumente"))
@@ -21,6 +23,7 @@ class TestNetzlaufwerk(unittest.TestCase):
         self.assertFalse(app_paths.ist_netzlaufwerk(tempfile.gettempdir()))
         self.assertFalse(app_paths.ist_netzlaufwerk(""))
 
+    @nur_windows("Netzlaufwerke erkennt KID an UNC-Pfaden (\\\\server), den eigenen Index legt es unter LOCALAPPDATA")
     def test_index_auf_dem_netzlaufwerk_liegt_lokal(self):
         with tempfile.TemporaryDirectory() as lokal, patch.dict(os.environ, {"LOCALAPPDATA": lokal}):
             pfad = app_paths.index_path(r"\\server\freigabe\Dokumente")

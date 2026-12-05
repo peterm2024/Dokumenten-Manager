@@ -35,6 +35,7 @@ import zuletzt_benutzt
 from app_logger import AppLogger
 from pdf_handler import PDFHandler
 from tag_editor import TagEditor
+from tests.plattform import nur_windows
 
 SRC = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "src")
 
@@ -97,6 +98,7 @@ class TestPdfErsetzen(unittest.TestCase):
             self.assertTrue(PDFHandler.write_custom_metadata(self.pdf, {"title": "Neu"}, still=True))
         self.assertEqual(PDFHandler.get_metadata(self.pdf)["title"], "Neu")
 
+    @nur_windows("Dateisperren über kernel32 (ein Programm hält die Datei ohne Teilen offen)")
     def test_gescheitertes_ersetzen_laesst_das_original_unberuehrt(self):
         """Ein Programm hält das PDF offen und erlaubt weder Löschen noch Schreiben (wie manche PDF-Anzeige)."""
         with patch.object(PDFHandler, "SCHREIB_WARTEZEIT_S", 0), _halte_offen(self.pdf, schreiben_erlaubt=False):
@@ -104,6 +106,7 @@ class TestPdfErsetzen(unittest.TestCase):
         self.assertEqual(_lies(self.pdf), self.vorher)
         self.assertEqual(os.listdir(self.ordner), ["Musterrechnung.pdf"])
 
+    @nur_windows("Dateisperren über kernel32 (ein Programm hält die Datei ohne Teilen offen)")
     def test_offener_leser_verhindert_das_speichern_nicht(self):
         """Peter 07.11.2026, Speicher-Fehler WinError 32 beim Alt-Ziehen: Ein Leser, der Schreiben, aber kein Löschen erlaubt
         (so öffnet jedes Python-open), ließ os.replace scheitern; bis v0.9.25 kam das Speichern durch (FALLSTRICKE #118)."""
@@ -112,6 +115,54 @@ class TestPdfErsetzen(unittest.TestCase):
         self.assertEqual(PDFHandler.get_metadata(self.pdf)["title"], "Neu")
         self.assertEqual(os.listdir(self.ordner), ["Musterrechnung.pdf"])
 
+    @nur_windows("Dateisperren über kernel32, Restart Manager")
+    def test_notweg_nennt_den_halter(self):
+        """Lauf1b 04.12.2026: jedes Speichern lief über den Notweg, die Meldung sagte nur „ein anderes Programm“ - es war
+        KID selbst (FALLSTRICKE #158). Hier hält der Testprozess die Datei, also muss „KID selbst“ dastehen."""
+        with patch.object(PDFHandler, "SCHREIB_WARTEZEIT_S", 0), _halte_offen(self.pdf, schreiben_erlaubt=True), \
+                self.assertLogs("DocManager", level="WARNING") as log:
+            self.assertTrue(PDFHandler.write_custom_metadata(self.pdf, {"title": "Neu"}, still=True))
+        self.assertIn("Musterrechnung.pdf war von KID selbst geöffnet", "\n".join(log.output))
+        self.assertEqual(os.listdir(self.ordner), ["Musterrechnung.pdf"])
+
+    @nur_windows("Dateisperren über kernel32 (ein Programm hält die Datei ohne Teilen offen)")
+    def test_kurz_gesperrte_temp_datei_bleibt_nicht_liegen(self):
+        """Lauf1b 04.12.2026: 73 „….pdf.tmp“ blieben liegen, weil das Löschen nach dem Notweg nur einmal versucht wurde."""
+        echtes_remove, versuche = os.remove, []
+
+        def erst_gesperrt(pfad):
+            versuche.append(pfad)
+            if pfad.endswith(".tmp") and len(versuche) == 1:
+                raise PermissionError(32, "gesperrt")
+            echtes_remove(pfad)
+
+        with patch.object(PDFHandler, "SCHREIB_WARTEZEIT_S", 0), _halte_offen(self.pdf, schreiben_erlaubt=True), patch("sicher_speichern.os.remove", side_effect=erst_gesperrt):
+            self.assertTrue(PDFHandler.write_custom_metadata(self.pdf, {"title": "Neu"}, still=True))
+        self.assertEqual(os.listdir(self.ordner), ["Musterrechnung.pdf"])
+
+    def test_temp_datei_geht_nie_per_pfad_an_pymupdf(self):
+        """Lauf1b 04.12.2026: nach der Seitenprüfung per fitz.open(temp_path) hielt KID die Temp-Datei noch offen - jedes
+        Speichern lief über den Notweg und ließ sie liegen (FALLSTRICKE #158). Geprüft wird aus dem Speicher."""
+        echtes_open = fitz.open
+
+        def nur_aus_dem_speicher(*a, **k):
+            if a and isinstance(a[0], str) and a[0].endswith(".tmp"):
+                raise AssertionError("Temp-Datei per Pfad an PyMuPDF")
+            return echtes_open(*a, **k)
+
+        with patch("pdf_handler.fitz.open", side_effect=nur_aus_dem_speicher):
+            self.assertTrue(PDFHandler.write_custom_metadata(self.pdf, {"title": "Neu"}, still=True))
+        self.assertEqual(PDFHandler.get_metadata(self.pdf)["title"], "Neu")
+
+    def test_bleibt_die_temp_datei_liegen_steht_es_in_der_meldung(self):
+        temp, ziel = self.pdf + ".tmp", self.pdf
+        shutil.copy2(self.pdf, temp)
+        with patch.object(sicher_speichern, "_entferne_temp", return_value=False), \
+                self.assertLogs("DocManager", level="WARNING") as log:
+            sicher_speichern._ueberschreibe(temp, ziel)
+        self.assertIn("die Temp-Datei Musterrechnung.pdf.tmp ließ sich nicht löschen", "\n".join(log.output))
+
+    @nur_windows("Dateisperren über kernel32 (ein Programm hält die Datei ohne Teilen offen)")
     def test_fehler_beim_ueberschreiben_bringt_das_original_zurueck(self):
         echtes_fsync, aufrufe = os.fsync, []
 

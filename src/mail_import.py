@@ -1058,7 +1058,7 @@ def finde_importierte(master_folder, schluessel, abbrechen=None):
     # Im PDF steht die bereinigte Form (build_kid_subject): ein Zeilenumbruch in der Message-ID ist dort weg
     gesucht = {PDFHandler.bereinige_absender(s): s for s in schluessel}
     gefunden = collections.defaultdict(list)
-    for wurzel, _ordner, dateien in os.walk(master_folder):
+    for wurzel, _ordner, dateien in app_paths.begehe(master_folder):
         for name in dateien:
             if abbrechen and abbrechen():
                 return dict(gefunden)

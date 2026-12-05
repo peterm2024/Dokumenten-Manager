@@ -95,7 +95,7 @@ class TestKalenderAmDatumsfeld(unittest.TestCase):
         self.assertIn('beschriftung_klickbar(\n            "datum", self.app.datum_kalender', quelle)
         # T0.16 (22.11.2026): kein Knopf mehr im Feld - er nahm bei 125 % ein Drittel der Breite
         self.assertNotIn('ttk.Button(self.app.datum_zelle', quelle)
-        self.assertIn('fluss={"datum": self.app.datum_zelle}', quelle)
+        self.assertIn('fluss={"datum": self.app.datum_zelle, "dokumentstatus": self.app.status_feld.zelle}', quelle)
 
 
 class TestBeschriftungKlickbar(unittest.TestCase):

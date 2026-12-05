@@ -29,6 +29,8 @@ import collections
 import os
 import re
 
+import app_paths
+
 MIN_STIMMEN = 2
 MIN_ANTEIL = 0.67
 
@@ -104,10 +106,10 @@ def baue(ablagen, ablageziele):
                         im Posteingang, in 0_Unsicher, im Papierkorb oder direkt in einer
                         Buchstabengruppe sind keine Stimme
     """
-    ziele = {os.path.normcase(z): z for z in ablageziele}
+    ziele = {app_paths.pfad_schluessel(z): z for z in ablageziele}
     gedaechtnis = Gedaechtnis()
     for rel_pfad, absender in ablagen:
-        ordner = ziele.get(os.path.normcase(os.path.dirname(rel_pfad)))
+        ordner = ziele.get(app_paths.pfad_schluessel(os.path.dirname(rel_pfad)))
         if ordner:
             gedaechtnis.stimme(absender, ordner)
     return gedaechtnis

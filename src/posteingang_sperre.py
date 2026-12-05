@@ -15,6 +15,11 @@ abarbeitet. Deshalb zwei Dateien:
 Ein Lebenszeichen gilt als verwaist, wenn es älter als `VERWAIST_NACH_S` ist (Absturz, Stromausfall) - dann darf ein
 anderer übernehmen. Verglichen wird die Uhrzeit IM Lebenszeichen (Uhr des schreibenden PCs) mit der eigenen Uhr, nicht
 die Änderungszeit der Datei (Uhr des Netzlaufwerks); die Spanne ist großzügig für leicht abweichende Uhren.
+
+Seit 27.11.2026 (Etappe 16 Schritt 5b) hält dieselbe Mechanik auch das Wiki: Das Wiki-Fenster nimmt sich
+`app_paths.wiki_sperre_path` (Parameter `pfad`), an anderen Rechnern öffnet es nur zum Lesen. Dort zählt nur der
+Rechner (`nur_rechner()`, ohne Prozess): Je Rechner läuft ohnehin nur ein KID je Sammlung (`einzelstart`), und nach
+einem Absturz soll das Wiki am selben Rechner nicht zehn Minuten lang gesperrt sein.
 """
 
 import json
@@ -36,14 +41,24 @@ def ich():
     return {"rechner": socket.gethostname(), "pid": os.getpid()}
 
 
+def nur_rechner():
+    """Wer bin ich, wenn nur der Rechner zählt (Wiki-Sperre)? Ohne „pid“ - `_gleich` vergleicht dann nur den Rechner."""
+    return {"rechner": socket.gethostname()}
+
+
 def _gleich(a, b):
     return bool(a) and bool(b) and a.get("rechner") == b.get("rechner") and a.get("pid") == b.get("pid")
 
 
-def lies(master):
-    """Das Lebenszeichen im Daten-Ordner, sonst None (fehlt, gesperrt oder unlesbar)."""
+def _pfad(master, pfad):
+    return pfad or app_paths.posteingang_sperre_path(master)
+
+
+def lies(master, pfad=None):
+    """Das Lebenszeichen im Daten-Ordner, sonst None (fehlt, gesperrt oder unlesbar). :param pfad: eine andere Sperre
+    als die des Posteingangs (Wiki)"""
     try:
-        with open(app_paths.posteingang_sperre_path(master), encoding="utf-8") as f:
+        with open(_pfad(master, pfad), encoding="utf-8") as f:
             daten = json.load(f)
         return daten if isinstance(daten, dict) else None
     except (OSError, ValueError):
@@ -59,9 +74,9 @@ def ist_frisch(sperre, jetzt=None):
     return ((jetzt or datetime.now()) - zuletzt).total_seconds() < VERWAIST_NACH_S
 
 
-def fremd_aktiv(master, jetzt=None, wer=None):
+def fremd_aktiv(master, jetzt=None, wer=None, pfad=None):
     """Überwacht gerade ein ANDERES KID diesen Posteingang? Dann dessen Lebenszeichen (Rechner, seit), sonst None."""
-    sperre = lies(master)
+    sperre = lies(master, pfad)
     if sperre is None or not ist_frisch(sperre, jetzt) or _gleich(sperre, wer or ich()):
         return None
     return sperre
@@ -90,28 +105,29 @@ def hinweis_text(rechner, seit):
             "liegen, ist das harmlos: Nach zehn Minuten ohne Lebenszeichen gilt die Überwachung als beendet.\n")
 
 
-def erneuere(master, jetzt=None, wer=None):
-    """Lebenszeichen auffrischen. False, wenn inzwischen ein anderes KID die Sperre hält (dann bleibt sie unberührt)."""
+def erneuere(master, jetzt=None, wer=None, pfad=None):
+    """Lebenszeichen auffrischen (fehlt es, ist das Nehmen der Sperre). False, wenn inzwischen ein anderes KID die
+    Sperre hält (dann bleibt sie unberührt)."""
     wer = wer or ich()
-    sperre = lies(master)
+    sperre = lies(master, pfad)
     if sperre is not None and not _gleich(sperre, wer) and ist_frisch(sperre, jetzt):
         return False
     seit = sperre.get("seit") if sperre is not None and _gleich(sperre, wer) else None
     zeit = (jetzt or datetime.now()).strftime(_ZEITFORMAT)
-    sicher_speichern.schreibe_json(app_paths.posteingang_sperre_path(master),
-                                   dict(wer, seit=seit or zeit, lebenszeichen=zeit), ensure_ascii=False, indent=2)
+    sicher_speichern.schreibe_json(_pfad(master, pfad), dict(wer, seit=seit or zeit, lebenszeichen=zeit),
+                                   ensure_ascii=False, indent=2)
     return True
 
 
-def gib_frei(master, posteingang, wer=None):
-    """Beim Beenden: beide Dateien weg - aber nur, wenn die Sperre uns gehört."""
-    if not _gleich(lies(master), wer or ich()):
+def gib_frei(master, posteingang, wer=None, pfad=None):
+    """Beim Beenden: beide Dateien weg - aber nur, wenn die Sperre uns gehört. :param posteingang: None = kein
+    Hinweis (Wiki)"""
+    if not _gleich(lies(master, pfad), wer or ich()):
         return
-    for pfad in (app_paths.posteingang_sperre_path(master),
-                 os.path.join(posteingang, HINWEIS_NAME) if posteingang else None):
-        if pfad:
+    for datei in (_pfad(master, pfad), os.path.join(posteingang, HINWEIS_NAME) if posteingang else None):
+        if datei:
             try:
-                os.remove(pfad)
+                os.remove(datei)
             except OSError:
                 pass
 

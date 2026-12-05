@@ -11,6 +11,7 @@ from tools.document_recapture import (
     sicherungskopie_pfad,
     textqualitaet_prozent,
 )
+from tests import plattform
 
 
 def _seite(typ):
@@ -82,12 +83,12 @@ class TestOnSelectionChanged(unittest.TestCase):
         self.context = MagicMock()
 
     def test_wechselt_bei_genau_einer_pdf_auswahl(self):
-        self.context.selected_files = ["C:/KID/a.pdf"]
+        self.context.selected_files = [plattform.pfad("C:/KID/a.pdf")]
         self.tool.on_selection_changed(self.context)
-        self.tool.window.wechsle_dokument.assert_called_once_with("C:/KID/a.pdf")
+        self.tool.window.wechsle_dokument.assert_called_once_with(plattform.pfad("C:/KID/a.pdf"))
 
     def test_ignoriert_mehrfachauswahl(self):
-        self.context.selected_files = ["C:/KID/a.pdf", "C:/KID/b.pdf"]
+        self.context.selected_files = [plattform.pfad("C:/KID/a.pdf"), plattform.pfad("C:/KID/b.pdf")]
         self.tool.on_selection_changed(self.context)
         self.tool.window.wechsle_dokument.assert_not_called()
 
@@ -97,13 +98,13 @@ class TestOnSelectionChanged(unittest.TestCase):
         self.tool.window.wechsle_dokument.assert_not_called()
 
     def test_ignoriert_nicht_pdf_datei(self):
-        self.context.selected_files = ["C:/KID/notiz.txt"]
+        self.context.selected_files = [plattform.pfad("C:/KID/notiz.txt")]
         self.tool.on_selection_changed(self.context)
         self.tool.window.wechsle_dokument.assert_not_called()
 
     def test_ohne_offenes_fenster_kein_crash(self):
         self.tool.window = None
-        self.context.selected_files = ["C:/KID/a.pdf"]
+        self.context.selected_files = [plattform.pfad("C:/KID/a.pdf")]
         self.tool.on_selection_changed(self.context)  # darf nicht crashen
 
 
@@ -116,7 +117,7 @@ class TestSicherungskopiePfad(unittest.TestCase):
 
     def test_baut_pfad_mit_zeitstempel_suffix_im_papierkorb(self):
         with patch("tools.document_recapture.app_paths.trash_dir", return_value=self.tmp):
-            pfad = sicherungskopie_pfad(r"C:\KID\Ordner\dok.pdf", r"C:\KID")
+            pfad = sicherungskopie_pfad(plattform.pfad(r"C:\KID\Ordner\dok.pdf"), plattform.pfad(r"C:\KID"))
 
         self.assertEqual(os.path.dirname(pfad), self.tmp)
         self.assertTrue(os.path.basename(pfad).startswith("dok_vor_neuerfassung_"))
@@ -128,9 +129,9 @@ class TestSicherungskopiePfad(unittest.TestCase):
         with patch("tools.document_recapture.app_paths.trash_dir", return_value=self.tmp), \
              patch("tools.document_recapture.datetime") as mock_dt:
             mock_dt.now.return_value = fester_zeitpunkt
-            erster = sicherungskopie_pfad(r"C:\KID\dok.pdf", r"C:\KID")
+            erster = sicherungskopie_pfad(plattform.pfad(r"C:\KID\dok.pdf"), plattform.pfad(r"C:\KID"))
             open(erster, "wb").close()
-            zweiter = sicherungskopie_pfad(r"C:\KID\dok.pdf", r"C:\KID")
+            zweiter = sicherungskopie_pfad(plattform.pfad(r"C:\KID\dok.pdf"), plattform.pfad(r"C:\KID"))
 
         self.assertNotEqual(erster, zweiter)
         self.assertTrue(zweiter.endswith("_1.pdf"))

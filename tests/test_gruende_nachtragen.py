@@ -2,14 +2,15 @@ import os
 import unittest
 
 from tools.gruende_nachtragen import gruende_aus_protokoll, plane_gruende
+from tests import plattform
 
-PROTOKOLL = """\
+PROTOKOLL = plattform.pfad("""\
 2026-10-28 14:38  abgelegt  01012024_VER.pdf  ->  U - V\\Versicherungskasse Musterland\\20240528_Beitrag.pdf
 2026-10-28 14:38  unsicher  01102024_VER.pdf  ->  0_Unsicher\\01102024_VER.pdf  (Grund: kein plausibles Dokumentdatum erkannt)
 2026-10-28 15:34  unsicher  rechnung.pdf  ->  0_Unsicher\\rechnung.pdf  (Grund: Ähnlicher Ordner vorhanden: 'K\\Kehrmann, Fritz (Kaminkehrermeister)' - gehört 'Werner' dorthin?)
 2026-10-28 16:00  WARNUNG   KI-Server nicht erreichbar
 2026-10-29 09:00  unsicher  01102024_VER.pdf  ->  0_Unsicher\\01102024_VER.pdf  (Grund: kein Zielordner und kein Absender erkannt)
-"""
+""")
 
 
 class TestGruendeNachtragen(unittest.TestCase):

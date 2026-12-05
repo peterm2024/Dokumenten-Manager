@@ -34,7 +34,7 @@ FARBE_VERBUNDEN = "#2ecc40"
 FARBE_GETRENNT = "#ff4136"
 FARBE_UNBEKANNT = "#b0b0b0"
 FARBE_WECKT = "#ff9f1a"
-EINSTELLUNG_MAC = "ki_wol_mac"
+EINSTELLUNG_MAC = server_wecken.EINSTELLUNG_MAC
 WECK_DAUER = 180.0            # so lange wird nach dem Wecken auf den Server gewartet (gemessen: ~40 s)
 WECK_TAKT = 5.0               # Prüfabstand während des Weckens
 # Kurz gehalten: die Suchleiste ist bei 1400 px Fensterbreite schon gut gefüllt

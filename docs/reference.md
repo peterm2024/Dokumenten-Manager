@@ -15,6 +15,7 @@ Der Text kommt automatisch aus den Docstrings im Code. Die Liste der Module wird
 ::: suchfeld
 ::: tag_autocomplete
 ::: dokument_eigenschaften
+::: status_feld
 ::: aktivitaet
 ::: kurzbefehle
 ::: menue_hilfe
@@ -31,6 +32,7 @@ Der Text kommt automatisch aus den Docstrings im Code. Die Liste der Module wird
 ::: fehlerfaenger
 ::: sicher_speichern
 ::: einzelstart
+::: autostart
 ::: versionspruefung
 ::: folder_monitor
 ::: index_manager
@@ -45,10 +47,13 @@ Der Text kommt automatisch aus den Docstrings im Code. Die Liste der Module wird
 ::: tag_manager
 ::: tag_editor
 ::: tag_katalog
+::: ordner_tags
+::: ordner_tags_fenster
 ::: search_manager
 ::: suchsyntax
 ::: preview_manager
 ::: save_manager
+::: dokumentstatus
 ::: tool_manager
 
 ## PDF-Motor
@@ -77,11 +82,17 @@ Der Text kommt automatisch aus den Docstrings im Code. Die Liste der Module wird
 ::: ordnernamen
 ::: auto_pilot_service
 ::: dienstmodus
+::: dienst_ohne_bildschirm
 ::: posteingang_sperre
 ::: begleitet
 ::: ordner_aliase
 ::: ablage_gedaechtnis
 ::: ordner_steckbrief
+
+::: nummernformate
+::: vorgelesen
+::: nas_austausch
+::: nas_vorlesen
 ::: tag_ignorierliste
 ::: dateinamen
 

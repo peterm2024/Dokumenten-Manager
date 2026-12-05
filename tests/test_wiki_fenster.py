@@ -3,13 +3,17 @@ Belege, ungespeicherte Änderungen, Löschen, Rechtsklick in der Dokumentenliste
 Hauptfenster."""
 import os
 import shutil
+import socket
 import tempfile
 import tkinter as tk
 import types
 import unittest
+from datetime import datetime, timedelta
 from tkinter import ttk
 from unittest.mock import MagicMock, patch
 
+import app_paths
+import posteingang_sperre
 import wissen
 from pdf_handler import PDFHandler
 from tests.test_begleitet_erfassen import Einstellungen, threads_beenden
@@ -67,6 +71,54 @@ class TestWikiFenster(unittest.TestCase):
         self.assertTrue(f._speichern())
         self.root.update()
         return f.eintrag["id"]
+
+    def sperre(self):
+        return posteingang_sperre.lies(self.sammlung, app_paths.wiki_sperre_path(self.sammlung))
+
+    def fremde_sperre(self, jetzt=None):
+        self.assertTrue(posteingang_sperre.erneuere(self.sammlung, jetzt, {"rechner": "PANEL-01"},
+                                                    pfad=app_paths.wiki_sperre_path(self.sammlung)))
+
+    def test_nur_zum_lesen_wenn_ein_anderer_rechner_bearbeitet(self):
+        """Etappe 16 Schritt 5b: ein Schreiber zur Zeit."""
+        f = self.fenster()
+        self.assertEqual(self.sperre()["rechner"], socket.gethostname())         # Öffnen nimmt die Sperre
+        e = self.anlegen(f, "Max Mustermann", "Person")
+        f.destroy()
+        self.assertIsNone(self.sperre())                                       # Schließen gibt sie frei
+        self.fremde_sperre()
+        f = self.fenster()
+        self.assertTrue(f.nur_lesen and f.wissen.nur_lesen)
+        self.assertEqual(f.lbl_nur_lesen.winfo_manager(), "pack")
+        self.assertIn("Rechner PANEL-01", f.lbl_nur_lesen.cget("text"))
+        self.assertTrue(f.zeige_eintrag(e))
+        self.root.update()
+        self.assertEqual(f.var_bezeichnung.get(), "Max Mustermann")            # lesen geht
+        for knopf in (f.btn_neu, f.btn_speichern, f.btn_loeschen, f.btn_angabe, f.btn_beleg, f.btn_suchen, f.btn_ki,
+                      f.btn_lesen, f.btn_schubladen, f.btn_legen, f.ent_bezeichnung):
+            self.assertEqual(str(knopf.cget("state")), "disabled", knopf)
+        with patch("tools.wiki.mb.showinfo") as info:                          # Rechtsklick-Aktionen sagen es
+            self.assertFalse(f.neu_aus_dokumenten(self.pdfs[:1]))
+            self.assertIsNone(f.belege_eintragen(e, self.pdfs[:1]))
+        self.assertEqual(info.call_count, 2)
+        self.assertEqual(self.w.lade(e)["belege"], [])
+        f.destroy()
+        self.assertEqual(self.sperre()["rechner"], "PANEL-01")                 # eine fremde Sperre bleibt
+
+    def test_wird_bearbeitbar_sobald_der_andere_fertig_ist(self):
+        self.fremde_sperre()
+        f = self.fenster()
+        self.assertTrue(f.nur_lesen)
+        os.remove(app_paths.wiki_sperre_path(self.sammlung))                   # dort geschlossen
+        f._sperre_pruefen()
+        self.assertFalse(f.nur_lesen or f.wissen.nur_lesen)
+        self.assertEqual((f.lbl_nur_lesen.winfo_manager(), str(f.btn_neu.cget("state"))), ("", "normal"))
+        self.assertEqual(self.sperre()["rechner"], socket.gethostname())
+        # Umgekehrt: War dieser Rechner lange still (Ruhezustand) und hat ein anderer übernommen, nur noch lesen
+        self.fremde_sperre(datetime.now() + timedelta(seconds=posteingang_sperre.VERWAIST_NACH_S + 60))
+        f._sperre_pruefen()
+        self.assertTrue(f.nur_lesen and f.wissen.nur_lesen)
+        self.assertEqual(str(f.btn_neu.cget("state")), "disabled")
 
     def test_leer_dann_anlegen_mit_neuer_schublade(self):
         f = self.fenster()

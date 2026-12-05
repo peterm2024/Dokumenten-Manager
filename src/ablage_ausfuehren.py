@@ -8,26 +8,30 @@ import os
 from datetime import datetime
 
 import app_paths
+import ordner_tags
 import scan_date
 from ordner_finden import UNSICHER_ORDNER
 from pdf_handler import PDFHandler
 
+# Vermerk im Protokoll, wenn das Platzhalter-Datum gesetzt wurde (Etappe 17 Schritt 1b Punkt 4) - Dienst und Vorschau gleich
+PLATZHALTER_VERMERK = "  (Datum unbekannt: Platzhalter-Datum, echtes Datum nachtragen)"
+
 
 def _gleicher_pfad(a, b):
     """Zeigen beide Pfade auf dieselbe Datei? (Groß-/Kleinschreibung und Schrägstrich-Mix egal, FALLSTRICKE #52)"""
-    return os.path.normcase(os.path.abspath(a)) == os.path.normcase(os.path.abspath(b))
+    return app_paths.pfad_schluessel(os.path.abspath(a)) == app_paths.pfad_schluessel(os.path.abspath(b))
 
 
 def _naechster_freier_pfad(pfad):
     """Hängt bei Namenskonflikten '_1', '_2', ... an (gleiches Muster wie restore_file in file_operations.py)."""
-    if not os.path.exists(pfad):
+    if not app_paths.existiert(pfad):
         return pfad
     ordner = os.path.dirname(pfad)
     name, ext = os.path.splitext(os.path.basename(pfad))
     counter = 1
     kandidat = pfad
-    while os.path.exists(kandidat):
-        kandidat = os.path.join(ordner, f"{name}_{counter}{ext}")
+    while app_paths.existiert(kandidat):
+        kandidat = os.path.join(ordner, app_paths.kuerze_namen(name, f"_{counter}{ext}"))
         counter += 1
     return kandidat
 
@@ -68,10 +72,17 @@ def protokolliere_ergebnis(entscheidung, ergebnis, master_folder, logger=None):
             # Die Freigabe war eine bewusste Nutzer-Entscheidung - das Angehörigen-
             # Protokoll soll zeigen, worüber dabei hinweggegangen wurde.
             zusatz = f"  (manuell freigegeben trotz: {'; '.join(entscheidung['probleme'])})"
+        if entscheidung.get("datum_herkunft") == "Platzhalter":
+            zusatz += PLATZHALTER_VERMERK      # Peter 04.12.2026: die Ablage-Vorschau vermerkte es nicht
         protokolliere(master_folder, f"abgelegt  {name}  ->  {ziel_rel}{zusatz}", logger)
     else:
         grund = "; ".join(entscheidung["probleme"])
         protokolliere(master_folder, f"unsicher  {name}  ->  {ziel_rel}  (Grund: {grund})", logger)
+
+
+def _tags_im_pdf(pdf_path):
+    meta = PDFHandler.get_metadata(pdf_path) or {}
+    return [t.strip() for t in (meta.get("keywords") or "").replace(";", ",").split(",") if t.strip()]
 
 
 def fuehre_entscheidung_aus(entscheidung, master_folder, verschieben, still=False, umbenennen=True):
@@ -83,7 +94,7 @@ def fuehre_entscheidung_aus(entscheidung, master_folder, verschieben, still=Fals
               'JJJJMMTT_Titel.pdf' umbenennen, in den Zielordner verschieben
               (wird bei Bedarf neu angelegt).
     unsicher: KI-Titel und Grund schreiben (Peter 04.11.2026), Tags/Datum UNVERÄNDERT, kein Umbenennen, nach '0_Unsicher'
-              verschieben - nur der Grund kommt als KID_GRUND ins PDF (Status-Zeile der
+              verschieben - nur der Grund kommt als KID_GRUND ins PDF (Hinweis-Zeile der
               Eigenschaften, Peter 28.10.2026); scheitert das Schreiben, wird trotzdem verschoben.
 
     Umbenennen (Nutzerfund 11.09.2026: ein falscher KI-Titel machte aus "Grundriss
@@ -114,16 +125,18 @@ def fuehre_entscheidung_aus(entscheidung, master_folder, verschieben, still=Fals
     """
     pdf_path = entscheidung["pdf_path"]
     erfasst = scan_date.to_storage(datetime.now())   # einmal gesetzt, nie überschrieben (pdf_handler)
-    if (entscheidung["sicher"] and not entscheidung.get("ordner_neu")
-            and not os.path.isdir(os.path.join(master_folder, entscheidung["zielordner"]))):
+    if entscheidung["sicher"]:
+        # Ein vorhandener Ordner zählt in jeder Schreibweise (NAS: sonst entstünde „allianz“ neben „Allianz“)
+        zielordner_abs = app_paths.wirklicher_pfad(master_folder, entscheidung["zielordner"])
+    if entscheidung["sicher"] and not entscheidung.get("ordner_neu") and not os.path.isdir(zielordner_abs):
         entscheidung["sicher"] = False
         entscheidung["probleme"] = list(entscheidung.get("probleme") or []) + [
             f"Zielordner '{entscheidung['zielordner']}' existiert nicht mehr "
             "(seit der Analyse umbenannt oder gelöscht?)"]
     try:
         if entscheidung["sicher"]:
-            zielordner_abs = os.path.join(master_folder, entscheidung["zielordner"])
             os.makedirs(zielordner_abs, exist_ok=True)
+            entscheidung["zielordner"] = os.path.relpath(zielordner_abs, master_folder)     # Gedächtnis und Ordnerliste zählen ihn
             alter_name = os.path.basename(pdf_path)
             neuer_name = entscheidung["neuer_dateiname"] if umbenennen else alter_name
             ziel = os.path.join(zielordner_abs, neuer_name)
@@ -138,13 +151,20 @@ def fuehre_entscheidung_aus(entscheidung, master_folder, verschieben, still=Fals
             }
             if neuer_name != alter_name:
                 metadaten["KID_Originalname"] = alter_name
-            if entscheidung.get("tags"):
-                # Nur, was ein Mensch eingetragen hat (Ablage-Vorschau); ohne Eintrag bleiben vorhandene Tags im PDF stehen
-                metadaten["keywords"] = ", ".join(entscheidung["tags"])
+            # Tags: was ein Mensch eingetragen hat (Ablage-Vorschau) - ohne Eintrag bleiben vorhandene Tags im PDF stehen -,
+            # dazu Peters Ordner-Tags des Zielordners samt Oberkategorien (KONZEPT_TAGS_FUER_VIELE B3). Die KI vergibt
+            # keine (FALLSTRICKE #120); unsicher Abgelegtes bekommt keine (es liegt noch nicht im Zielordner).
+            mensch = entscheidung.get("tags") or []
+            dazu = ordner_tags.tags_fuer_ablage(master_folder, entscheidung["zielordner"])
+            entscheidung["ordner_tags"] = dazu
+            if mensch or dazu:
+                neu, geaendert = ordner_tags.ergaenzt(mensch or _tags_im_pdf(pdf_path), dazu)
+                if mensch or geaendert:
+                    metadaten["keywords"] = ", ".join(neu)
             if not PDFHandler.write_custom_metadata(pdf_path, metadaten, still=still):
                 return {"erfolg": False, "neuer_pfad": None, "fehler": "Metadaten konnten nicht geschrieben werden."}
         else:
-            unsicher_ordner = os.path.join(master_folder, UNSICHER_ORDNER)
+            unsicher_ordner = app_paths.wirklicher_pfad(master_folder, UNSICHER_ORDNER)
             os.makedirs(unsicher_ordner, exist_ok=True)
             grund = "; ".join(entscheidung.get("probleme") or []) or "unsicher"
             felder = {"KID_Grund": grund, "KID_Erfasst": erfasst}

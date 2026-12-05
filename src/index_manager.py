@@ -54,9 +54,10 @@ def vermutete_daten_sicher(app, pfade, melde=None):
 
 
 _UPSERT_FILES = ("INSERT OR REPLACE INTO files (rel_path, mtime, size, title, keywords, kid_date, creation_date, "
-                 "scan_zeit, kid_id, absender, erfasst, mail_id, richtung) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)")
+                 "scan_zeit, kid_id, absender, erfasst, mail_id, richtung, status) "
+                 "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)")
 _SPALTEN_FILES = ("rel_path, mtime, size, title, keywords, kid_date, creation_date, scan_zeit, kid_id, absender, erfasst, "
-                  "mail_id, richtung")
+                  "mail_id, richtung, status")
 
 
 def mails_ausgeblendet(app):
@@ -73,12 +74,12 @@ def ist_ausgeblendet(rel_path, richtung):
 
 def _werte_aus_pdf(pfad):
     """Die Index-Werte eines PDFs (title, keywords, kid_date, creation_date, scan_zeit, kid_id, absender, erfasst,
-    mail_id, richtung)."""
+    mail_id, richtung, status)."""
     meta = PDFHandler.get_metadata(pfad)
     return (meta.get("title", ""), meta.get("keywords", ""), meta.get("KID_DokumentenDatum", ""),
             meta.get("creationDate", ""), meta.get("KID_ScanZeitpunkt", ""), meta.get("KID_ID", "") or "",
             meta.get("KID_Absender", "") or "", meta.get("KID_Erfasst", "") or "", meta.get("KID_MailID", "") or "",
-            meta.get("KID_Richtung", "") or "")
+            meta.get("KID_Richtung", "") or "", meta.get("KID_Status", "") or "")
 
 
 def _zeile_frisch(row, mtime, size):
@@ -178,7 +179,8 @@ class IndexManager:
             absender      TEXT,
             erfasst       TEXT    NOT NULL DEFAULT '',
             mail_id       TEXT,
-            richtung      TEXT
+            richtung      TEXT,
+            status        TEXT    NOT NULL DEFAULT ''
         )
     """
 
@@ -258,6 +260,8 @@ class IndexManager:
             ("mail_id", "TEXT"),
             # Mail-PDF oder nicht (KID_RICHTUNG, 06.11.2026, „Mails ausblenden“) - ohne Default, siehe _zeile_frisch
             ("richtung", "TEXT"),
+            # Dokumentstatus (KID_STATUS, 05.12.2026) - MIT Default wie erfasst: ein Status entsteht nur beim Schreiben
+            ("status", "TEXT NOT NULL DEFAULT ''"),
         ),
         "fulltext": (
             ("text_ocr", "TEXT NOT NULL DEFAULT ''"),
@@ -266,12 +270,15 @@ class IndexManager:
         ),
     }
 
-    def __init__(self, app):
+    def __init__(self, app, index_pfad=None):
         """
         Initialisiert den Index-Manager (verbindet noch nicht — lazy beim ersten Zugriff).
         :param app: Referenz auf die Hauptinstanz (DokumentenVerwaltung).
+        :param index_pfad: eigene Index-Datei (Ablagedienst auf dem NAS). Nie eine Kopie des gemeinsamen: In der stehen
+                           Pfade mit dem Trenner des Systems, das sie geschrieben hat.
         """
         self.app = app
+        self._eigener_pfad = index_pfad
         self._con = None
         self._con_path = None
         # Wortschatz des Volltext-Cache für die schnelle unscharfe Suche: (Stand, Wörter, Paare) oder
@@ -296,6 +303,8 @@ class IndexManager:
     def _index_pfad(self, master):
         """app_paths.index_path - beim ersten Zugriff auf einen lokalen Index (Sammlung auf dem Netzlaufwerk) mit einer
         Kopie des gemeinsamen als Grundstock (uebernimm_geteilten_index)."""
+        if self._eigener_pfad:
+            return self._eigener_pfad
         pfad = app_paths.index_path(master)
         if not os.path.exists(pfad):
             uebernimm_geteilten_index(master, pfad, getattr(self.app, "logger", None))
@@ -422,7 +431,7 @@ class IndexManager:
                 continue
             row = con.execute(f"SELECT {_SPALTEN_FILES} FROM files WHERE rel_path = ?", (rel_path,)).fetchone()
             if _zeile_frisch(row, st.st_mtime, st.st_size):
-                werte = row[3:13]
+                werte = row[3:14]
             else:
                 if melde and len(to_upsert) % 5 == 4:
                     melde(n, len(pfade))
@@ -430,7 +439,7 @@ class IndexManager:
                 to_upsert.append((rel_path, st.st_mtime, st.st_size) + tuple(werte))
             ergebnis[pfad] = {"title": werte[0], "keywords": werte[1], "KID_DokumentenDatum": werte[2],
                               "creationDate": werte[3], "KID_ScanZeitpunkt": werte[4], "KID_Erfasst": werte[7],
-                              "KID_Richtung": werte[9] or ""}
+                              "KID_Richtung": werte[9] or "", "KID_Status": werte[10] or ""}
         if to_upsert:
             with con:
                 con.executemany(_UPSERT_FILES, to_upsert)
@@ -596,7 +605,7 @@ class IndexManager:
         """Kern von iter_documents: Platte gegen Index abgleichen, Veraltetes nachlesen, Liste liefern."""
         # 1. Ist-Zustand der Platte einsammeln (nur Datei-Attribute, keine PDF-Zugriffe)
         disk = {}
-        for root_dir, _, files in os.walk(master):
+        for root_dir, _, files in app_paths.begehe(master):
             for name in files:
                 if name.startswith('.') or not name.lower().endswith(".pdf"):
                     continue
@@ -616,12 +625,11 @@ class IndexManager:
         for rel_path, (mtime, size) in disk.items():
             row = rows.get(rel_path)
             if _zeile_frisch(row, mtime, size):
-                title, keywords, kid_date, creation_date, scan_zeit, kid_id, absender, erfasst, mail_id, richtung = row[3:13]
+                werte = row[3:14]
             else:
-                title, keywords, kid_date, creation_date, scan_zeit, kid_id, absender, erfasst, mail_id, richtung = _werte_aus_pdf(
-                    os.path.join(master, rel_path))
-                to_upsert.append((rel_path, mtime, size, title, keywords, kid_date, creation_date, scan_zeit, kid_id,
-                                  absender, erfasst, mail_id, richtung))
+                werte = _werte_aus_pdf(os.path.join(master, rel_path))
+                to_upsert.append((rel_path, mtime, size) + tuple(werte))
+            title, keywords, kid_date, creation_date, scan_zeit, kid_id, absender, erfasst, mail_id, richtung, status = werte
 
             documents.append({
                 "rel_path": rel_path,
@@ -635,6 +643,7 @@ class IndexManager:
                 "absender": absender,
                 "erfasst": erfasst,
                 "richtung": richtung or "",
+                "status": status or "",
                 "mtime": mtime,
             })
 

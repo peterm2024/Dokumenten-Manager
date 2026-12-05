@@ -8,10 +8,11 @@ import os
 import unittest
 
 import ablage_messlauf as m
+from tests import plattform
 
 # Tupel: ein Test, der die Startliste verändert, darf die anderen nicht beeinflussen
-ORDNER = ("A - B - C - D - E", "F - G - H - I - J", "F - G - H - I - J\\Finanzamt", "K - L - M - N - O",
-          "P - Q - R - S - T", "P - Q - R - S - T\\Stadtwerke", "U - V - W - X - Y - Z")
+ORDNER = ("A - B - C - D - E", "F - G - H - I - J", plattform.pfad("F - G - H - I - J\\Finanzamt"), "K - L - M - N - O",
+          "P - Q - R - S - T", plattform.pfad("P - Q - R - S - T\\Stadtwerke"), "U - V - W - X - Y - Z")
 
 
 def ki(absender, ordnername=None, ort="", title="Schreiben", datum="2024-03-01"):
@@ -44,7 +45,7 @@ class TestLauf(unittest.TestCase):
         # Wie im Dienst (FALLSTRICKE #83): ein sicher angelegter Ordner steht danach in der Liste, das zweite
         # Dokument desselben Absenders landet im selben Ordner
         # Der neue Ordner heißt ohne Rechtsform (ordnernamen.ohne_rechtsform, Peter 21.11.2026 zum Frisch-Versuch)
-        neu = "K - L - M - N - O\\Musterwerke Beispiel"
+        neu = plattform.pfad("K - L - M - N - O\\Musterwerke Beispiel")
         dokumente = [dok(1, "Musterwerke Beispiel GmbH", neu), dok(2, "Musterwerke Beispiel GmbH", neu)]
         ergebnis = m.lauf(dokumente, ORDNER, self.tags, self.kategorien)
         (_, e1), (_, e2) = ergebnis
@@ -61,10 +62,10 @@ class TestLauf(unittest.TestCase):
 
     def test_zweitmeinung_sperrt_sichere_ablage(self):
         # Aufgezeichnete Rangliste: das Entscheidungsmodell hält einen anderen Ordner für passender (p >= Sperre)
-        d = dok(7, "Musterwerke Beispiel GmbH", "P - Q - R - S - T\\Stadtwerke")
+        d = dok(7, "Musterwerke Beispiel GmbH", plattform.pfad("P - Q - R - S - T\\Stadtwerke"))
         ohne = m.lauf([d], ORDNER, self.tags, self.kategorien)[0][1]
         self.assertTrue(ohne["sicher"])
-        rang = {"7": [["P - Q - R - S - T\\Stadtwerke", 0.97], ["F - G - H - I - J\\Finanzamt", 0.01]]}
+        rang = {"7": [[plattform.pfad("P - Q - R - S - T\\Stadtwerke"), 0.97], [plattform.pfad("F - G - H - I - J\\Finanzamt"), 0.01]]}
         mit = m.lauf([d], ORDNER, self.tags, self.kategorien, ranglisten=rang)[0][1]
         self.assertFalse(mit["sicher"], mit["probleme"])
         # Ordner, die nicht in der Liste stehen, zählen nicht (aufgenommen über eine andere Ordnerliste)
@@ -86,12 +87,12 @@ class TestBewertung(unittest.TestCase):
         return {"zielordner": ziel, "sicher": sicher, "ordner_neu": neu}
 
     def test_bestand(self):
-        ergebnis = [({"nr": 1, "original": "A\\X"}, self.e("A\\X")),
-                    ({"nr": 2, "original": "A\\X"}, self.e("A\\Y")),
-                    ({"nr": 3, "original": "A\\X"}, self.e("A\\Z", neu=True)),
-                    ({"nr": 4, "original": "A\\X"}, self.e("a\\x", sicher=False)),   # Groß/klein egal (Windows)
-                    ({"nr": 5, "original": "A\\X"}, self.e("A\\Y", sicher=False)),
-                    ({"nr": 6, "original": "A\\X"}, None)]
+        ergebnis = [({"nr": 1, "original": plattform.pfad("A\\X")}, self.e(plattform.pfad("A\\X"))),
+                    ({"nr": 2, "original": plattform.pfad("A\\X")}, self.e(plattform.pfad("A\\Y"))),
+                    ({"nr": 3, "original": plattform.pfad("A\\X")}, self.e(plattform.pfad("A\\Z"), neu=True)),
+                    ({"nr": 4, "original": plattform.pfad("A\\X")}, self.e(plattform.pfad("a\\x" if plattform.WINDOWS else "A\\X"), sicher=False)),   # Groß/klein egal (nur Windows)
+                    ({"nr": 5, "original": plattform.pfad("A\\X")}, self.e(plattform.pfad("A\\Y"), sicher=False)),
+                    ({"nr": 6, "original": plattform.pfad("A\\X")}, None)]
         z, faelle = m.bewerte_bestand(ergebnis)
         self.assertEqual(dict(z), {"richtig": 1, "still falsch (vorhandener Ordner)": 1,
                                    "still falsch (neuer Ordner)": 1, "unsicher, Vorwahl richtig": 1,
@@ -99,12 +100,12 @@ class TestBewertung(unittest.TestCase):
         self.assertEqual([nr for nr, _ in faelle], [1, 2, 3, 4, 5, 6])
 
     def test_frisch_mischt_originale(self):
-        ergebnis = [({"nr": 1, "original": "Alt\\Stadtwerke"}, self.e("S\\Stadtwerke", neu=True)),
-                    ({"nr": 2, "original": "Alt\\Stadtwerke"}, self.e("S\\Stadtwerke")),
-                    ({"nr": 3, "original": "Alt\\Steuer"}, self.e("S\\Stadtwerke")),          # mischt
-                    ({"nr": 4, "original": "Alt\\Stadtwerke"}, self.e("S\\Stadtwerke 2", neu=True)),   # Doppel
-                    ({"nr": 5, "original": "Alt\\Bank"}, self.e("B\\Nie angelegt")),           # Phantom
-                    ({"nr": 6, "original": "Alt\\Bank"}, self.e("S\\Stadtwerke", sicher=False))]
+        ergebnis = [({"nr": 1, "original": plattform.pfad("Alt\\Stadtwerke")}, self.e(plattform.pfad("S\\Stadtwerke"), neu=True)),
+                    ({"nr": 2, "original": plattform.pfad("Alt\\Stadtwerke")}, self.e(plattform.pfad("S\\Stadtwerke"))),
+                    ({"nr": 3, "original": plattform.pfad("Alt\\Steuer")}, self.e(plattform.pfad("S\\Stadtwerke"))),          # mischt
+                    ({"nr": 4, "original": plattform.pfad("Alt\\Stadtwerke")}, self.e(plattform.pfad("S\\Stadtwerke 2"), neu=True)),   # Doppel
+                    ({"nr": 5, "original": plattform.pfad("Alt\\Bank")}, self.e(plattform.pfad("B\\Nie angelegt"))),           # Phantom
+                    ({"nr": 6, "original": plattform.pfad("Alt\\Bank")}, self.e(plattform.pfad("S\\Stadtwerke"), sicher=False))]
         z, _ = m.bewerte_frisch(ergebnis, ["S", "B"])
         self.assertEqual(dict(z), {"sicher ok": 2, "still falsch": 1, "Doppelordner": 1, "Phantom-Ordner": 1,
                                    "unsicher, Vorwahl falsch": 1})

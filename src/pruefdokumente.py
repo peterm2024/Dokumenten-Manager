@@ -33,7 +33,9 @@ from pdf_handler import PDFHandler
 # (Pruefdokumente_Benchmark.zip / …_gescannt.zip, KID-Messungen/benchmark/download_zips.py). Ändert sich ein Brief,
 # passen Benchmark, Download und Scans nicht mehr zusammen und alte Messungen sind nicht mehr vergleichbar -
 # tests/test_pruefdokumente.py prüft darum diesen Fingerabdruck. Ein neuer Satz bräuchte einen neuen Namen.
-FINGERABDRUCK = "5e87d7d0fef880eb287cef143a4a2a7eb33ffb4de85ecd68a1f0b8f5200ab6fe"   # Satz vom 19.11.2026
+# Satz vom 19.11.2026. Seit 28.11.2026 mit gerundeten Zahlen berechnet (`_gerundet`, gleich unter Windows und Linux);
+# derselbe Satz hatte davor den Fingerabdruck 5e87d7d0fef880eb287cef143a4a2a7eb33ffb4de85ecd68a1f0b8f5200ab6fe.
+FINGERABDRUCK = "9b7d2fdfa496b92da968763d5a36095625cf8f7d77e84bc151bc70088856465d"
 
 EMPFAENGER = ("Herrn", "Max Mustermann", "Musterstraße 1", "12345 Musterstadt")
 FUSS = "Prüfdokument {nr:03d} · KID-Benchmark · nur Musterdaten"
@@ -889,15 +891,28 @@ def schreibe_satz(ziel):
     return pfade
 
 
+def _gerundet(wert):
+    """Zahlen auf 4 Nachkommastellen: math.sin/cos (Unterschrift, Stempel) weichen zwischen Windows und Linux in der
+    letzten Stelle ab (Etappe 16 Schritt 6c) - sichtbar ist das nie, im Fingerabdruck aber schon."""
+    if isinstance(wert, float):
+        return f"{wert:.4f}"
+    if isinstance(wert, dict):
+        return {k: _gerundet(v) for k, v in wert.items()}
+    if isinstance(wert, (list, tuple)):
+        return type(wert)(_gerundet(v) for v in wert)
+    return wert
+
+
 def fingerabdruck():
     """SHA-256 über alles, was die PDFs bestimmt (Seitentext als HTML, Zeichnungen je Seite, CSS, Fuß, Rand) - ohne
-    PDFs zu schreiben und unabhängig von der PyMuPDF-Version. Muss FINGERABDRUCK gleichen."""
+    PDFs zu schreiben, unabhängig von der PyMuPDF-Version und vom Betriebssystem (Zahlen gerundet, `_gerundet`).
+    Muss FINGERABDRUCK gleichen."""
     teile = [CSS, FUSS, repr(RAND), DATEINAME]
     for b in BRIEFE:
         zeichne = _zeichnung(b, _absender_des_briefs(b))
         teile.append(repr(html_abschnitte(b["nr"])))
         n = seitenzahl(b["nr"])
-        teile += [repr(zeichne(i, n, i)) for i in range(n)]
+        teile += [repr(_gerundet(zeichne(i, n, i))) for i in range(n)]
     return hashlib.sha256("\n".join(teile).encode("utf-8")).hexdigest()
 
 

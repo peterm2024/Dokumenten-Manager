@@ -4,6 +4,7 @@ import os
 import unittest
 
 import fernsteuerung as fs
+from tests.plattform import nur_windows
 
 
 class TestTasten(unittest.TestCase):
@@ -20,6 +21,7 @@ class TestTasten(unittest.TestCase):
 
 
 class TestSicherheit(unittest.TestCase):
+    @nur_windows("die Fernsteuerung gibt es nur am Windows-PC (Pfade mit Laufwerk)")
     def test_nur_testsammlung(self):
         heim = os.path.expanduser("~")
         self.assertTrue(fs.ist_testsammlung(os.path.join(heim, "KID-Test")))
@@ -57,6 +59,7 @@ class TestSicherheit(unittest.TestCase):
         wechseln.assert_not_called()
         self.assertIn("schon offen", str(abbruch.exception))
 
+    @nur_windows("Fokus über user32")
     def test_start_klaut_keinen_fokus(self):
         """Peter 08.11.2026: Das frisch gestartete KID nahm ihm den Fokus, danach galt KID als aktiv und das nächste
         Werkzeugfenster öffnete sich an seinem Mauszeiger. Hatte vorher ein anderes Programm den Fokus, bekommt es ihn
@@ -91,6 +94,7 @@ class TestSicherheit(unittest.TestCase):
 class TestGrosseSchrift(unittest.TestCase):
     """T0.16: Tester-PC (125 % + Textgröße 125 %) nachbilden, weil Windows es der App nicht meldet."""
 
+    @nur_windows("Skalierung und Textgröße von Windows")
     def test_skalierung_wie_am_eltern_pc(self):
         import tkinter as tk
         import tkinter.font as tkfont

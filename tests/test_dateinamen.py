@@ -8,6 +8,7 @@ from unittest.mock import MagicMock, patch
 
 import dateinamen
 from pdf_handler import PDFHandler
+from tests import plattform
 
 try:
     import fitz
@@ -41,10 +42,10 @@ class TestVorschlag(unittest.TestCase):
 
     def test_datum_aus_dateiname_als_ersatz(self):
         """Ohne Dokumentdatum im PDF dient das Präfix des Dateinamens als Vorbelegung für den Vorschlag."""
-        z = dateinamen.zeile_fuer(r"C:\x\20241215_scan.pdf", {"title": "Brief", "KID_DokumentenDatum": ""})
+        z = dateinamen.zeile_fuer(plattform.pfad(r"C:\x\20241215_scan.pdf"), {"title": "Brief", "KID_DokumentenDatum": ""})
         self.assertEqual(z["datum"], "2024-12-15")
         self.assertEqual(z["vorschlag"], "20241215_Brief.pdf")
-        z = dateinamen.zeile_fuer(r"C:\x\scan.pdf", {"title": "Brief", "KID_DokumentenDatum": ""})
+        z = dateinamen.zeile_fuer(plattform.pfad(r"C:\x\scan.pdf"), {"title": "Brief", "KID_DokumentenDatum": ""})
         self.assertEqual((z["datum"], z["vorschlag"]), ("", ""))
 
     def test_titel_verdaechtig(self):
@@ -59,14 +60,14 @@ class TestVorschlag(unittest.TestCase):
         self.assertFalse(dateinamen.titel_verdaechtig("20230627_Grundriss Hobbyraum"))
 
     def test_zeile_markiert_muell_titel(self):
-        z = dateinamen.zeile_fuer(r"C:\x\20241215_l='n' =l.pdf", {"title": "20241215_l='n' =l", "KID_DokumentenDatum": "2024-12-01"})
+        z = dateinamen.zeile_fuer(plattform.pfad(r"C:\x\20241215_l='n' =l.pdf"), {"title": "20241215_l='n' =l", "KID_DokumentenDatum": "2024-12-01"})
         self.assertTrue(z["verdaechtig"])
         self.assertEqual(z["ki_titel"], "")
         self.assertEqual(dateinamen.baue_vorschlag(z["datum"], "Beitragsrechnung Kfz-Versicherung"),
                          "20241201_Beitragsrechnung Kfz-Versicherung.pdf")
 
     def test_zeile_mit_vorgegebenen_metadaten(self):
-        z = dateinamen.zeile_fuer(r"C:\x\20240101_alt.pdf",
+        z = dateinamen.zeile_fuer(plattform.pfad(r"C:\x\20240101_alt.pdf"),
                                   {"title": "Brief", "KID_DokumentenDatum": "2024-02-20", "KID_Originalname": "scan.pdf"})
         self.assertEqual(z["name"], "20240101_alt.pdf")
         self.assertEqual(z["vorschlag"], "20240220_Brief.pdf")
@@ -92,58 +93,58 @@ class TestBenenneUmMitAttrappen(unittest.TestCase):
         return os.path.normcase(pfad) in {os.path.normcase(p) for p in self.vorhanden}
 
     def test_umbenennen_brennt_alten_namen_ein(self):
-        neu, fehler = dateinamen.benenne_um(r"C:\s\scan_001.pdf", "20240220_Brief", self._schreibe, self._umbenenne, self._existiert)
+        neu, fehler = dateinamen.benenne_um(plattform.pfad(r"C:\s\scan_001.pdf"), "20240220_Brief", self._schreibe, self._umbenenne, self._existiert)
         self.assertEqual(fehler, "")
-        self.assertEqual(neu, r"C:\s\20240220_Brief.pdf")
-        self.assertEqual(self.geschrieben, [(r"C:\s\scan_001.pdf", {"KID_Originalname": "scan_001.pdf"})])
-        self.assertEqual(self.umbenannt, [(r"C:\s\scan_001.pdf", r"C:\s\20240220_Brief.pdf")])
+        self.assertEqual(neu, plattform.pfad(r"C:\s\20240220_Brief.pdf"))
+        self.assertEqual(self.geschrieben, [(plattform.pfad(r"C:\s\scan_001.pdf"), {"KID_Originalname": "scan_001.pdf"})])
+        self.assertEqual(self.umbenannt, [(plattform.pfad(r"C:\s\scan_001.pdf"), plattform.pfad(r"C:\s\20240220_Brief.pdf"))])
 
     def test_zusatz_metadaten_kommen_mit(self):
         """KI-Titel wird im selben Schreibvorgang wie der Originalname ins PDF geschrieben."""
-        dateinamen.benenne_um(r"C:\s\scan.pdf", "20241201_Brief.pdf", self._schreibe, self._umbenenne, self._existiert,
+        dateinamen.benenne_um(plattform.pfad(r"C:\s\scan.pdf"), "20241201_Brief.pdf", self._schreibe, self._umbenenne, self._existiert,
                               zusatz_metadaten={"title": "Brief"})
-        self.assertEqual(self.geschrieben, [(r"C:\s\scan.pdf", {"title": "Brief", "KID_Originalname": "scan.pdf"})])
+        self.assertEqual(self.geschrieben, [(plattform.pfad(r"C:\s\scan.pdf"), {"title": "Brief", "KID_Originalname": "scan.pdf"})])
 
     def test_gleicher_name_tut_nichts(self):
-        neu, fehler = dateinamen.benenne_um(r"C:\s\a.pdf", "a.pdf", self._schreibe, self._umbenenne, self._existiert)
-        self.assertEqual((neu, fehler), (r"C:\s\a.pdf", ""))
+        neu, fehler = dateinamen.benenne_um(plattform.pfad(r"C:\s\a.pdf"), "a.pdf", self._schreibe, self._umbenenne, self._existiert)
+        self.assertEqual((neu, fehler), (plattform.pfad(r"C:\s\a.pdf"), ""))
         self.assertEqual(self.geschrieben, [])
         self.assertEqual(self.umbenannt, [])
 
     def test_konflikt_wird_gemeldet_nicht_umgangen(self):
-        self.vorhanden.add(r"C:\s\b.pdf")
-        neu, fehler = dateinamen.benenne_um(r"C:\s\a.pdf", "b.pdf", self._schreibe, self._umbenenne, self._existiert)
-        self.assertEqual(neu, r"C:\s\a.pdf")
+        self.vorhanden.add(plattform.pfad(r"C:\s\b.pdf"))
+        neu, fehler = dateinamen.benenne_um(plattform.pfad(r"C:\s\a.pdf"), "b.pdf", self._schreibe, self._umbenenne, self._existiert)
+        self.assertEqual(neu, plattform.pfad(r"C:\s\a.pdf"))
         self.assertIn("existiert bereits", fehler)
         self.assertEqual(self.geschrieben, [])   # nichts angefasst
 
     def test_nur_grossschreibung_anders_ist_erlaubt(self):
-        self.vorhanden.add(r"C:\s\brief.pdf")   # Windows: exists() wäre True für die Datei selbst
-        neu, fehler = dateinamen.benenne_um(r"C:\s\brief.pdf", "Brief.pdf", self._schreibe, self._umbenenne, self._existiert)
-        self.assertEqual((neu, fehler), (r"C:\s\Brief.pdf", ""))
+        self.vorhanden.add(plattform.pfad(r"C:\s\brief.pdf"))   # Windows: exists() wäre True für die Datei selbst
+        neu, fehler = dateinamen.benenne_um(plattform.pfad(r"C:\s\brief.pdf"), "Brief.pdf", self._schreibe, self._umbenenne, self._existiert)
+        self.assertEqual((neu, fehler), (plattform.pfad(r"C:\s\Brief.pdf"), ""))
 
     def test_metadaten_fehler_verhindert_umbenennen(self):
-        neu, fehler = dateinamen.benenne_um(r"C:\s\a.pdf", "b.pdf", lambda p, d: False, self._umbenenne, self._existiert)
-        self.assertEqual(neu, r"C:\s\a.pdf")
+        neu, fehler = dateinamen.benenne_um(plattform.pfad(r"C:\s\a.pdf"), "b.pdf", lambda p, d: False, self._umbenenne, self._existiert)
+        self.assertEqual(neu, plattform.pfad(r"C:\s\a.pdf"))
         self.assertIn("nicht umbenannt", fehler)
         self.assertEqual(self.umbenannt, [])
 
     def test_leerer_name(self):
-        neu, fehler = dateinamen.benenne_um(r"C:\s\a.pdf", "  ", self._schreibe, self._umbenenne, self._existiert)
+        neu, fehler = dateinamen.benenne_um(plattform.pfad(r"C:\s\a.pdf"), "  ", self._schreibe, self._umbenenne, self._existiert)
         self.assertEqual(fehler, "Leerer Dateiname.")
 
     def test_wiederherstellen_mit_vorgabe(self):
-        neu, fehler = dateinamen.stelle_wieder_her(r"C:\s\20240220_Brief.pdf", "scan_001.pdf", self._umbenenne, self._existiert)
-        self.assertEqual((neu, fehler), (r"C:\s\scan_001.pdf", ""))
+        neu, fehler = dateinamen.stelle_wieder_her(plattform.pfad(r"C:\s\20240220_Brief.pdf"), "scan_001.pdf", self._umbenenne, self._existiert)
+        self.assertEqual((neu, fehler), (plattform.pfad(r"C:\s\scan_001.pdf"), ""))
 
     def test_wiederherstellen_ohne_originalname(self):
-        neu, fehler = dateinamen.stelle_wieder_her(r"C:\s\a.pdf", "", self._umbenenne, self._existiert)
+        neu, fehler = dateinamen.stelle_wieder_her(plattform.pfad(r"C:\s\a.pdf"), "", self._umbenenne, self._existiert)
         self.assertIn("Kein Originalname", fehler)
         self.assertEqual(self.umbenannt, [])
 
     def test_wiederherstellen_konflikt(self):
-        self.vorhanden.add(r"C:\s\scan.pdf")
-        neu, fehler = dateinamen.stelle_wieder_her(r"C:\s\a.pdf", "scan.pdf", self._umbenenne, self._existiert)
+        self.vorhanden.add(plattform.pfad(r"C:\s\scan.pdf"))
+        neu, fehler = dateinamen.stelle_wieder_her(plattform.pfad(r"C:\s\a.pdf"), "scan.pdf", self._umbenenne, self._existiert)
         self.assertIn("existiert bereits", fehler)
 
 

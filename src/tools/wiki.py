@@ -34,6 +34,12 @@ im Hauptfenster.
 KI (Schritt N3): „Von der KI lesen lassen…“ - im Rechtsklick für die markierten Dokumente, bei den Belegen für die
 Belege des Eintrags - öffnet das Fenster „Aus dem Dokument“ (tools/wiki_dinge.py): Die KI listet auf, wer und was in
 den Dokumenten vorkommt, der Mensch hakt an. Ins Protokoll nur Zahlen.
+
+Ein Schreiber zur Zeit (27.11.2026, Etappe 16 Schritt 5b): Liegt die Sammlung auf einem Netzlaufwerk, nimmt sich das
+Fenster beim Öffnen die Wiki-Sperre (`app_paths.wiki_sperre_path`, Mechanik aus posteingang_sperre.py, nur der Rechner
+zählt) und erneuert sie jede Minute. Bearbeitet ein anderer Rechner das Wiki gerade, öffnet es nur zum Lesen
+(`wissen.Wissen(nur_lesen=True)`): Hinweis oben, alles Schreibende gesperrt, Rechtsklick-Aktionen sagen es. Ist der
+andere fertig (oder seit zehn Minuten still), wird es hier von selbst bearbeitbar. Schließen gibt die Sperre frei.
 """
 import collections
 import os
@@ -42,6 +48,7 @@ import tkinter.messagebox as mb
 from tkinter import ttk
 
 import app_paths
+import posteingang_sperre
 import wissen
 from pdf_handler import PDFHandler
 from tools.base_tool import BaseTool, ToolContext
@@ -225,7 +232,8 @@ class WikiFenster(tk.Toplevel):
         UIUtils.werkzeugfenster(self, app.root)           # über KID, nicht modal
         self.app = app
         self.title("Wiki")
-        self.wissen = wissen.Wissen(app.master_folder)
+        self.fremd = self._nimm_sperre()                  # Lebenszeichen eines anderen Rechners: nur lesen (5b)
+        self.wissen = wissen.Wissen(app.master_folder, nur_lesen=self.nur_lesen)
         try:
             self.wissen.sichere()
         except Exception as e:                            # noqa: BLE001 - ohne Sicherung trotzdem öffnen, aber sagen
@@ -241,19 +249,91 @@ class WikiFenster(tk.Toplevel):
                                                           # Belege werden
         self._ziele = {}                                  # Auswahl „Verbinden“: Text → Eintrags-Id
         self._baue()
+        self._zeige_sperre()
+        self._sperre_nach = self.after(posteingang_sperre.LEBENSZEICHEN_S * 1000, self._sperre_pruefen)
         self.protocol("WM_DELETE_WINDOW", self._schliessen)
         self.update_idletasks()
         UIUtils.position_near_mouse(self, UIUtils.px(self, 980), UIUtils.px(self, 760))
         self._fuelle_liste()
         self._zeige_leer()
         self.deiconify()
-        self._log(f"Wiki geöffnet ({self.wissen.anzahl()} Einträge)")
+        self._log(f"Wiki geöffnet ({self.wissen.anzahl()} Einträge)" + (", nur zum Lesen" if self.nur_lesen else ""))
+
+    # ---------------------------------------------------------------- Ein Schreiber zur Zeit (Schritt 5b)
+    @property
+    def nur_lesen(self):
+        return self.fremd is not None
+
+    def _nimm_sperre(self):
+        """Die Wiki-Sperre nehmen bzw. erneuern. :return: das Lebenszeichen eines anderen Rechners, der das Wiki gerade
+        bearbeitet (dann nur lesen), sonst None"""
+        master = self.app.master_folder
+        pfad = app_paths.wiki_sperre_path(master)
+        try:
+            if posteingang_sperre.erneuere(master, wer=posteingang_sperre.nur_rechner(), pfad=pfad):
+                return None
+        except OSError as e:                              # Daten-Ordner schreibgeschützt o. ä.: schützen, nie hindern
+            self._log(f"Wiki: Sperre nicht geschrieben ({type(e).__name__})", "warning")
+            return None
+        return posteingang_sperre.lies(master, pfad) or {}
+
+    def _sperre_pruefen(self):
+        """Jede Minute: das eigene Lebenszeichen erneuern bzw. nachsehen, ob der andere Rechner fertig ist."""
+        war = self.nur_lesen
+        self.fremd = self._nimm_sperre()
+        if war != self.nur_lesen:
+            self.wissen.nur_lesen = self.nur_lesen
+            self._log("Wiki: jetzt hier zum Bearbeiten frei" if war else
+                      "Wiki: ein anderer Rechner bearbeitet es jetzt, hier nur zum Lesen")
+            if war:                                       # dort wurde inzwischen vielleicht etwas geändert
+                eintrag_id = self.eintrag["id"] if self.eintrag else None
+                self._fuelle_liste()
+                if eintrag_id is not None:
+                    self._zeige(self.wissen.lade(eintrag_id))
+                else:
+                    self._zeige_leer()
+        self._zeige_sperre()
+        self._sperre_nach = self.after(posteingang_sperre.LEBENSZEICHEN_S * 1000, self._sperre_pruefen)
+
+    def _nur_lesen_text(self):
+        return (f"Nur zum Lesen: Das Wiki wird gerade auf {posteingang_sperre.beschreibung(self.fremd)} bearbeitet. "
+                "Sobald es dort geschlossen ist, lässt es sich hier wieder bearbeiten.")
+
+    def _zeige_sperre(self):
+        """Hinweis oben und Knöpfe passend zu „nur lesen“."""
+        if self.nur_lesen:
+            self.lbl_nur_lesen.config(text=self._nur_lesen_text())
+            if not self.lbl_nur_lesen.winfo_manager():
+                self.lbl_nur_lesen.pack(fill=tk.X, padx=UIUtils.px(self, 10), pady=(UIUtils.px(self, 8), 0),
+                                        before=self.teiler)
+        else:
+            self.lbl_nur_lesen.pack_forget()
+        self._schalte(bool(self.eintrag or self.neu), teile=self.eintrag is not None)
+
+    def _nur_lesen_gesagt(self, parent=None):
+        """Für Aktionen, die schreiben würden: nur zum Lesen offen? Dann sagen und True."""
+        if not self.nur_lesen:
+            return False
+        mb.showinfo("Wiki", self._nur_lesen_text(), parent=parent or self)
+        return True
+
+    def destroy(self):
+        """Auch beim Beenden von KID (Tk zerstört die Kinder über destroy): Lebenszeichen anhalten, Sperre frei."""
+        if getattr(self, "_sperre_nach", None):
+            self.after_cancel(self._sperre_nach)
+            self._sperre_nach = None
+            if not self.nur_lesen:
+                posteingang_sperre.gib_frei(self.app.master_folder, None, wer=posteingang_sperre.nur_rechner(),
+                                            pfad=app_paths.wiki_sperre_path(self.app.master_folder))
+        super().destroy()
 
     # ---------------------------------------------------------------- Aufbau
     def _baue(self):
         rand = UIUtils.px(self, 10)
         unten = ttk.Frame(self)                           # Knopfleiste VOR dem dehnbaren Inhalt mit side=BOTTOM
         unten.pack(side=tk.BOTTOM, fill=tk.X, padx=rand, pady=(4, rand))
+        # Bedeutungsfarbe wie der Hinweis im Benchmark; gezeigt nur zum Lesen (_zeige_sperre)
+        self.lbl_nur_lesen = ttk.Label(self, foreground="#a33", wraplength=UIUtils.px(self, 940), justify=tk.LEFT)
         ttk.Button(unten, text="Schließen", command=self._schliessen).pack(side=tk.RIGHT)
         self.btn_loeschen = ttk.Button(unten, text="Löschen", command=self._loeschen)
         self.btn_loeschen.pack(side=tk.RIGHT, padx=6)
@@ -265,7 +345,7 @@ class WikiFenster(tk.Toplevel):
         self.btn_speichern = ttk.Button(unten, text="Speichern", command=self._speichern, style="Accent.TButton")
         self.btn_speichern.pack(side=tk.RIGHT)
 
-        teiler = ttk.PanedWindow(self, orient=tk.HORIZONTAL)
+        teiler = self.teiler = ttk.PanedWindow(self, orient=tk.HORIZONTAL)
         teiler.pack(fill=tk.BOTH, expand=True, padx=rand, pady=(rand, 0))
         links = ttk.Frame(teiler)
         rechts = ttk.Frame(teiler)
@@ -280,7 +360,7 @@ class WikiFenster(tk.Toplevel):
         btn_uebersicht.pack(side=tk.BOTTOM, fill=tk.X, pady=(6, 0))
         Tooltip(btn_uebersicht, "Die Einträge einer Schublade als Tabelle, ihre Merkmale als Spalten - etwa alle "
                                 "Versicherungen mit Nummer und Beitrag.")
-        btn_lesen = ttk.Button(links, text="Dokumente lesen…", command=self._dokumente_lesen)
+        btn_lesen = self.btn_lesen = ttk.Button(links, text="Dokumente lesen…", command=self._dokumente_lesen)
         btn_lesen.pack(side=tk.BOTTOM, fill=tk.X, pady=(6, 0))
         Tooltip(btn_lesen, "Je Ordner, welche Dokumente die KI fürs Wiki schon gelesen hat - und von dort weiterlesen.")
         self.btn_neu = ttk.Button(links, text="Neuer Eintrag…", command=self._neu)
@@ -485,7 +565,7 @@ class WikiFenster(tk.Toplevel):
     def neu_aus_dokumenten(self, pfade):
         """Rechtsklick „Neuer Eintrag aus dem Dokument“: Formular für einen neuen Eintrag; beim Speichern werden `pfade`
         seine Belege. :return: False bei Abbruch"""
-        if not pfade or not self._neu():
+        if not pfade or self._nur_lesen_gesagt() or not self._neu():
             return False
         self._mitbringen = list(pfade)
         n = len(pfade)
@@ -572,7 +652,12 @@ class WikiFenster(tk.Toplevel):
         return self._speichern() if antwort else True
 
     def _schalte(self, an, teile=True):
-        """`an`: es gibt ein Formular. `teile`: der Eintrag ist gespeichert - Angaben, Verbindungen, Belege gehen."""
+        """`an`: es gibt ein Formular. `teile`: der Eintrag ist gespeichert - Angaben, Verbindungen, Belege gehen.
+        Nur zum Lesen ist alles Schreibende aus."""
+        schreiben = tk.DISABLED if self.nur_lesen else tk.NORMAL
+        for knopf in (self.btn_neu, self.btn_lesen, self.btn_schubladen):
+            knopf.config(state=schreiben)
+        an = an and not self.nur_lesen
         self.btn_speichern.config(state=tk.NORMAL if an else tk.DISABLED)
         self.btn_loeschen.config(state=tk.NORMAL if an and self.eintrag else tk.DISABLED)
         for feld in (self.ent_bezeichnung, self.cmb_art, self.txt_notiz):
@@ -647,6 +732,8 @@ class WikiFenster(tk.Toplevel):
     def _dokumente_lesen(self, ordner=None):
         """„Dokumente lesen…“: was die KI schon gelesen hat, je Ordner (tools/wiki_lesen.py), höchstens ein Fenster je
         Sammlung. :param ordner: diesen Ordner gleich markieren (relativ, "" = die Sammlung)"""
+        if self._nur_lesen_gesagt():                      # das Fenster merkt sich Gelesenes im Wiki
+            return None
         self.lesen = UIUtils.einzelfenster(("wiki_lesen", self.app.master_folder), lambda: LesenFenster(self))
         if ordner is not None:
             self.lesen.zeige_ordner(ordner)
@@ -772,7 +859,7 @@ class WikiFenster(tk.Toplevel):
 
     def _angabe_aendern(self):
         ids = self._markierte_angaben()
-        if not self.eintrag or len(ids) != 1:
+        if not self.eintrag or len(ids) != 1 or self._nur_lesen_gesagt():   # auch per Doppelklick
             return
         alt = next(a for a in self.eintrag["angaben"] if a["id"] == ids[0])
         angabe = self._frage_angabe("Angabe ändern", alt["merkmal"], alt["wert"])
@@ -794,8 +881,10 @@ class WikiFenster(tk.Toplevel):
             self.tree_angaben.selection_set(zeile)
         eine = len(self._markierte_angaben()) == 1
         menue = tk.Menu(self, tearoff=0)
-        menue.add_command(label="Ändern…", command=self._angabe_aendern, state=tk.NORMAL if eine else tk.DISABLED)
-        menue.add_command(label="Entfernen", command=self._angabe_weg)
+        menue.add_command(label="Ändern…", command=self._angabe_aendern,
+                          state=tk.NORMAL if eine and not self.nur_lesen else tk.DISABLED)
+        menue.add_command(label="Entfernen", command=self._angabe_weg,
+                          state=tk.DISABLED if self.nur_lesen else tk.NORMAL)
         menue.add_separator()
         menue.add_command(label="In der Sammlung suchen", command=self._angabe_suchen,
                           state=tk.NORMAL if eine else tk.DISABLED)
@@ -858,8 +947,8 @@ class WikiFenster(tk.Toplevel):
         """PDFs (absolute Pfade) als Belege des Eintrags eintragen, über ihre Dokument-ID (wird nötigenfalls vergeben).
         Zeigt das Fenster gerade diesen Eintrag, erscheinen sie sofort; ungespeicherte Eingaben bleiben stehen.
         Gemeinsam für „Markierte Dokumente hinzufügen“, das Suchfenster und den Rechtsklick. :return: Zahl neuer
-        Belege, None wenn es den Eintrag nicht mehr gibt"""
-        if self.wissen.lade(eintrag_id) is None:
+        Belege, None wenn es den Eintrag nicht mehr gibt (oder das Wiki nur zum Lesen offen ist)"""
+        if self._nur_lesen_gesagt(parent) or self.wissen.lade(eintrag_id) is None:
             return None
         neu = ohne_id = 0
         for pfad in pfade:
@@ -910,7 +999,7 @@ class WikiFenster(tk.Toplevel):
 
     def dinge_lesen(self, dokumente):
         """Fenster „Aus dem Dokument“ öffnen (höchstens eines): die KI liest `dokumente` ([{rel_path, titel}])."""
-        if not dokumente:
+        if not dokumente or self._nur_lesen_gesagt():
             return
         if self.dinge is not None and self.dinge.winfo_exists():
             self.dinge.destroy()                          # ein laufender Lauf bricht ab

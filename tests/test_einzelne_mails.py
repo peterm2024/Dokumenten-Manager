@@ -11,6 +11,7 @@ import app_paths
 import auto_pilot
 import mail_import
 from pdf_handler import PDFHandler
+from tests import plattform
 
 
 class _E:
@@ -60,7 +61,7 @@ class TestEinzelneMailsErkennen(unittest.TestCase):
 
 
 class TestSammelablage(unittest.TestCase):
-    ORDNER = ["A - B - C", "A - B - C\\Altbekannt", "M - N - O"]
+    ORDNER = ["A - B - C", plattform.pfad("A - B - C\\Altbekannt"), "M - N - O"]
 
     def entscheide(self, absender, einzeln=True, ordner=None, tags=("Rechnung",)):
         ki = {"title": "Titel", "tags": list(tags), "datum": "2024-03-05", "absender": absender,
@@ -79,7 +80,7 @@ class TestSammelablage(unittest.TestCase):
 
     def test_vorhandener_ordner_geht_vor(self):
         e = self.entscheide("Altbekannt")
-        self.assertEqual(e["zielordner"], "A - B - C\\Altbekannt")
+        self.assertEqual(e["zielordner"], plattform.pfad("A - B - C\\Altbekannt"))
         self.assertFalse(e.get("ordner_sammel"))
 
     def test_ohne_markierung_entsteht_der_eigene_ordner(self):
@@ -95,7 +96,7 @@ class TestSammelablage(unittest.TestCase):
 
     def test_aehnlicher_ordner_loest_bei_einzelner_mail_keine_rueckfrage_aus(self):
         # Peter 06.11.2026: In der Abnahme landeten 2 von 4 einzelnen Mails deswegen in 0_Unsicher. Klare Treffer bleiben, siehe oben
-        ordner = ["K - L - M", "K - L - M\\Mustermarkt"]
+        ordner = ["K - L - M", plattform.pfad("K - L - M\\Mustermarkt")]
         e = self.entscheide("Muster-GmbH", einzeln=True, ordner=ordner)
         self.assertTrue(e["sicher"], e["probleme"])
         self.assertEqual(e["zielordner"], os.path.join("K - L - M", auto_pilot.SAMMEL_ORDNER))
@@ -107,7 +108,7 @@ class TestSammelablage(unittest.TestCase):
     def test_keine_zweitmeinung_zur_sammelablage(self):
         e = self.entscheide("Musterfirma")
         self.assertFalse(auto_pilot.braucht_zweitmeinung(e))
-        self.assertEqual(auto_pilot.wende_zweitmeinung_an(e, [("A - B - C\\Altbekannt", 0.99)], self.ORDNER)["zielordner"],
+        self.assertEqual(auto_pilot.wende_zweitmeinung_an(e, [(plattform.pfad("A - B - C\\Altbekannt"), 0.99)], self.ORDNER)["zielordner"],
                          e["zielordner"])
 
     def test_sammelablage_ist_kein_ablageziel_fuer_andere(self):
@@ -119,7 +120,7 @@ class TestSammelablage(unittest.TestCase):
         self.assertEqual(auto_pilot.sammle_ordnerliste(master), ["M - N - O", os.path.join("M - N - O", "Musterbank")])
 
     def test_hand_korrektur_hebt_die_sammelablage_auf(self):
-        e = auto_pilot.wende_zielordner_an(self.entscheide("Musterfirma"), "A - B - C\\Altbekannt", self.ORDNER)
+        e = auto_pilot.wende_zielordner_an(self.entscheide("Musterfirma"), plattform.pfad("A - B - C\\Altbekannt"), self.ORDNER)
         self.assertFalse(e["ordner_sammel"])
 
 

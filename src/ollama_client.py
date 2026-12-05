@@ -495,6 +495,115 @@ ORDNERWAHL_ZUSTAND = (
 _PFADTRENNER = re.compile(r"[\\/]")
 
 
+# Datum auf weiteren Seiten (Etappe 17 Schritt 1b, Peter 02.12.2026): Im Trockenlauf hatten 141 von 413 Dokumenten
+# einer Serie kein Datum, bei 127 stand es erst auf Seite 2 oder später. Findet die KI auf Seite 1 keins, fragt
+# auto_pilot.datum_von_weiteren_seiten mit diesem schlanken Prompt Seite 2 ab (die letzte Seite lag daneben) - nur das Datum,
+# ohne Tag-Katalog, damit die Nachfrage kurz bleibt.
+DATUM_PROMPT = (
+    "Du bekommst das Bild einer weiteren Seite (nicht der ersten) eines deutschen Dokuments "
+    "(z.B. Brief, Rechnung, Bescheid, Vertrag).\n\n"
+    "Steht auf dieser Seite das Datum des Dokuments - das Brief-, Rechnungs- oder Ausstellungsdatum "
+    "oder das Datum bei Ort und Unterschrift (z.B. 'Musterstadt, den 12.03.2024')? NICHT gemeint sind "
+    "Fälligkeits-, Leistungs-, Liefer-, Zahlungs- oder Vertragsbeginn-Daten, Zeiträume, Geburtsdaten und "
+    "Daten in Tabellen oder Aufstellungen. Ist kein solches Datum sicher erkennbar, leer lassen - NICHT raten.\n\n"
+    'Antworte AUSSCHLIESSLICH mit einem JSON-Objekt in genau diesem Format, ohne weiteren Text:\n'
+    '{"datum": "JJJJ-MM-TT"}'
+)
+
+
+def lies_datum(image_bytes, base_url=DEFAULT_URL, model=DEFAULT_MODEL, timeout=DEFAULT_TIMEOUT):
+    """
+    Liest nur das Dokumentdatum von einer weiteren Seite (DATUM_PROMPT). :return: der Text aus dem Feld "datum"
+    (ungeprüft, "" wenn keins) - Form und Plausibilität prüft der Aufrufer. Wirft Verbindungs-/Server-Fehler weiter.
+    """
+    payload = {
+        "model": model,
+        "prompt": DATUM_PROMPT,
+        "images": [base64.b64encode(image_bytes).decode("ascii")],
+        "stream": False,
+        "format": "json",
+        "options": {"num_ctx": _geschaetzter_num_ctx(DATUM_PROMPT)},
+    }
+    return str(_json_objekt(_ablesen(payload, base_url, timeout).get("response", "")).get("datum", "") or "").strip()
+
+
+def _json_objekt(text):
+    """Das JSON-Objekt einer Modellantwort, auch mit Text drumherum; {} wenn keins zu finden ist."""
+    try:
+        parsed = json.loads(text)
+    except (json.JSONDecodeError, TypeError):
+        match = re.search(r"\{.*\}", text, re.DOTALL) if isinstance(text, str) else None
+        try:
+            parsed = json.loads(match.group(0)) if match else None
+        except json.JSONDecodeError:
+            parsed = None
+    return parsed if isinstance(parsed, dict) else {}
+
+
+# Grobe Dokumentart (Etappe 17 Schritt 1b Punkt 3, KONZEPT_DOKUMENTART): Nur wo sie die Ablage ändert - ohne Datum
+# nach Seite 1 und 2 oder bei mehr als 10 Seiten - fragt auto_pilot.dokumentart_erfragen mit diesem schlanken Prompt
+# nach. Erprobt am Trockenlauf (145 Dokumente, Stichprobe Peter 03.12.2026): Anleitungen 20 von 22 erkannt, Info und
+# Werbung ohne Datum 19 von 23 richtig, Monate aus dem Dokument richtig gelesen.
+ARTEN = ("Brief", "Info", "Werbung", "Anleitung")
+ART_PROMPT = (
+    "Du bekommst das Bild der ersten Seite eines Dokuments aus einer privaten Dokumentenablage in Deutschland. "
+    "Das Dokument hat {seiten} Seiten.\n\n"
+    "Aufgabe 1 - Art: Um welche Art Dokument handelt es sich? Wähle genau eine:\n"
+    "- \"Brief\": ein Schreiben mit konkretem Anlass an diesen Empfänger, z.B. Rechnung, Bescheid, Vertrag, "
+    "Mahnung, Bestätigung, Bescheinigung, Kontoauszug, Beleg, Quittung, Lieferschein, Antrag, Urkunde.\n"
+    "- \"Info\": allgemeine Information an viele Empfänger ohne persönlichen Anlass, z.B. Kundeninformation, "
+    "Rundschreiben, Mitgliederzeitschrift, Newsletter, Preisliste, Merkblatt, Geschäftsbedingungen, Beipackzettel.\n"
+    "- \"Werbung\": Werbung, Prospekt, Katalog, unverlangtes Angebot, Gewinnspiel.\n"
+    "- \"Anleitung\": Bedienungs-, Montage-, Installations- oder Gebrauchsanleitung, Handbuch, technisches Datenblatt.\n\n"
+    "Aufgabe 2 - Monat: Steht auf der Seite ein Monat mit Jahr, zu dem das Dokument erschienen ist oder auf den es "
+    "sich bezieht (z.B. 'Oktober 2023', 'Ausgabe 08/2025', 'Stand: 03/2019'), gib ihn als JJJJ-MM an. Sonst leer "
+    "lassen - NICHT raten.\n\n"
+    "Antworte AUSSCHLIESSLICH mit einem JSON-Objekt in genau diesem Format, ohne weiteren Text:\n"
+    '{{"art": "Brief|Info|Werbung|Anleitung", "monat": "JJJJ-MM"}}'
+)
+
+
+def lies_art(image_bytes, seiten, base_url=DEFAULT_URL, model=DEFAULT_MODEL, timeout=DEFAULT_TIMEOUT):
+    """
+    Fragt die grobe Art (ARTEN) und einen Monat zur ersten Seite ab. :return: (art, monat) - art ist eine aus ARTEN
+    oder "" (Antwort außerhalb der Liste zählt wie keine), monat der Text des Felds (ungeprüft, Prüfung beim
+    Aufrufer). Wirft Verbindungs-/Server-Fehler weiter.
+    """
+    prompt = ART_PROMPT.format(seiten=seiten)
+    payload = {
+        "model": model,
+        "prompt": prompt,
+        "images": [base64.b64encode(image_bytes).decode("ascii")],
+        "stream": False,
+        "format": "json",
+        "options": {"num_ctx": _geschaetzter_num_ctx(prompt)},
+    }
+    antwort = _json_objekt(_ablesen(payload, base_url, timeout).get("response", ""))
+    art = str(antwort.get("art", "") or "").strip()
+    return (art if art in ARTEN else ""), str(antwort.get("monat", "") or "").strip()
+
+
+ORDNERWAHL_MAX_FRAGEN = 64      # Grenze des Servers je Anfrage ("questions must contain 1–64 fields")
+
+
+def _frage_ordnerwahl(fragen, bild, base_url, model, timeout):
+    """Eine Anfrage an /v1/systemone mit höchstens ORDNERWAHL_MAX_FRAGEN Fragen; liefert das answers-Objekt."""
+    payload = {"model": model, "state": ORDNERWAHL_ZUSTAND, "questions": fragen, "images": [bild]}
+    req = urllib.request.Request(
+        f"{base_url.rstrip('/')}/v1/systemone",
+        data=json.dumps(payload).encode("utf-8"),
+        headers={"Content-Type": "application/json"},
+        method="POST",
+    )
+    try:
+        with urllib.request.urlopen(req, timeout=wirksamer_timeout(timeout)) as resp:
+            data = json.loads(resp.read().decode("utf-8"))
+    except urllib.error.HTTPError as e:
+        detail = e.read().decode("utf-8", errors="replace")
+        raise urllib.error.HTTPError(e.url, e.code, f"{e.reason} — {detail}", e.headers, None) from e
+    return data.get("answers") or {}
+
+
 def waehle_ordner(image_bytes, ordner, base_url=DEFAULT_URL, model="clef-flash:9b", timeout=DEFAULT_TIMEOUT):
     """
     Lässt ein Entscheidungsmodell jeden Ordner bewerten und liefert die Rangliste
@@ -509,22 +618,15 @@ def waehle_ordner(image_bytes, ordner, base_url=DEFAULT_URL, model="clef-flash:9
     fragen = {f"o{i:03d}": {"type": "noul",
                             "instructions": f"Gehört dieses Dokument in den Ordner „{_PFADTRENNER.split(o)[-1]}“?"}
               for i, o in enumerate(ordner)}
-    payload = {"model": model, "state": ORDNERWAHL_ZUSTAND, "questions": fragen,
-               "images": [base64.b64encode(image_bytes).decode("ascii")]}
-    req = urllib.request.Request(
-        f"{base_url.rstrip('/')}/v1/systemone",
-        data=json.dumps(payload).encode("utf-8"),
-        headers={"Content-Type": "application/json"},
-        method="POST",
-    )
+    bild = base64.b64encode(image_bytes).decode("ascii")
+    schluessel = list(fragen)
+    antworten = {}
     with aktivitaet.phase(f"KI wählt den Ordner ({model})…", nebensache=True):
-        try:
-            with urllib.request.urlopen(req, timeout=wirksamer_timeout(timeout)) as resp:
-                data = json.loads(resp.read().decode("utf-8"))
-        except urllib.error.HTTPError as e:
-            detail = e.read().decode("utf-8", errors="replace")
-            raise urllib.error.HTTPError(e.url, e.code, f"{e.reason} — {detail}", e.headers, None) from e
-    antworten = data.get("answers") or {}
+        # Mehr als ORDNERWAHL_MAX_FRAGEN nimmt der Server je Anfrage nicht (HTTP 400, Lauf1b 04.12.2026 mit 338
+        # Ordnern). Jeder Ordner wird für sich bewertet, darum ändern Blöcke nichts am Ergebnis, nur an der Dauer.
+        for anfang in range(0, len(schluessel), ORDNERWAHL_MAX_FRAGEN):
+            block = {k: fragen[k] for k in schluessel[anfang:anfang + ORDNERWAHL_MAX_FRAGEN]}
+            antworten.update(_frage_ordnerwahl(block, bild, base_url, model, timeout))
     rangliste = []
     for schluessel, o in zip(fragen, ordner):
         try:

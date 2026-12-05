@@ -41,6 +41,16 @@ from ui_utils import Tooltip, UIUtils
 
 EINSTELLUNG_DETAILS = "eigenschaften_details"   # settings.json: Details ein-/ausgeklappt
 EINSTELLUNG_FELDER = "eigenschaften_felder"     # settings.json: {"immer": [...], "ausgeklappt": [...], "nie": [...]}
+# Platzhalter-Datum für „Datum unbekannt“ (04.12.2026): Einstellung und Prüfung wohnen GUI-frei in titel_datum, weil
+# auch die Vollautomatik ohne Bildschirm sie braucht
+from titel_datum import EINSTELLUNG_PLATZHALTER, ist_platzhalter_datum  # noqa: E402,F401 - Weiterleitung
+
+
+def platzhalter_eingabe(text):
+    """Eingabe im Einstellungsfenster -> 'JJJJ-MM-TT', "" (leer = aus) oder None (ungültig, nicht übernehmen)."""
+    if not (text or "").strip():
+        return ""
+    return PDFHandler.normalize_date_input(text)
 PAARE_JE_ZEILE = 8   # 8 Paare je Zeile, damit ⅛ die kleinste Breite sein kann (Peter 15.09.2026)
 _BREITE = 16                                    # Spaltenbreite der Bezeichner (Textfassung)
 _TRENNER = "   ·   "
@@ -55,6 +65,7 @@ FARBE_WEISS = "#ffffff"
 # Die Breite folgt dem typischen Inhalt: Datum/Zahl ¼ (2 Paare), Name/Autor ½ (4), Ordner/Pfad die ganze Zeile (8).
 FELDER = {
     "datum": ("Datum", 2),                  # bearbeitbar (date_entry aus layout_builder), immer sichtbar
+    "dokumentstatus": ("Status", 2),        # bearbeitbar (status_feld.py), immer sichtbar - KID_STATUS, 05.12.2026
     "scan_zeitpunkt": ("Scan-Zeitpunkt", 2),
     "seiten": ("Seiten", 2),
     "groesse": ("Größe", 2),
@@ -71,20 +82,22 @@ FELDER = {
     "erstellt_mit": ("Erstellt mit", 2),
     "pdf_erstellt": ("PDF-Datum", 2),
     "pdf_geaendert": ("PDF geändert", 2),
-    "fehler": ("Hinweis", 8),
-    "status": ("Status", 8),                # warum orange / warum vorgelegt (Peter 28.10.2026)
+    "fehler": ("Lesefehler", 8),            # bis 05.12.2026 „Hinweis“
+    # warum orange / warum vorgelegt (Peter 28.10.2026); bis 05.12.2026 „Status“ - der Name gehört jetzt dem
+    # Dokumentstatus. Schlüssel bleibt, damit gespeicherte Aufteilungen gelten
+    "status": ("Hinweis", 8),
     "dokumentdatum": ("Datum (PDF)", 2),    # steht schon bearbeitbar in „Datum“
     "titel": ("Titel (PDF)", 4),            # steht schon bearbeitbar im Titel-Feld
     "tags": ("Tags (PDF)", 4),              # steht schon bearbeitbar im Tags-Feld
 }
 ZONEN = ("immer", "ausgeklappt", "nie")
 STANDARD_AUFTEILUNG = {
-    "immer": ["datum", "scan_zeitpunkt", "seiten", "groesse", "dokument_id"],   # ID: Peter 25.10.2026
+    "immer": ["datum", "dokumentstatus", "scan_zeitpunkt", "seiten", "groesse", "dokument_id"],   # ID: Peter 25.10.2026
     "ausgeklappt": ["status", "dateiname", "originalname", "ordner", "pfad", "geaendert", "erstellt",
                     "schutz", "autor", "betreff", "erstellt_mit", "pdf_erstellt", "pdf_geaendert", "fehler"],
     "nie": ["dokumentdatum", "titel", "tags"],
 }
-IMMER_SICHTBAR = ("datum",)   # bearbeitbar - darf nie verschwinden
+IMMER_SICHTBAR = ("datum", "dokumentstatus")   # bearbeitbar - darf nie verschwinden
 BREITEN_STUFEN = (1, 2, 4, 6, 8)                        # ⅛, ¼, ½, ¾, ganze Zeile (in Paaren)
 BREITEN_TEXTE = {1: "⅛", 2: "¼", 4: "½", 6: "¾", 8: "1"}
 
@@ -149,10 +162,11 @@ def formatiere_zeit(zeitstempel):
         return ""
 
 
-def sammle_eigenschaften(abs_path, rel_path="", lese_pdf=None):
+def sammle_eigenschaften(abs_path, rel_path="", lese_pdf=None, platzhalter=""):
     """
     Alle Eigenschaften eines Dokuments als Dict - Dateisystem (os.stat) plus PDF-Inhalt
     (Standard: PDFHandler.get_document_info; Tests reichen eine eigene Funktion herein).
+    `platzhalter`: das eingestellte Platzhalter-Datum (EINSTELLUNG_PLATZHALTER) für den Status.
     Liefert auch bei fehlender/unlesbarer Datei ein Dict (mit 'fehler'), nie eine Ausnahme.
     """
     lese_pdf = lese_pdf or PDFHandler.get_document_info
@@ -166,7 +180,7 @@ def sammle_eigenschaften(abs_path, rel_path="", lese_pdf=None):
         "seiten": "", "schutz": "", "fehler": "",
         "dokumentdatum": "", "scan_zeitpunkt": "",
         "titel": "", "tags": "", "autor": "", "betreff": "",
-        "erstellt_mit": "", "pdf_erstellt": "", "pdf_geaendert": "", "status": "",
+        "erstellt_mit": "", "pdf_erstellt": "", "pdf_geaendert": "", "status": "", "dokumentstatus": "",
     }
     try:
         st = os.stat(abs_path)
@@ -196,17 +210,19 @@ def sammle_eigenschaften(abs_path, rel_path="", lese_pdf=None):
     e["erstellt_mit"] = " / ".join(dict.fromkeys(erzeuger))
     e["pdf_erstellt"] = formatiere_pdf_datum(info.get("creationDate", ""))
     e["pdf_geaendert"] = formatiere_pdf_datum(info.get("modDate", ""))
-    e["status"] = dokument_status(info, rel_path)
+    e["status"] = dokument_status(info, rel_path, platzhalter)
+    e["dokumentstatus"] = (info.get("KID_Status") or "").strip()
     e["mail_id"] = (info.get("KID_MailID") or "").strip()
     e["ist_mail"] = bool(info.get("KID_Richtung"))
     return e
 
 
-def dokument_status(info, rel_path=""):
+def dokument_status(info, rel_path="", platzhalter=""):
     """
     Klartext, warum ein Dokument auffällt (Peter 28.10.2026): von der Vollautomatik vorgelegt (Grund
-    aus KID_GRUND, nur solange es in 0_Unsicher liegt), unbearbeitet (orange in der Liste) oder
-    Datum nur vermutet (orange hinterlegt). "" wenn alles erledigt ist.
+    aus KID_GRUND, nur solange es in 0_Unsicher liegt), unbearbeitet (orange in der Liste),
+    Datum nur vermutet (orange hinterlegt) oder Datum = Platzhalter für „unbekannt“ (04.12.2026).
+    "" wenn alles erledigt ist.
     """
     teile = []
     grund = (info.get("KID_Grund") or "").strip()
@@ -223,6 +239,9 @@ def dokument_status(info, rel_path=""):
         teile.append("Unbearbeitet (orange in der Liste): noch kein Titel, keine Tags, kein Datum gespeichert")
     elif not datum:
         teile.append("Datum nur vermutet (orange hinterlegt) - noch nicht gespeichert")
+    elif ist_platzhalter_datum(datum, platzhalter):
+        teile.append("Datum unbekannt (orange hinterlegt): eingetragen ist das Platzhalter-Datum aus den "
+                     "Einstellungen - echtes Datum nachtragen, sobald es feststeht")
     return _TRENNER.join(teile)
 
 
@@ -298,7 +317,8 @@ def formatiere_eigenschaften(e):
     if not e:
         return ""
     zeilen = [
-        _zeile("Status", e.get("status")) if e.get("status") else "",
+        _zeile("Status", e.get("dokumentstatus")) if e.get("dokumentstatus") else "",
+        _zeile("Hinweis", e.get("status")) if e.get("status") else "",
         _zeile("Dateiname", e.get("dateiname", "")),
         _zeile("Originalname", e.get("originalname")) if e.get("originalname") else "",
         _zeile("Dokument-ID", e.get("dokument_id")) if e.get("dokument_id") else "",
@@ -313,7 +333,7 @@ def formatiere_eigenschaften(e):
         _paare(("Erstellt mit", e.get("erstellt_mit")), ("PDF-Datum", e.get("pdf_erstellt")),
                ("PDF geändert", e.get("pdf_geaendert"))),
         _zeile("Schutz", e.get("schutz")) if e.get("schutz") else "",
-        _zeile("Hinweis", e.get("fehler")) if e.get("fehler") else "",
+        _zeile("Lesefehler", e.get("fehler")) if e.get("fehler") else "",
     ]
     return "\n".join(z for z in zeilen if z)
 
@@ -719,10 +739,11 @@ class EigenschaftenPanel:
         lauf = self._lauf
         self._setze_werte({"dateiname": os.path.basename(abs_path), "fehler": "(wird gelesen …)"})
         self._zeige_mail_bezug(("", []))
+        platzhalter = self.app.config.get(EINSTELLUNG_PLATZHALTER, "")   # hier lesen, nicht im Thread
 
         def worker():
             try:
-                e = sammle_eigenschaften(abs_path, rel_path)
+                e = sammle_eigenschaften(abs_path, rel_path, platzhalter=platzhalter)
             except Exception as fehler:
                 e = {"dateiname": os.path.basename(abs_path), "fehler": f"Eigenschaften nicht lesbar: {fehler}"}
             try:

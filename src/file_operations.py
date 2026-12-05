@@ -10,6 +10,8 @@ import aktivitaet
 
 import app_paths
 import papierkorb_herkunft
+import sicher_speichern
+import status_feld
 from pdf_handler import PDFHandler
 from ui_utils import UIUtils
 
@@ -335,7 +337,6 @@ class FileOperations:
 
         # --- FIX: Windows File-Lock aufheben ---
         import gc
-        import time
         gc.collect()      # Zwingt Python, alte Datei-Griffe (PyMuPDF) sofort aus dem RAM zu werfen
         time.sleep(0.1)   # Gibt Windows 100ms Zeit, die Datei physisch freizugeben
         # ---------------------------------------
@@ -502,44 +503,12 @@ class FileOperations:
             if suggested_date:
                 PDFHandler.write_custom_metadata(dest_path, {"KID_DokumentenDatum": suggested_date})
 
-    # Wiederholungsversuche gegen TRANSIENTE Windows-Datei-Sperren ([WinError 32]):
-    # kurzzeitige Leser wie Virenscanner, der Windows-Indexdienst oder eine parallel
-    # laufende zweite Programm-Instanz (deren Watchdog/Suchindex geänderte Dateien
-    # nachliest) halten ein Handle oft nur Sekundenbruchteile - ein sofortiger,
-    # einmaliger Move-Versuch scheitert dann unnötig (siehe FALLSTRICKE #27).
-    MOVE_VERSUCHE = 3
-    MOVE_WARTEZEIT_S = 0.3
+    MOVE_VERSUCHE = sicher_speichern.VERSUCHE
+    MOVE_WARTEZEIT_S = sicher_speichern.WARTEZEIT_S
 
     def _verschiebe_ohne_duplikat(self, quelle, ziel):
-        """
-        Wie shutil.move, aber robust gegen zwei Windows-Realitäten:
-
-        1. KEINE stillen Datei-Duplikate bei einem fehlgeschlagenen Verschieben:
-           shutil.move fällt bei einem os.rename()-Fehler (z.B. weil die Datei gerade
-           von einem anderen Prozess gelesen wird, siehe FALLSTRICKE #27) intern auf
-           Kopieren+Löschen zurück. Schlägt dabei NUR das Löschen der Quelle fehl
-           (die Kopie am Ziel steht schon), blieben bisher zwei Kopien derselben Datei
-           liegen, ohne dass die Fehlermeldung das erkennen ließ. Die überzählige
-           Ziel-Kopie wird in diesem Fall wieder aufgeräumt.
-
-        2. Wiederholungsversuche bei TRANSIENTEN Sperren ([WinError 32]): kurzlebige
-           Leser (Virenscanner, zweite Programm-Instanz, Index-Nachlesen) geben die
-           Datei meist nach Sekundenbruchteilen wieder frei - erst nach
-           MOVE_VERSUCHE gescheiterten Anläufen wird der Fehler weitergereicht.
-        """
-        for versuch in range(1, self.MOVE_VERSUCHE + 1):
-            try:
-                shutil.move(quelle, ziel)
-                return
-            except OSError:
-                if os.path.exists(ziel) and os.path.exists(quelle):
-                    try:
-                        os.remove(ziel)
-                    except OSError:
-                        pass
-                if versuch >= self.MOVE_VERSUCHE:
-                    raise
-                time.sleep(self.MOVE_WARTEZEIT_S)
+        """Wie shutil.move, aber ohne stille Duplikate und mit Wiederholung bei Sperren - `sicher_speichern.verschiebe`."""
+        sicher_speichern.verschiebe(quelle, ziel, self.MOVE_VERSUCHE, self.MOVE_WARTEZEIT_S)
 
     @staticmethod
     def _freier_papierkorb_pfad(trash_dir, pfad):
@@ -782,8 +751,24 @@ class FileOperations:
             self.app.file_context_menu.entryconfig("Umbenennen (F2)", state=state_normal)
             self.app.file_context_menu.entryconfig("Löschen (Entf)", state=state_normal)
             self.app.file_context_menu.entryconfig("Wiederherstellen...", state=state_trash)
+            # Status der angeklickten Zeile (nicht der ganzen Markierung) - ohne Status ausgegraut
+            self._menue_status = status_feld.status_der_zeile(self.app.tree_files, iid)
+            self.app.file_context_menu.entryconfig(status_feld.MENUE_STATUS_SUCHEN,
+                                                   state=tk.NORMAL if self._menue_status else tk.DISABLED)
+            # „Status setzen ▸“ wirkt auf die ganze Markierung, im Papierkorb nicht
+            menu_status = getattr(self.app, "menu_status_setzen", None)
+            if menu_status is not None:
+                tree = self.app.tree_files
+                bisher = {os.path.join(self.app.master_folder, tree.item(i, "values")[4]):
+                          status_feld.status_der_zeile(tree, i) for i in tree.selection()}
+                status_feld.fuelle_status_menue(self.app, menu_status, bisher)
+                self.app.file_context_menu.entryconfig(status_feld.MENUE_STATUS_SETZEN, state=state_normal)
 
             self.app.file_context_menu.tk_popup(event.x_root, event.y_root)
+
+    def suche_status_der_zeile(self):
+        """Rechtsklick „Alle mit diesem Status zeigen“: status:… ins Suchfeld (search_manager.suche_status)."""
+        self.app.search_manager.suche_status(getattr(self, "_menue_status", ""))
 
     # ==========================================
     # EXTERNE PROGRAMME ÖFFNEN

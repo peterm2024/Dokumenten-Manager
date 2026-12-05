@@ -4,6 +4,7 @@ import unittest
 from tkinter import ttk
 
 import ui_theme
+from tests.plattform import nur_windows
 
 
 class TestFarbwert(unittest.TestCase):
@@ -77,6 +78,7 @@ class TestWendeAn(unittest.TestCase):
         self.assertEqual(s.theme_use(), "clam")
         self.assertGreaterEqual(int(s.lookup("Treeview", "rowheight")), 20)
 
+    @nur_windows("Schriftmaße von Segoe UI")
     def test_reiter_der_einstellungen_passen_ins_fenster(self):
         # Peter 17.11.2026: mit 12 px Polster schnitt Tk die Titel der 8 Reiter ab („Allgemeir“, „KI-Serve“)
         import tkinter.font as tkfont

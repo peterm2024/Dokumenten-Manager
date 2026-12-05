@@ -6,8 +6,8 @@ import unittest
 from unittest.mock import patch
 
 import auto_pilot
-from tools.auto_filer import (AutoFilerInboxTool, AutoFilerPreviewWindow, AutoFilerTool, korrektur_menue,
-                              zielordner_text)
+from tools.auto_filer import (AutoFilerInboxTool, AutoFilerPreviewWindow, AutoFilerTool, beste_zeile,
+                              korrektur_menue, ordner_zur_auswahl, zielordner_text)
 from ui_utils import UIUtils
 
 
@@ -29,6 +29,31 @@ class TestZielordnerAuswahl(unittest.TestCase):
         self.assertIs(self.fenster.ordnerliste, liste)                           # gleiche Liste (Analyse-Thread)
         self.assertEqual(sorted(liste), ["Musterversicherung", "Stadtwerke Musterstadt"])
         self.assertEqual(self.fenster.neue_ordner, {"Noch nicht da"})
+
+    def test_vorgeschlagene_neue_ordner_zur_auswahl(self):
+        """Peter 04.12.2026: der neu vorgeschlagene Ordner eines UNSICHEREN Dokuments ließ sich fürs nächste nicht
+        wählen - die Analyse nimmt nur sichere neue Ordner in ihre Liste auf, die Auswahl braucht alle."""
+        neu, alt = os.path.join("P - T", "Telemuster"), os.path.join("P - T", "T", "Telemuster Service")
+        ergebnisse = {"z1": {"zielordner": neu, "ordner_neu": True, "sicher": False},
+                      "z2": {"zielordner": alt, "ordner_neu": False}, "z3": None}
+        liste = [alt]
+        self.assertEqual(ordner_zur_auswahl(liste, ergebnisse), [alt, neu])
+        self.assertEqual(liste, [alt])                       # die Liste der Analyse bleibt unberührt
+
+    def test_genauer_name_wird_vorgewaehlt(self):
+        """„Telemuster“ getippt: nicht „Telemuster Service“ (erster Treffer), sondern der Ordner, der genau so heißt."""
+        eintraege = [os.path.join("P - T", "T", "Telemuster Service"), os.path.join("P - T", "Telemuster")]
+        self.assertEqual(beste_zeile(eintraege, "telemuster"), 1)
+        self.assertEqual(beste_zeile(eintraege, os.path.join("P - T", "Telemuster")), 1)
+        self.assertEqual(beste_zeile(eintraege, "muster"), 0)          # kein genauer Name: erster Treffer
+        self.assertEqual(beste_zeile(eintraege, ""), 0)
+
+    def test_dialog_benutzt_beides(self):
+        import inspect
+        from tools.auto_filer import ZielordnerDialog
+        self.assertIn("ordner_zur_auswahl(self.ordnerliste, self.ergebnisse)",
+                      inspect.getsource(AutoFilerPreviewWindow._bearbeite))
+        self.assertIn("beste_zeile(self.liste.get(0, tk.END), gesucht)", inspect.getsource(ZielordnerDialog._filtern))
 
 
 class TestErgebnisKlick(unittest.TestCase):

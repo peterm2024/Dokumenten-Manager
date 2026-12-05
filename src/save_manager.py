@@ -3,6 +3,7 @@ import tkinter as tk
 import aktivitaet
 from tkinter import messagebox
 
+from dokument_eigenschaften import EINSTELLUNG_PLATZHALTER, ist_platzhalter_datum
 from pdf_handler import PDFHandler
 
 
@@ -263,7 +264,8 @@ class SaveManager:
         feld["gespeichert"] = datum
         self.app.logger.info(f"Dokumentdatum {datum} mitgespeichert für: {path}")
         if PDFHandler.normalize_date_input(self.app.date_entry.get()) == datum:
-            self.app.setze_datum_stil(vermutet=False)
+            # Platzhalter für „Datum unbekannt“ (04.12.2026) bleibt orange
+            self.app.setze_datum_stil(vermutet=ist_platzhalter_datum(datum, self.app.config.get(EINSTELLUNG_PLATZHALTER, "")))
 
     def _revert_fields_to_disk(self, path):
         """Setzt Titel-/Tags-Feld und die Tag-Baum-Hervorhebung nach einem fehlgeschlagenen Speichern auf den tatsächlichen (unveränderten) Dateiinhalt zurück."""

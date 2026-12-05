@@ -11,9 +11,13 @@ import bestaetigung
 import app_paths
 import aktivitaet
 import auto_pilot
+import dokumentstatus
 import einzelstart
 import index_manager
 import ordner_aliase
+import ordner_tags
+import ordner_tags_fenster
+import posteingang_sperre
 import scan_date
 import sicher_speichern
 from pdf_handler import PDFHandler
@@ -37,7 +41,10 @@ def ist_versteckte_systemdatei(entry):
     """
     # .pdf.tmp: Rest eines abgebrochenen Schreibens. Das Original daneben ist heil (FALLSTRICKE #115), der nächste Schreibvorgang
     # überschreibt den Rest; als Dokument in der Liste hätte er nichts zu suchen (FALLSTRICKE #60).
-    if entry.name.lower() in ("desktop.ini", "thumbs.db") or entry.name.lower().endswith(".pdf.tmp"):
+    # Hinweis des Dienstes im Posteingang (posteingang_sperre): für den Explorer gedacht, in KID sagt es das Statusfenster
+    # (Peter 29.11.2026 beim Probelauf 6d-1: stand als Zeile in der Liste und war als erste ausgewählt)
+    if entry.name.lower() in ("desktop.ini", "thumbs.db", posteingang_sperre.HINWEIS_NAME.lower()) \
+            or entry.name.lower().endswith(".pdf.tmp"):
         return True
     attribute = getattr(stat, "FILE_ATTRIBUTE_HIDDEN", 0) | getattr(stat, "FILE_ATTRIBUTE_SYSTEM", 0)
     try:
@@ -56,7 +63,7 @@ def enthaelt_pdfs(ordner, max_tiefe=3, max_eintraege=5000):
     start_tiefe = ordner.rstrip("\\/").count(os.sep)
     gesehen = 0
     try:
-        for wurzel, unterordner, dateien in os.walk(ordner):
+        for wurzel, unterordner, dateien in app_paths.begehe(ordner):
             if wurzel.count(os.sep) - start_tiefe >= max_tiefe:
                 unterordner[:] = []
             for name in dateien:
@@ -80,6 +87,9 @@ class FolderManager:
         :param app: Referenz auf die Hauptinstanz.
         """
         self.app = app
+        # Ordner unter dem letzten Rechtsklick (absoluter Pfad). Das Kontextmenü wählt ihn NICHT aus, damit Auswahl und
+        # Dokumentenliste stehen bleiben (Peter 04.12.2026); seine Befehle bekommen ihn über diesen Wert.
+        self.kontext_pfad = None
 
     def choose_master_folder(self):
         """Fragt per Dialog ein Hauptverzeichnis ab und übernimmt es (uebernimm_hauptordner)."""
@@ -96,6 +106,14 @@ class FolderManager:
         """
         if not self._sammlung_belegen(path):
             return
+        # Das angezeigte Dokument gehört zur bisherigen Sammlung: Anzeige leeren (ein offener Auto-Save läuft vorher),
+        # sonst rechnete die nächste Suche seinen Pfad relativ zur neuen Sammlung - von \\NAS nach K: scheitert das
+        # mit ValueError (Peter 02.12.2026, FALLSTRICKE #155). Ebenso die Dateiliste: Nach dem Neuaufbau ist kein
+        # Ordner gewählt, sie zeigte sonst weiter die Zeilen der alten Sammlung - angeklickt „Keine Vorschau verfügbar“.
+        if hasattr(self.app, "leere_dokumentanzeige"):
+            self.app.leere_dokumentanzeige()
+        for zeile in self.app.tree_files.get_children():
+            self.app.tree_files.delete(zeile)
         # Sicherungshinweis (Beta-Vorbereitung 13.09.2026): Wer einen Ordner mit
         # vorhandenen PDFs zum ERSTEN Mal öffnet (noch kein Daten-Ordner), soll wissen,
         # dass das Programm in die Dateien selbst schreibt - einmal pro Sammlung.
@@ -390,17 +408,20 @@ class FolderManager:
 
     def _fuelle(self, parent, path, mails_aus):
         """(Zahl der sichtbaren PDFs, liegen hier nur ausgeblendete Mails?). Ein reiner Mail-Ordner verschwindet, auch der
-        darüber, wenn darunter nichts anderes liegt. Ein wirklich leerer Ordner bleibt wie bisher sichtbar."""
+        darüber, wenn darunter nichts anderes liegt. Ein wirklich leerer Ordner bleibt wie bisher sichtbar.
+        Die Unterordner stehen alphabetisch wie im Explorer (Etappe 16 Schritt 6c): NTFS liefert sie so, eine Sammlung
+        auf dem NAS (über SMB) oder unter Linux aber in der Reihenfolge ihres Dateisystems."""
         filtern = mails_aus and not os.path.basename(path).startswith("0_")
         pdfs = []
         subfolder_count = 0
         verborgen = False
 
         try:
-            for entry in os.scandir(path):
+            # wie NTFS: Großbuchstaben vergleichen; sorted liest den Iterator ganz, damit ist sein Griff zu
+            for entry in sorted(os.scandir(path), key=lambda e: e.name.upper()):
                 if entry.is_file() and entry.name.lower().endswith(".pdf"):
                     pdfs.append(entry.path)
-                elif entry.is_dir() and not entry.name.startswith('.'):
+                elif entry.is_dir() and not entry.name.startswith('.') and not app_paths.ist_systemordner(entry.name):
                     node = self.app.tree_folders.insert(parent, "end", text=entry.name, values=(entry.path, ""))
                     child_total, nur_mails = self._fuelle(node, entry.path, mails_aus)
                     subfolder_count += child_total
@@ -585,6 +606,7 @@ class FolderManager:
                 scan_embedded = ""
                 erfasst_roh = ""
                 creation_date_raw = ""
+                status = ""
 
                 if entry.name.lower().endswith(".pdf"):
                     meta = aus_index.get(entry.path) or PDFHandler.get_metadata(entry.path)
@@ -594,6 +616,7 @@ class FolderManager:
                     raw_keywords = meta.get("keywords", "")
                     scan_embedded = meta.get("KID_ScanZeitpunkt", "")
                     erfasst_roh = meta.get("KID_Erfasst", "")
+                    status = meta.get("KID_Status", "") or ""
                     creation_date_raw = meta.get("creationDate", "")
 
                     kid_date = meta.get("KID_DokumentenDatum", "") if meta else ""
@@ -648,7 +671,7 @@ class FolderManager:
                 if qualitaet_sichtbar and entry.name.lower().endswith(".pdf"):
                     qualitaet = formatiere_textqualitaet(PDFHandler.get_textqualitaet(entry.path))
                 file_data_list.append((sortable_date, file_date, titel, splitted_tags, entry.name, rel_path, is_untouched, jahr, scan_zeit, qualitaet,
-                                       scan_date.erfasst_anzeige(erfasst_roh, scan_zeit)))
+                                       scan_date.erfasst_anzeige(erfasst_roh, scan_zeit), status))
             # Ohne gespeichertes Datum: das aus dem Seitentext vermutete statt des Datei-Datums
             # (Download-/Kopiertag), gemerkt im Index - FALLSTRICKE #86
             vermutet = index_manager.vermutete_daten_sicher(
@@ -670,7 +693,8 @@ class FolderManager:
         # Standard-Sortierung nach dem Neuaufbau ist Datum absteigend — Spaltenkopf-Anzeige angleichen
         UIUtils.set_sort_indicator(self.app.tree_files, "datum", True)
 
-        for sortable_date, file_date, titel, splitted_tags, name, rel_path, is_untouched, jahr, scan_zeit, qualitaet, erfasst in file_data_list:
+        for (sortable_date, file_date, titel, splitted_tags, name, rel_path, is_untouched, jahr, scan_zeit, qualitaet, erfasst,
+             status) in file_data_list:
             if splitted_tags:
                 splitted_tags.sort(key=lambda t: global_tag_counts.get(t, 0), reverse=True)
                 sorted_tags_str = ", ".join(splitted_tags)
@@ -688,7 +712,8 @@ class FolderManager:
             parent_dir = os.path.dirname(rel_path)
             ordner = os.path.basename(parent_dir) if parent_dir else os.path.basename(self.app.master_folder)
 
-            new_item = self.app.tree_files.insert("", "end", values=(file_date, titel, sorted_tags_str, name, rel_path, ordner, scan_zeit, qualitaet, erfasst), tags=row_tags)
+            new_item = self.app.tree_files.insert("", "end", values=(file_date, titel, sorted_tags_str, name, rel_path, ordner, scan_zeit, qualitaet, erfasst,
+                                                          dokumentstatus.anzeige(status)), tags=row_tags)
 
             if old_selection_path and os.path.join(self.app.master_folder, rel_path) == old_selection_path:
                 self.app.tree_files.selection_set(new_item)
@@ -725,27 +750,71 @@ class FolderManager:
                 return "break"
 
     def show_folder_context_menu(self, event):
-        """Öffnet das Rechtsklick-Kontextmenü für Ordner; deaktiviert 'Neuer Unterordner'/'Umbenennen' für den Papierkorb-Systemordner."""
-        iid = self.app.tree_folders.identify_row(event.y)
+        """Öffnet das Rechtsklick-Kontextmenü für Ordner; deaktiviert 'Neuer Unterordner'/'Umbenennen' für den Papierkorb-Systemordner.
+
+        Der Rechtsklick wählt den Ordner NICHT aus (Peter 04.12.2026: einen Unterordner anlegen, ohne die Auswahl zu
+        verlieren). Der Ordner steht in `kontext_pfad` und ist, solange das Menü offen ist, grau hinterlegt (Tag
+        "kontext_ziel")."""
+        baum = self.app.tree_folders
+        iid = baum.identify_row(event.y)
         if iid:
-            self.app.tree_folders.selection_set(iid)
-            values = self.app.tree_folders.item(iid, "values")
+            values = baum.item(iid, "values")
+            self.kontext_pfad = values[0] if values else None
             if values and app_paths.is_trash_path(values[0], self.app.master_folder):
                 self.app.folder_context_menu.entryconfig("Neuer Unterordner...", state=tk.DISABLED)
                 self.app.folder_context_menu.entryconfig("Umbenennen (F2)", state=tk.DISABLED)
                 self.app.folder_context_menu.entryconfig("Zusammenführen mit…", state=tk.DISABLED)
+                self.app.folder_context_menu.entryconfig(ordner_tags_fenster.MENUE_ORDNER_TAGS, state=tk.DISABLED)
             else:
                 self.app.folder_context_menu.entryconfig("Neuer Unterordner...", state=tk.NORMAL)
                 self.app.folder_context_menu.entryconfig("Umbenennen (F2)", state=tk.NORMAL)
                 self.app.folder_context_menu.entryconfig("Zusammenführen mit…", state=tk.NORMAL)
-                
-            self.app.folder_context_menu.tk_popup(event.x_root, event.y_root)
+                self.app.folder_context_menu.entryconfig(ordner_tags_fenster.MENUE_ORDNER_TAGS, state=tk.NORMAL)
 
-    def create_new_folder(self):
+            baum.item(iid, tags=self._tags(iid) + ("kontext_ziel",))
+            try:
+                self.app.folder_context_menu.tk_popup(event.x_root, event.y_root)
+            finally:
+                self.app.folder_context_menu.grab_release()
+                # Ein Befehl kann den Baum inzwischen neu aufgebaut haben: nur das eigene Tag wieder abnehmen
+                if baum.exists(iid):
+                    baum.item(iid, tags=tuple(t for t in self._tags(iid) if t != "kontext_ziel"))
+
+    def _tags(self, iid):
+        tags = self.app.tree_folders.item(iid, "tags")
+        return (tags,) if isinstance(tags, str) else tuple(tags or ())   # einzelnes Tag kommt als nackter String
+
+    def _neu_aufbauen_mit_auswahl(self, umbenannt=None):
+        """Ordnerbaum neu aufbauen und den markierten Ordner wieder markieren (Peter 04.12.2026: nach „Neuer
+        Unterordner“ war nichts mehr markiert - Verschieben und Watchdog ließen die Dokumentenliste dann stehen, weil
+        sie den Ordner über die Markierung finden). Die Liste wird nur neu geladen, wenn `umbenannt` = (alt, neu) den
+        markierten Ordner selbst oder einen darüber betrifft - dann stimmen ihre Pfade nicht mehr."""
+        baum = self.app.tree_folders
+        auswahl = baum.selection()
+        werte = baum.item(auswahl[0], "values") if auswahl else ()
+        markiert = werte[0] if werte else None
+        laden = False
+        if markiert and umbenannt:
+            alt, neu = (os.path.normcase(os.path.normpath(p)) for p in umbenannt)
+            vergleich = os.path.normcase(os.path.normpath(markiert))
+            if vergleich == alt or vergleich.startswith(alt + os.sep):
+                markiert, laden = umbenannt[1] + os.path.normpath(markiert)[len(os.path.normpath(umbenannt[0])):], True
+        self.refresh_folder_tree()
+        if markiert:
+            self._select_and_open_path(markiert, laden=laden)
+
+    def _ordner_pfad(self, pfad=None):
+        """Pfad für einen Ordner-Befehl: der übergebene (aus dem Rechtsklick), sonst der markierte Ordner (F2)."""
+        if pfad:
+            return pfad
         selected = self.app.tree_folders.selection()
-        if not selected: return
-        parent_path = self.app.tree_folders.item(selected[0], "values")[0]
-        
+        values = self.app.tree_folders.item(selected[0], "values") if selected else ()
+        return values[0] if values else None
+
+    def create_new_folder(self, pfad=None):
+        parent_path = self._ordner_pfad(pfad)
+        if not parent_path: return
+
         new_name = UIUtils.ask_string("Neuer Ordner", "Name des neuen Ordners:", parent=self.app.root)
         if new_name:
             new_name = "".join(c for c in new_name if c not in r'\/:*?"<>|')
@@ -753,16 +822,15 @@ class FolderManager:
             
             try:
                 os.makedirs(new_path, exist_ok=True)
-                self.refresh_folder_tree()
+                self._neu_aufbauen_mit_auswahl()
                 self.app.logger.info(f"Neuer Ordner erstellt: {new_path}")
             except Exception as e:
                 messagebox.showerror("Fehler", f"Konnte Ordner nicht erstellen:\n{e}")
 
-    def rename_folder(self):
+    def rename_folder(self, pfad=None):
         """Benennt den ausgewählten Ordner um; schützt den Hauptordner und den Papierkorb-Systemordner explizit vor Umbenennung."""
-        selected = self.app.tree_folders.selection()
-        if not selected: return
-        old_path = self.app.tree_folders.item(selected[0], "values")[0]
+        old_path = self._ordner_pfad(pfad)
+        if not old_path: return
 
         if old_path == self.app.master_folder or app_paths.is_trash_path(old_path, self.app.master_folder):
             messagebox.showwarning("Hinweis", "Dieser System- oder Basisordner kann nicht umbenannt werden.")
@@ -783,14 +851,21 @@ class FolderManager:
             try:
                 self.app.is_moving = True
                 os.rename(old_path, new_path)
-                self.refresh_folder_tree()
+                ordner_tags.ordner_umbenannt(self.app.master_folder, old_path, new_path)   # Regeln wandern mit
+                self._neu_aufbauen_mit_auswahl(umbenannt=(old_path, new_path))
                 self.app.logger.info(f"Ordner umbenannt: {old_path} -> {new_path}")
             except Exception as e:
                 messagebox.showerror("Fehler", f"Konnte Ordner nicht umbenennen. Ist noch eine Datei darin geöffnet?\n{e}")
             finally:
                 self.app.is_moving = False
 
-    def merge_folder(self):
+    def ordner_tags_bearbeiten(self, pfad=None):
+        """Rechtsklick „Ordner-Tags…“: Tags für neue Post in diesem Ordner (ordner_tags_fenster)."""
+        ordner = self._ordner_pfad(pfad)
+        if ordner:
+            ordner_tags_fenster.oeffne(self.app, ordner)
+
+    def merge_folder(self, pfad=None):
         """
         Rechtsklick "Zusammenführen mit…" (Nutzerwunsch 03.09.2026): bestehenden
         Ordner-Wildwuchs direkt im Baum aufräumen. Alle Dateien des gewählten Ordners
@@ -803,10 +878,9 @@ class FolderManager:
         # Vorschau-Tool und soll nur einmal existieren (kein Import-Ringschluss).
         from tools.auto_filer import ZielordnerDialog
 
-        selected = self.app.tree_folders.selection()
-        if not selected:
+        quelle_abs = self._ordner_pfad(pfad)
+        if not quelle_abs:
             return
-        quelle_abs = self.app.tree_folders.item(selected[0], "values")[0]
         master = self.app.master_folder
         name = os.path.basename(quelle_abs)
         if quelle_abs == master or app_paths.is_trash_path(quelle_abs, master):
@@ -878,12 +952,9 @@ class FolderManager:
                                    f"{fehler} Datei(en) konnten nicht verschoben werden (siehe Log) - "
                                    f"'{name}' bleibt deshalb bestehen.")
 
-    def open_folder_in_explorer(self):
-        selected = self.app.tree_folders.selection()
-        if not selected: return
-        path = self.app.tree_folders.item(selected[0], "values")[0]
-        
-        if os.path.exists(path):
+    def open_folder_in_explorer(self, pfad=None):
+        path = self._ordner_pfad(pfad)
+        if path and os.path.exists(path):
             if platform.system() == "Windows":
                 os.startfile(path)
             elif platform.system() == "Darwin":

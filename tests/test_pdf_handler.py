@@ -221,8 +221,8 @@ class TestPDFHandler(unittest.TestCase):
 
         self.assertEqual(PDFHandler.get_write_protection(path), "signiert")
 
-    @patch("pdf_handler.mb")
-    def test_write_custom_metadata_verweigert_verschluesselte(self, mock_mb):
+    @patch("pdf_handler.melde_fehler")
+    def test_write_custom_metadata_verweigert_verschluesselte(self, melde):
         """Verschlüsselte PDFs dürfen NIE verändert werden - Rückgabe False + Fehlerdialog, Datei bleibt byte-identisch."""
         if not PDFHandler.is_supported():
             self.skipTest("PyMuPDF nicht installiert.")
@@ -235,12 +235,12 @@ class TestPDFHandler(unittest.TestCase):
         erfolg = PDFHandler.write_custom_metadata(path, {"title": "Darf nicht ankommen"})
 
         self.assertFalse(erfolg)
-        mock_mb.showerror.assert_called_once()
+        melde.assert_called_once()
         with open(path, "rb") as f:
             self.assertEqual(f.read(), bytes_vorher)
 
-    @patch("pdf_handler.mb")
-    def test_write_custom_metadata_signiert_schreibt_inkrementell(self, mock_mb):
+    @patch("pdf_handler.melde_fehler")
+    def test_write_custom_metadata_signiert_schreibt_inkrementell(self, melde):
         """Signierte PDFs: Metadaten kommen an, aber per Anhängen (SigFlags/Signatur-Struktur bleibt erhalten, Datei wächst statt neu aufgebaut zu werden)."""
         if not PDFHandler.is_supported():
             self.skipTest("PyMuPDF nicht installiert.")
@@ -252,7 +252,7 @@ class TestPDFHandler(unittest.TestCase):
         erfolg = PDFHandler.write_custom_metadata(path, {"title": "Titel trotz Signatur", "KID_DokumentenDatum": "2026-05-12"})
 
         self.assertTrue(erfolg)
-        mock_mb.showerror.assert_not_called()
+        melde.assert_not_called()
         meta = PDFHandler.get_metadata(path)
         self.assertEqual(meta.get("title"), "Titel trotz Signatur")
         self.assertEqual(meta.get("KID_DokumentenDatum"), "2026-05-12")
@@ -447,6 +447,35 @@ class TestPDFHandler(unittest.TestCase):
             text = d[0].get_text()
         self.assertIn("Reinheitsgebot", text)
 
+    def test_recapture_kleiner_scan_ohne_text_waechst_kaum(self):
+        """FALLSTRICKE #150: Je Wort ein eigener Inhaltsstrom ließ einen kleinen Schwarz-Weiß-Scan ohne Text auf das
+        2,5-Fache wachsen - der Größenschutz verwarf die Texterkennung. Zusammengeführt bleibt es ein Strom."""
+        import app_paths
+        import fitz
+        if not PDFHandler.is_supported():
+            self.skipTest("PyMuPDF nicht installiert.")
+        if not self._tessdata_verfuegbar():
+            self.skipTest("Tesseract-Sprachdaten (tessdata/deu.traineddata) nicht vorhanden.")
+        path = "test_recapture_klein.pdf"
+        self.addCleanup(lambda: os.path.exists(path) and os.remove(path))
+        with fitz.open() as doc, fitz.open() as vorlage:
+            seite = vorlage.new_page(width=595, height=842)
+            for zeile in range(25):
+                seite.insert_text(fitz.Point(60, 80 + zeile * 28), "Versichert nach dem Reinheitsgebot im Jahr "
+                                  f"{2000 + zeile} Rechnung Nummer {zeile}", fontsize=12)
+            bild = seite.get_pixmap(dpi=150, colorspace=fitz.csGRAY)
+            doc.new_page(width=595, height=842).insert_image(fitz.Rect(0, 0, 595, 842), stream=bild.tobytes("png"))
+            doc.save(path, garbage=4, deflate=True)
+        vorher = os.path.getsize(path)
+
+        erfolg, meldung, seiten = PDFHandler.recapture_document(path, app_paths.tessdata_dir())
+
+        self.assertTrue(erfolg, meldung)
+        with fitz.open(path) as d:
+            self.assertEqual(len(d[0].get_contents()), 1)
+            self.assertIn("Reinheitsgebot", d[0].get_text())
+        self.assertLess(os.path.getsize(path), vorher * 1.3)
+
     def test_recapture_document_ersetzt_kaputte_ocr_ebene(self):
         import app_paths
         import fitz
@@ -471,6 +500,55 @@ class TestPDFHandler(unittest.TestCase):
         self.assertNotIn("garble", neuer_text)
         # Bild-Objekt bleibt byteidentisch - keine Neukompression (KONZEPT_PDF_ARTEN.md 2.2)
         self.assertEqual(bild_vorher, bild_nachher)
+
+    # ---------------------------------------------------- braucht_texterkennung (Etappe 16 Schritt 5, N1)
+    def _scan_pdf(self, path, unsichtbar=None, digital=False):
+        """Seite mit eingescanntem Bild (darauf „Versichert nach dem Reinheitsgebot“), optional mit unsichtbarer
+        Textebene `unsichtbar`; digital=True: nur sichtbarer Text, kein Bild."""
+        import fitz
+        doc = fitz.open()
+        page = doc.new_page(width=595, height=842)
+        if digital:
+            page.insert_text(fitz.Point(72, 100), "Versichert nach dem Reinheitsgebot", fontsize=18)
+        else:
+            render_doc = fitz.open()
+            render_page = render_doc.new_page(width=595, height=842)
+            render_page.insert_text(fitz.Point(72, 100), "Versichert nach dem Reinheitsgebot", fontsize=18)
+            page.insert_image(page.rect, stream=render_page.get_pixmap(dpi=150).tobytes("png"))
+            if unsichtbar:
+                page.insert_text(fitz.Point(72, 100), unsichtbar, fontsize=18, render_mode=3)
+        doc.save(path)
+        doc.close()
+        self.addCleanup(lambda: os.path.exists(path) and os.remove(path))
+        return path
+
+    def test_braucht_texterkennung_scan_ohne_oder_mit_kaputtem_text(self):
+        if not PDFHandler.is_supported():
+            self.skipTest("PyMuPDF nicht installiert.")
+        self.assertTrue(PDFHandler.braucht_texterkennung(self._scan_pdf("test_tx_ohne.pdf")))
+        self.assertTrue(PDFHandler.braucht_texterkennung(
+            self._scan_pdf("test_tx_kaputt.pdf", "Vcfsichctt nach dcm Rcinheiltgcbot")))
+
+    def test_braucht_texterkennung_nicht_bei_gutem_text_digital_oder_kaputter_datei(self):
+        if not PDFHandler.is_supported():
+            self.skipTest("PyMuPDF nicht installiert.")
+        self.assertFalse(PDFHandler.braucht_texterkennung(
+            self._scan_pdf("test_tx_gut.pdf", "Versichert nach dem Reinheitsgebot")))
+        self.assertFalse(PDFHandler.braucht_texterkennung(self._scan_pdf("test_tx_digital.pdf", digital=True)))
+        kaputt = "test_tx_keinpdf.pdf"
+        with open(kaputt, "wb") as f:
+            f.write(b"%PDF-1.4 kaputt")
+        self.addCleanup(os.remove, kaputt)
+        self.assertFalse(PDFHandler.braucht_texterkennung(kaputt))
+        self.assertFalse(PDFHandler.braucht_texterkennung("gibt_es_nicht.pdf"))
+
+    def test_braucht_texterkennung_schwelle(self):
+        """Ein verdächtiges Wort von dreien = 67 %: unter der Schwelle (80), mit Schwelle 60 nicht."""
+        if not PDFHandler.is_supported():
+            self.skipTest("PyMuPDF nicht installiert.")
+        pfad = self._scan_pdf("test_tx_schwelle.pdf", "Versichert Rcinheiltgcbot Rechnung")
+        self.assertTrue(PDFHandler.braucht_texterkennung(pfad))
+        self.assertFalse(PDFHandler.braucht_texterkennung(pfad, schwelle=60))
 
     def test_recapture_document_laesst_digitale_seite_unangetastet(self):
         import app_paths
@@ -607,6 +685,67 @@ class TestPDFHandler(unittest.TestCase):
         
         # Jetzt testen wir nur das entpackte Bild-Objekt
         self.assertEqual(img, "MockedImageTk", "Die Vorschaugenerierung lieferte nicht das erwartete Bild-Objekt zurück.")
+
+
+class TestMerkmalImDokument(unittest.TestCase):
+    """Einschub B (Idee Peter 26.11.2026): das im Wiki gewählte Steckbrief-Merkmal im Dokument markieren - in jeder
+    Schreibweise der Texterkennung und über mehrere Wörter."""
+
+    ZEILEN = ["IBAN DE89 3704 0044 0532 0130 00",
+              "USt-IdNr. 0E000000099",
+              "Kundennummer: 4711 0815",
+              "Musterstraße",
+              "3, 12345 Musterstadt"]
+
+    def setUp(self):
+        import fitz
+        if not PDFHandler.is_supported():
+            self.skipTest("PyMuPDF nicht installiert.")
+        self.doc = fitz.open()
+        seite = self.doc.new_page(width=595, height=842)
+        for n, zeile in enumerate(self.ZEILEN):
+            seite.insert_text(fitz.Point(72, 100 + 30 * n), zeile, fontsize=12)
+        self.addCleanup(self.doc.close)
+        self.seite = seite
+
+    def _text(self, boxen):
+        import fitz
+        return [" ".join(w[4] for w in self.seite.get_text("words") if fitz.Rect(w[:4]).intersects(b)) for b in boxen]
+
+    def test_iban_ueber_sechs_woerter_ohne_beschriftung(self):
+        boxen = PDFHandler.merkmal_boxen(self.seite, "IBAN", "DE89370400440532013000")
+        self.assertEqual(self._text(boxen), ["DE89 3704 0044 0532 0130 00"])
+
+    def test_kennung_in_anderer_schreibweise(self):
+        self.assertEqual(self._text(PDFHandler.merkmal_boxen(self.seite, "Kennung", "DE000000099")), ["0E000000099"])
+        self.assertEqual(PDFHandler.merkmal_boxen(self.seite, "Kennung", "DE000000098"), [])
+
+    def test_beschriftete_nummer_mit_beschriftung(self):
+        self.assertEqual(self._text(PDFHandler.merkmal_boxen(self.seite, "Nummer", "47110815")),
+                         ["Kundennummer: 4711 0815"])
+
+    def test_adresse_ueber_zwei_zeilen_je_zeile_ein_kaestchen(self):
+        self.assertEqual(self._text(PDFHandler.merkmal_boxen(self.seite, "Adresse", "musterstr. 3")),
+                         ["Musterstraße", "3,"])
+
+    def test_nummer_auch_ohne_beschriftung(self):
+        """Als „Nummer“ angezeigt (Steuernummer), im Brief ohne Beschriftung gefunden - gleicher Wert, ein Merkmal."""
+        import fitz
+        self.seite.insert_text(fitz.Point(72, 400), "St.-Nr. 123/456/78901", fontsize=12)
+        self.assertEqual(self._text(PDFHandler.merkmal_boxen(self.seite, "Nummer", "123/456/78901")), ["123/456/78901"])
+
+    def test_seite_mit_dem_merkmal(self):
+        import fitz
+        import tempfile
+        pfad = os.path.join(tempfile.mkdtemp(), "zwei_seiten.pdf")
+        doc = fitz.open()
+        doc.new_page().insert_text(fitz.Point(72, 100), "Anschreiben ohne Nummer")
+        doc.new_page().insert_text(fitz.Point(72, 100), "USt-IdNr. DE000000099")
+        doc.save(pfad)
+        doc.close()
+        self.addCleanup(os.remove, pfad)
+        self.assertEqual(PDFHandler.finde_merkmal_seite(pfad, "Kennung", "OE000000099"), 1)
+        self.assertIsNone(PDFHandler.finde_merkmal_seite(pfad, "Kennung", "DE000000098"))
 
 
 class TestDatumsSuchformen(unittest.TestCase):
@@ -899,6 +1038,38 @@ class TestSuchtrefferMarker(unittest.TestCase):
         boxen = []
         PDFHandler.get_preview_image(self.pfad, 800, 600, treffer_boxen=boxen)
         self.assertEqual(boxen, [])
+
+
+class TestEinpassenJeSeite(unittest.TestCase):
+    """Einpassen (ohne festen Zoom) richtet sich nach der gezeigten Seite: vorn ein schmaler Streifen, dahinter eine
+    breite Seite - die zweite wurde sonst mit dem Zoom des Streifens um ein Vielfaches zu groß (FALLSTRICKE #160)."""
+
+    def setUp(self):
+        import fitz
+        self.tmp = tempfile.mkdtemp()
+        self.pfad = os.path.join(self.tmp, "streifen_und_quer.pdf")
+        doc = fitz.open()
+        doc.new_page(width=100, height=300)
+        doc.new_page(width=400, height=300)
+        doc.save(self.pfad)
+        doc.close()
+
+    def tearDown(self):
+        import shutil
+        shutil.rmtree(self.tmp, ignore_errors=True)
+
+    @patch('PIL.ImageTk.PhotoImage')
+    def test_zoom_nach_gezeigter_seite(self, mock_photo):
+        self.assertEqual(PDFHandler.get_preview_image(self.pfad, 800, 600, start_page=1)[1], 200)
+        self.assertEqual(PDFHandler.get_preview_image(self.pfad, 800, 600, start_page=0)[1], 800)
+        # fester Zoom bleibt fest
+        self.assertEqual(PDFHandler.get_preview_image(self.pfad, 800, 600, fixed_zoom=1.5, start_page=1)[1], 150)
+
+    def test_seitengroesse_ohne_zeichnen(self):
+        self.assertEqual(PDFHandler.seitengroesse(self.pfad, 0), (100, 300))
+        self.assertEqual(PDFHandler.seitengroesse(self.pfad, 1), (400, 300))
+        self.assertEqual(PDFHandler.seitengroesse(self.pfad, 9), (400, 300))     # hinter dem Ende: letzte Seite
+        self.assertIsNone(PDFHandler.seitengroesse(os.path.join(self.tmp, "fehlt.pdf")))
 
 
 class TestPhraseAufSeite(unittest.TestCase):

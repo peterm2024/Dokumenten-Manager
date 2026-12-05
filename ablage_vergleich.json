@@ -1,23 +1,23 @@
 {
   "bestand": {
     "richtig": 246,
-    "still falsch (neuer Ordner)": 15,
-    "still falsch (vorhandener Ordner)": 35,
-    "unsicher, Vorwahl anders": 79,
-    "unsicher, Vorwahl richtig": 28
+    "still falsch (neuer Ordner)": 18,
+    "still falsch (vorhandener Ordner)": 37,
+    "unsicher, Vorwahl anders": 75,
+    "unsicher, Vorwahl richtig": 27
   },
   "frisch": {
-    "Doppelordner": 8,
-    "sicher ok": 236,
-    "still falsch": 3,
-    "unsicher": 143,
-    "unsicher, Vorwahl falsch": 13
+    "Doppelordner": 15,
+    "sicher ok": 296,
+    "still falsch": 6,
+    "unsicher": 83,
+    "unsicher, Vorwahl falsch": 3
   },
   "gefüllt": {
     "richtig": 138,
-    "still falsch (neuer Ordner)": 7,
+    "still falsch (neuer Ordner)": 8,
     "still falsch (vorhandener Ordner)": 8,
     "unsicher, Vorwahl anders": 39,
-    "unsicher, Vorwahl richtig": 10
+    "unsicher, Vorwahl richtig": 9
   }
 }

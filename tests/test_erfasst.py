@@ -136,6 +136,13 @@ class TestSpalte(unittest.TestCase):
         self.assertIn("erfasst", layout_builder.MINDEST_BREITEN)
         self.assertEqual(SettingsEditorWindow.COLUMN_LABELS["erfasst"], "Erfasst")
 
+    def test_einstellungen_kennen_jede_spalte(self):
+        """Release-Check v0.9.39 (T0.9): Die Spalte „Status“ fehlte in den Einstellungen - jedes Häkchen unter
+        „Sichtbare Spalten“ endete mit KeyError 'status'."""
+        import layout_builder
+        from tools.settings_editor import SettingsEditorWindow
+        self.assertEqual(set(SettingsEditorWindow.COLUMN_LABELS), set(layout_builder.ALLE_SPALTEN))
+
 
 class TestAnhangDatum(unittest.TestCase):
     def test_ki_datum_vor_maildatum(self):

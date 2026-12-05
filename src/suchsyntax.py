@@ -44,6 +44,54 @@ def split_terms(search_text):
     return search_text.split()
 
 
+# Dokumentstatus im Suchfeld (Etappe 17 Schritt 2, KONZEPT_DOKUMENTSTATUS Abschnitt 4): status:offen,
+# status:"in arbeit", status:* - Groß/klein egal, nur am Wortanfang (nicht mitten in „xstatus:“)
+_STATUS = re.compile(r'(?<!\S)status:(?:"([^"]*)"?|(\S*))', re.IGNORECASE)
+STATUS_IRGENDEINER = "*"
+
+
+def trenne_status(search_text):
+    """
+    Suchtext -> (übriger Text, Status-Muster). Die `status:`-Angaben werden herausgenommen, der Rest geht wie
+    bisher an split_terms. Ein leeres `status:` (oder `status:*`) heißt „irgendein Status“. Mehrere Angaben
+    gelten ODER - ein Dokument hat höchstens einen Status. Ohne `status:` ist die Liste leer = kein Filter.
+    Nur die Dokumentsuche nutzt das; split_terms und damit die Mail-Suche bleiben unverändert.
+    """
+    muster = []
+
+    def raus(treffer):
+        wert = treffer.group(1) if treffer.group(1) is not None else treffer.group(2)
+        wert = normalisiere(wert)
+        muster.append(wert if wert and wert != STATUS_IRGENDEINER else STATUS_IRGENDEINER)
+        return " "
+
+    rest = _STATUS.sub(raus, search_text or "")
+    return " ".join(rest.split()), muster
+
+
+def status_passt(status, muster):
+    """Passt der gespeicherte Status zu einem der Muster aus trenne_status? Ein Muster passt, wenn es der
+    Anfang des ganzen Werts oder eines Wortes darin ist („einr“ -> Einreichen, „arbeit“ -> In Arbeit);
+    Umlaute und Groß/klein egal. Leere Musterliste = kein Filter."""
+    if not muster:
+        return True
+    wert = normalisiere(status)
+    if not wert:
+        return False
+    woerter = wert.split()
+    for m in muster:
+        if m == STATUS_IRGENDEINER or wert.startswith(m) or any(w.startswith(m) for w in woerter):
+            return True
+    return False
+
+
+def status_suchtext(status):
+    """Suchtext, der genau diesen Status findet (Klick auf den Status in Liste oder Details): mit
+    Anführungszeichen, sobald ein Leerzeichen darin steht."""
+    status = " ".join((status or "").replace('"', " ").split())
+    return f'status:"{status}"' if " " in status else f"status:{status}"
+
+
 def datum_grenze(text, ende=False):
     """
     Eingabe eines Von-/Bis-Feldes → date, sonst None. Neben dem vollen Datum (TT.MM.JJJJ) auch gröbere

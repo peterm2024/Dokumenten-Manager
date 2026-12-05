@@ -1335,3 +1335,158 @@ Im selben Zug verworfen (Etappe 11 Schritt 2, Code in `KID-Messungen/verworfen_m
 **Lösung:** `wissen._Verbindung` (Factory für `sqlite3.connect`) merkt sich ihre Cursor und schließt sie vor der Verbindung. Der Test hält alle Cursor absichtlich fest.
 
 **Merksatz:** Eine kurzlebige SQLite-Verbindung ist erst zu, wenn auch ihre Cursor zu sind. Wer nach dem ersten Treffer aufhört, liest mit `fetchall()` zu Ende oder schließt den Cursor.
+
+## 148. „Jetzt im Dienstmodus starten“ schließt KID, aber der Dienst kommt nicht
+
+**Problem:** KID aus VS Code gestartet (F5, auch „ohne Debuggen“): Die Oberfläche schloss sich ordentlich, ein Dienst erschien nie, kein Fehler, keine Zeile im Protokoll (25.11.2026).
+
+**Ursache:** Der Starter von `debugpy` steckt KID in ein Windows-Job-Objekt mit `JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE` und beendet mit der Sitzung alle Prozesse, die daraus gestartet wurden - auch den neuen Dienst. Gleiches gilt für jeden anderen Starter mit so einem Job-Objekt.
+
+**Lösung:** Kein Fehler in KID, nichts geändert. Den Neustart im Quellcode-Betrieb aus einem Terminal prüfen (`.venv/Scripts/python main.py`); die EXE ist nicht betroffen. `CREATE_BREAKAWAY_FROM_JOB` allein reichte nicht: debugpy klinkt sich zusätzlich in `subprocess.Popen` ein.
+
+**Merksatz:** Startet ein Programm einen Nachfolger und der fehlt, zuerst fragen, wer das Programm selbst gestartet hat.
+
+## 149. Dieselbe Sammlung von Linux aus: andere Schreibweise, andere Ereignisse, andere Zeiten
+
+**Problem:** Der Spike auf dem NAS (25.11.2026) zeigte: Unter Linux sind „Musterbank“ und „musterbank“ zwei Ordner, über die Windows-Freigabe ist davon nur einer zu öffnen. Gedächtnis, Steckbrief und gemerkte Zielordner (`aliase.json`, von Windows mit `\` geschrieben) fanden ihre Ordner nicht wieder. Namen über 143 Byte scheitern im verschlüsselten Ordner, auch Temp-Dateien neben der PDF.
+
+**Ursache:** `os.path.normcase` und `os.path.basename` kennen unter Linux weder Groß-/Kleinschreibung noch `\`.
+
+**Lösung:** Die Ablage vergleicht mit `app_paths.pfad_schluessel`, sucht Vorhandenes mit `existiert`/`wirklicher_pfad` und liest gemeinsame Dateien mit `mit_systemtrenner`; Namen kürzt `kuerze_namen`, Temp-Dateien heißen über `temp_neben`. Geprüft unter Windows in einem Temp-Ordner, der Groß- und Kleinschreibung unterscheidet (`fsutil file setCaseSensitiveInfo`, `tests/test_nas_sicht.py`).
+
+**Falle 1:** inotify meldet jedes Öffnen und Schließen. Der Dienst liest den Posteingang selbst und hätte sich damit alle paar Sekunden geweckt - `folder_monitor` lässt diese Ereignisse weg.
+
+**Falle 2:** Windows setzt beim Kopieren am Ende die alte Änderungszeit, und unter Linux sperrt kein Kopierender die Datei. „Seit 5 Sekunden unverändert“ prüft darum auch `st_ctime`.
+
+**Falle 3:** Ein Docker-Volume und das Container-Protokoll liegen außerhalb des verschlüsselten Ordners. Suchindex (Volltext!) und Log gehören deshalb in den Daten-Ordner der Sammlung, auf die Konsole nur Zustände.
+
+**Merksatz:** Ein Pfad, den zwei Systeme lesen, ist erst verglichen, wenn Schreibweise und Trenner keine Rolle spielen.
+
+## 150. Texterkennung wird verworfen: „Ergebnis wäre 2.5x so groß wie das Original“
+
+**Problem:** Beim Probelauf der Texterkennung im Dienst (Etappe 16 Schritt 5, 26.11.2026) kam ein Prüfbrief (Scan niedrig, 18 KB) ohne Textebene unverändert zurück. Gemessen an allen 47 Prüfbriefen: KIDs Textebene machte die Datei 1,1- bis 2,5-mal so groß, im Mittel doppelt so groß wie die Textebene des Scanners. Auch das Werkzeug „Neu erfassen“ wies kleine Schwarz-Weiß-Scans darum ab.
+
+**Ursache:** `recapture_document` setzt jedes erkannte Wort einzeln mit `page.insert_text` ein (nötig für die Streckung auf die Wortbreite, FALLSTRICKE zum Datums-Marker), und PyMuPDF hängt bei jedem Aufruf einen eigenen Inhaltsstrom an die Seite: 110 bis 220 Ströme je Seite, jeder mit eigenem Objekt-Kopf und eigener Kompression. Bei einem großen Farbscan fällt das nicht auf, bei 18 KB schon - und der Schutz gegen eine aus dem Ruder gelaufene Texterkennung (`RECAPTURE_MAX_SIZE_FACTOR` = 1,5) greift.
+
+**Lösung:** Nach dem Einsetzen der Wörter `page.clean_contents()`: ein Strom je Seite, die Datei wächst um etwa 10 %, gleiche Wörter, das Scanbild bleibt Byte-gleich (`test_recapture_kleiner_scan_ohne_text_waechst_kaum`). Der Größenschutz bleibt unverändert.
+
+**Merksatz:** Wer eine PDF-Seite in vielen kleinen Schritten beschreibt, führt die Inhaltsströme am Ende zusammen.
+
+## 151. Eine Prüfziffer, die man sich selbst passend sucht, beweist nichts
+
+**Problem:** Einschub D (27.11.2026) gewinnt aus dem Vergleichsschlüssel des Steckbriefs (dort stehen O, D und Q als 0) die Schreibweise nach einem bekannten Format zurück und lässt die Prüfziffer entscheiden. Am Korpus erschienen drei „Versichertennummern“ - zwei davon standen so in keinem Dokument.
+
+**Ursache:** Die Vorlage der Versichertennummer ist „Buchstabe + 9 Ziffern“. Eine reine Ziffernfolge mit führender 0 ergab drei Lesarten (O…, D…, Q…), und bei einer Prüfziffer, die jede zehnte Folge besteht, besteht eine von dreien recht oft. Je mehr Lesarten man erzeugt, desto sicherer findet sich eine „gültige“.
+
+**Lösung:** `nummernformate.Format.aus_dem_schluessel` gewinnt nur FESTE Buchstaben der Vorlage zurück (das „DE“, das „ZZZ“), an einer Stelle für einen beliebigen Buchstaben nie einen aus einer Ziffer. Danach eine echte Versichertennummer (mit „Vers.-Nr.“ davor), sonst nur IBAN, USt-IdNr., Gläubiger-ID und Steuernummer (`test_erfindet_keinen_beliebigen_buchstaben`).
+
+**Merksatz:** Eine Prüfziffer prüft eine gelesene Nummer - nicht eine, die man aus mehreren Kandidaten aussucht.
+
+## 152. Derselbe Prüfsatz, unter Linux ein anderer Fingerabdruck
+
+**Problem:** Beim ersten Lauf der Testsuite im Container auf dem NAS (Etappe 16 Schritt 6c, 28.11.2026) schlug `test_satz_ist_eingefroren` fehl: `pruefdokumente.fingerabdruck()` lieferte unter Linux einen anderen Wert als unter Windows, obwohl am Prüfsatz nichts geändert war.
+
+**Ursache:** Unterschrift und Eingangsstempel werden mit `math.sin`/`math.cos` gezeichnet. Die Mathematik-Bibliothek von Windows und die von Linux (glibc) runden in der letzten Binärstelle verschieden. Der Fingerabdruck hashte die Koordinaten über `repr` mit voller Genauigkeit - eine Abweichung von 1e-15 änderte ihn, sichtbar ist sie nie.
+
+**Lösung:** `pruefdokumente._gerundet` bringt alle Zahlen der Zeichnungen vor dem Hashen auf 4 Nachkommastellen; `FINGERABDRUCK` neu berechnet (derselbe Satz, alter Wert im Kommentar). `test_fingerabdruck_gleich_unter_windows_und_linux` verschiebt Sinus und Kosinus um eine Winzigkeit.
+
+**Merksatz:** Wer Gleitkommazahlen hasht, hasht das Betriebssystem mit - vorher runden.
+
+## 153. Unter Linux und vom NAS kommen Ordner unsortiert
+
+**Problem:** Im Linux-Lauf der Suite (Schritt 6c) stand der Ordnerbaum in der Reihenfolge „Recycle, Bank“. Dasselbe sähe ein Windows-KID, dessen Sammlung auf dem NAS liegt.
+
+**Ursache:** NTFS liefert Verzeichniseinträge alphabetisch, `os.scandir` gibt sie so weiter - der Code verließ sich stillschweigend darauf. Ext4/Btrfs auf dem NAS liefern sie in der Reihenfolge ihrer internen Ablage, über SMB auch an Windows.
+
+**Lösung:** `FolderManager._fuelle` sortiert die Einträge selbst, nach `name.upper()` wie NTFS (ohne Rücksicht auf Groß/klein, „_“ nach den Buchstaben). Was die Ablage benutzt (Ordnerliste, Posteingang, Arbeitsliste), war schon sortiert. Test `test_ordnerbaum_alphabetisch_wie_im_explorer` mit einem nachgebauten ungeordneten `scandir`.
+
+**Merksatz:** Eine Reihenfolge, die nur vom Dateisystem kommt, ist keine - wer eine braucht, sortiert.
+
+
+## 154. Über SMB meldet der Ordner-Wächter keine Änderungen auf dem NAS selbst
+
+**Problem:** Liegt die Sammlung auf dem NAS und legt der Dienst im Container dort ab, sieht ein offenes Windows-KID davon nichts - weder im Ordnerbaum noch in der Liste, bis es aus einem anderen Grund neu liest (Befund 28.11.2026 vor dem Probelauf 6d-1).
+
+**Ursache:** Windows erfährt Änderungen in einer Freigabe über Änderungsmeldungen des SMB-Servers. Das NAS schickt sie nur für Änderungen, die über SMB hereinkommen (von diesem oder einem anderen PC) - nicht für das, was ein Programm auf dem NAS selbst schreibt. Gemessen: Anlegen, Ändern, Umbenennen, Löschen vom PC meldete watchdog sofort; das Lebenszeichen des Dienstes (jede Minute ersetzt) in 200 s kein einziges Mal. Die Änderungszeit (`os.stat`) von Datei und Ordner kam dagegen sofort an. Nebenbefund: Wer dieselbe Datei alle 5-10 s liest, bekommt über SMB minutenlang den alten Inhalt aus dem Zwischenspeicher von Windows, bei 60 s Abstand war er frisch (so liest die Hintergrund-Automatik die Posteingang-Sperre).
+
+**Lösung:** `folder_monitor` schaut bei einer Sammlung auf dem Netzlaufwerk alle 30 s selbst nach: `ordner_stempel` (Änderungszeiten aller Ordner, über SMB etwa 1 ms je Ordner) und bei einer Änderung dieselbe Meldung wie vom Wächter. Eigene Änderungen melden danach beide, das zweite Neulesen ist harmlos. Tests `TestOrdnerStempel`, `TestNachschau` (Wächter abgeschaltet, nur das Nachschauen darf melden); Proben in `KID-Messungen/nas_dienst/smb_proben`.
+
+**Grenzen (geprüft 29.11.2026, Peter: „ja, aufnehmen“):** (1) Doppeltes Neulesen nach eigenen Änderungen gibt es nur bei neuen, gelöschten, umbenannten Dateien - das normale Speichern von Titel/Tags schreibt in die Datei und lässt den Ordner-Stempel gleich; eine offene Eingabe speichert `flush_pending` vor dem Neuladen (bei Auto-Save), schlimmstenfalls springt die Schreibmarke - wie schon heute bei jedem Wächter-Ereignis. (2) Ein PDF, das an seinem Platz geändert wird, ändert den Stempel nicht: Der Dienst tut das nie (er verschiebt beim Ablegen, die Texterkennung ersetzt die Datei ganz), Änderungen anderer PCs kommen über SMB und meldet der Wächter selbst (für diesen PC gemessen, für einen zweiten in 6d-4). Lücke bliebe nur ein Programm auf dem NAS, das PDFs an Ort und Stelle umschreibt.
+
+**Merksatz:** Ein Netzlaufwerk meldet, was durchs Netz kommt - was auf dem Server selbst geschieht, muss man nachschauen.
+
+## 155. Nach dem Sammlungswechsel hängt das alte Dokument in der Vorschau
+
+**Problem (Peter 02.12.2026):** Wechsel von einer Sammlung auf dem NAS zu einer auf `K:` - die nächste Suche meldete „Interner Fehler: ValueError: path is on mount '\\NAS\…', start on mount 'K:'“.
+
+**Ursache:** `FolderManager.uebernimm_hauptordner` setzte die neue Sammlung, ließ aber das angezeigte Dokument der alten in `current_preview_path` stehen. `search_manager._apply_filters` rechnet dessen Pfad mit `os.path.relpath` relativ zur Sammlung - über zwei Laufwerke (oder UNC und Laufwerksbuchstabe) wirft das unter Windows `ValueError`. Auf demselben Laufwerk blieb es unbemerkt (ein „..\“-Pfad, der in keiner Trefferliste vorkommt).
+
+Zweiter Fund nach dem ersten Fix: Auch die Dateiliste blieb stehen - `refresh_folder_tree` wählt bewusst keinen Ordner (kein `<<TreeviewSelect>>`, kein Neuladen), die Zeilen der alten Sammlung zeigten angeklickt „Keine Vorschau verfügbar“.
+
+**Lösung:** Der Wechsel ruft `leere_dokumentanzeige()` auf, solange die alte Sammlung noch gilt - ein offener Auto-Save des alten Dokuments läuft damit vorher - und leert die Dateiliste. Test `test_wechsel_leert_die_anzeige_der_alten_sammlung`.
+
+**Merksatz:** Wer die Sammlung wechselt, räumt alles weg, was noch auf die alte zeigt.
+
+## 156. „Ähnlicher Ordner“ fragt bei eigenständigen Firmen - und die grobe Abhilfe kostete schon einmal 20 Fehlablagen
+
+**Problem (Peter 02.12.2026, Trockenlauf mit 2.038 Dokumenten):** 505 von 913 unsicheren Dokumenten hatten den Grund „Ähnlicher Ordner vorhanden“, darunter eigenständige Firmen wie zwei Apotheken mit verschiedenem Namen. Peter: „Evtl. ist es hier generell besser diese in eigene Ordner einzusortieren und ggf später per Hand verknüpfen bevor sie als unsicher deklariert werden.“
+
+**Ursache:** Die Bremse gegen Doppelordner (#80) fragt bei jedem gemeinsamen Wort. Die Abhilfe „eigene Wörter auf beiden Seiten = verschiedene Absender“ gab es schon (05.11.2026) und sie kostete im Bestand 20 still falsch (#129): Menschen kürzen Ordnernamen („WZV …“ neben dem ausgeschriebenen Verband), und die KI liest Namen mit einem Buchstaben daneben. Neun der elf neuen Fehlablagen eines ersten Entwurfs waren genau diese Abkürzung, die zehnte ein Lesefehler.
+
+**Lösung (V2):** `ordner_finden.eigenstaendige_firma` - verschiedene Firmen nur, wenn BEIDE Seiten ein eigenes Wort haben; nicht als eigenes Wort zählen Gattungswörter („Telekom Deutschland“ / „Deutsche Telekom“), Abkürzungen ohne Vokal bis 4 Zeichen und Lesefehler um einen Buchstaben ab 5 Zeichen; die neue Seite sind Absender und Ordnername zusammen, die alte nur der Name des Ordners (nicht der übergeordnete). Nur über ein Gattungs- oder Ortswort ähnlich: ebenfalls eigener Ordner. Ein Name nur aus Gattungswörtern („Versicherung“) fragt weiter. Ablage-Messlauf: frisch 70 Rückfragen weniger, 7 Doppelordner und 3 still falsch mehr; Bestand 5 still falsch mehr (statt 20 bei #129), richtig unverändert. Tests `TestEigenstaendigeFirma`, drei Tests in `TestDoppelordnerBremse` bewusst umgestellt (V2, Peter: „V2, passt“), neun Rotproben.
+
+**Merksatz:** Eine zurückgenommene Regel darf wiederkommen - aber erst, wenn die Fälle, an denen sie damals scheiterte, einzeln benannt und ausgenommen sind.
+
+## 157. Nach „Neuer Unterordner“ aktualisierte das Verschieben die Dokumentenliste nicht mehr
+Peter (04.12.2026): Seit der Rechtsklick im Ordnerbaum nicht mehr auswählt, blieb nach dem Anlegen eines Unterordners die Liste beim Verschieben stehen, und es sah aus, als überwache KID den Ordner nicht mehr. Der Watchdog lief aber.
+
+**Ursache:** `refresh_folder_tree` löscht alle Knoten und stellt die Markierung bewusst nicht wieder her (#31, das macht der Aufrufer). `create_new_folder` und `rename_folder` riefen es ohne Wiederherstellung auf - danach war im Baum nichts markiert. Verschieben (`file_operations`) und `sync_ui` finden den Ordner der Liste über die Markierung; ohne sie bauen sie nur den Baum neu, die Liste bleibt. Vorher fiel das nicht auf, weil der Rechtsklick ohnehin in den angeklickten Ordner wechselte.
+
+**Lösung:** `FolderManager._neu_aufbauen_mit_auswahl` merkt sich den markierten Ordner, baut neu auf und markiert ihn still wieder (`laden=False`); nur wenn ein Umbenennen den markierten Ordner selbst oder einen darüber betrifft, mit dem neuen Pfad und neu geladener Liste. Test `test_anlegen_und_umbenennen_behalten_die_markierung`, vier Rotproben.
+
+**Merksatz:** Wer `refresh_folder_tree` aufruft, muss die Markierung wiederherstellen - die Liste hängt an ihr, auch wenn man es ihr nicht ansieht.
+
+## 158. Nach dem Notweg blieb die Temp-Datei liegen, und die Meldung beschuldigte „ein anderes Programm“
+Lauf1b (04.12.2026): In der Oberfläche lief JEDES Speichern in dieser Sammlung über den Notweg (#118), ob Vollautomatik, Ablage-Vorschau oder Datum beim Weiterklicken, und jedes ließ eine „….pdf.tmp“ zurück: 73 am Nachmittag, 42 bei einem einzigen Einsortieren. Die PDFs selbst waren richtig geschrieben. Der Dienst ohne Bildschirm schrieb am Vortag rund 2.000 Dokumente in dieselbe Sammlung ohne einen einzigen Notweg, ebenso ein Probe-Skript daneben und KID-Test per Fernsteuerung.
+
+**Ursache:** `PDFHandler.ersetze_datei` prüfte die Seitenzahl der neuen Fassung mit `fitz.open(temp_path)`. In dieser Lage gab PyMuPDF die Datei nach dem `with`-Block nicht sofort frei, sondern erst später; der Windows Restart Manager nannte als Halter der Temp-Datei KID selbst, das Ziel hielt niemand. Damit scheiterte `os.replace` (es muss die Temp-Datei umbenennen) bei jedem Speichern, der Notweg schrieb an Ort und Stelle, und sein einziger, still geschluckter Löschversuch scheiterte auch. Warum nur in Lauf1b und nicht in KID-Test oder im Dienst, ist ungeklärt - der Umbau beseitigt es unabhängig davon. Die Meldung sagte immer „von einem anderen Programm geöffnet“.
+
+**Lösung:** Die Seitenprüfung liest die Temp-Datei mit Python ein und öffnet sie aus dem Speicher (`fitz.open(stream=…)`), wie `write_custom_metadata` schon das Original. Peter 04.12.2026 in Lauf1b: danach drei Datumseingaben ohne Notweg und ohne Rest. Test `test_temp_datei_geht_nie_per_pfad_an_pymupdf`, Rotprobe rot. Dazu als Sicherheitsnetz: `sicher_speichern._entferne_temp` versucht das Löschen nach dem Notweg mehrmals (vor dem zweiten Versuch `gc.collect()`), bleibt die Datei trotzdem, steht das in der Meldung; `_wer_haelt` fragt den Restart Manager nach den Haltern von Ziel und Temp-Datei („KID selbst“ für den eigenen Prozess) und hängt dann an, wo die anderen Threads gerade in KIDs Code stehen (nur Modul, Zeile, Funktion) - diese Meldung führte zur Ursache. Tests `test_notweg_nennt_den_halter`, `test_kurz_gesperrte_temp_datei_bleibt_nicht_liegen`, `test_bleibt_die_temp_datei_liegen_steht_es_in_der_meldung`, vier Rotproben.
+
+**Merksatz:** Dateien, die KID gleich danach umbenennen oder löschen will, nie per Pfad an PyMuPDF geben - aus dem Speicher öffnen. Und ein Notweg, der still Reste hinterlässt und den Falschen beschuldigt, verdeckt den Fehler: festhalten, wer die Datei hält.
+
+## 159. Die Ordner-Zweitmeinung scheiterte ab 65 Ordnern still
+Lauf1b (04.12.2026): Im Protokoll stand mehrmals „Zweitmeinung zum Ordner fehlgeschlagen … HTTP Error 400: questions must contain 1–64 fields“. Die Sammlung hat 338 Ordner; die Regel-Logik entschied dann ohne Zweitmeinung. Am Modell-Prüfstand (27.10.2026) und in den Test-Sammlungen gab es nie mehr als 64 Ordner, darum fiel es nicht auf. Beim Umzug der echten Sammlung hätte es jedes Dokument getroffen, das eine Zweitmeinung braucht.
+
+**Ursache:** `ollama_client.waehle_ordner` schickte alle Ordner als Fragen in EINER Anfrage an `/v1/systemone`; der Server nimmt höchstens 64.
+
+**Lösung:** Fragen in Blöcken von `ORDNERWAHL_MAX_FRAGEN` (64) schicken und die Antworten zusammenführen (`_frage_ordnerwahl`). Jeder Ordner wird für sich bewertet, das Ergebnis bleibt gleich, nur die Dauer wächst (338 Ordner = 6 Anfragen). Test `test_viele_ordner_in_bloecken`, zwei Rotproben.
+
+**Merksatz:** Grenzen des Servers gehören an die Stelle, die die Anfrage baut - und Test-Sammlungen sind kleiner als die echte.
+
+## 160. Einpassen machte die zweite Seite riesig, wenn die erste schmal war
+Peter (05.12.2026): Ein Doppelklick auf die Seite passte ein Dokument nicht ein, die Ansicht blieb viel zu groß. Das Dokument hat vorn einen schmalen Streifen (Kassenzettel, rund 4 x 11 cm) und dahinter eine breite Seite im Querformat.
+
+**Ursache:** `PDFHandler.get_preview_image` berechnete den Zoom fürs Einpassen (ohne festen Zoom) aus der Breite der ERSTEN Seite, gezeichnet wird aber die gezeigte. Der Streifen ergab rund das Siebenfache, die Querseite wurde damit mehrere tausend Pixel breit. Bei Dokumenten mit gleich großen Seiten fällt das nie auf.
+
+**Lösung:** Der Zoom kommt aus der Breite der gezeigten Seite (`page.rect.width` nach `load_page(start_page)`). Test `TestEinpassenJeSeite`, eine Rotprobe.
+
+**Merksatz:** Maße immer von der Seite nehmen, die gezeichnet wird - Seite 1 steht nicht für das ganze Dokument.
+
+## 161. „Ganze Seite einpassen“ drückte bei Querformat Liste und Eigenschaften zusammen
+Peter (05.12.2026, Bildschirmfoto): Nach dem Doppelklick auf den rechten Greifer war die Dokumentenliste nur noch ein schmaler Streifen, die Spalten und Feldnamen abgeschnitten.
+
+**Ursache:** `passe_seite_ein` rechnete nur mit der Höhe (Seite so hoch wie die Ansicht) und zog den Greifer auf die dafür nötige Breite. Für Hochformat schmal und gut, für eine Querseite brauchte die Ansicht fast die ganze Fensterbreite - der Greifer rückte bis an seine Untergrenze nach links.
+
+**Lösung (Peters Vorschlag):** Der Greifer bleibt stehen. Im Fenster ändert sich die Fensterbreite nach rechts, bis die Ansicht so breit ist wie die Seite - auch schmaler, höchstens bis zum rechten Rand des Bildschirms, nie unter die Mindestgröße; reicht der Platz nicht, gibt die Breite den Zoom vor. Maximiert wird die Seite nach Höhe und Breite in die Fläche eingepasst. Rechnung GUI-frei in `seite_einpassen`, Greifer werden nach der Größenänderung ausdrücklich zurückgesetzt. Tests `TestGanzeSeiteEinpassen`, sechs Rotproben.
+
+**Merksatz:** Wer „einpassen“ baut, prüft Hoch- UND Querformat - und verschiebt nicht, was der Nutzer selbst eingestellt hat.
+
+## 162. Ein Häkchen unter „Sichtbare Spalten“ brachte „Interner Fehler“ (KeyError 'status')
+Release-Check v0.9.39, T0.9 (05.12.2026): In Einstellungen → Dokumentenliste endete jedes Umschalten einer Spalte mit „Interner Fehler“, die Spalte blieb, wie sie war. Die Fernsteuerung schob danach Trennlinie und Spaltenbreite ins Leere, weil das Meldungsfenster die Eingaben bekam.
+
+**Ursache:** Die Spalte „Status“ (Dokumentstatus Schritt 2) kam nur in die Dokumentenliste (`layout_builder`) und ihr Kopfzeilen-Menü, nicht in `SettingsEditorWindow.COLUMN_LABELS`. `_apply_visible_columns` geht über ALLE Spalten der Liste und fragt für jede ihr Häkchen ab - für „status“ gab es keins. Die Unit-Tests der neuen Spalte prüften Liste, Menü und Breiten, aber nicht den Einstellungs-Editor.
+
+**Lösung:** „Status“ in `COLUMN_LABELS` (und Mindestbreite). Die Spaltenliste steht jetzt einmal als `layout_builder.ALLE_SPALTEN`; `test_einstellungen_kennen_jede_spalte` vergleicht sie mit `COLUMN_LABELS`, eine Rotprobe.
+
+**Merksatz:** Eine neue Spalte der Dokumentenliste gibt es an drei Stellen: Liste, Kopfzeilen-Menü und Einstellungen - ein Test, der zwei Listen vergleicht, ersetzt das Daran-Denken.

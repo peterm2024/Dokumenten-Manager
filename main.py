@@ -16,6 +16,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "src
 import tkinter as tk
 from tkinter import messagebox
 import app_paths
+import autostart
 import dienstmodus
 import einzelstart
 import fehlerfaenger
@@ -35,14 +36,16 @@ def main():
         os.chdir(app_paths.app_dir())
         # Zwei KID auf derselben Sammlung kämen sich in die Quere (einzelstart.py): Der zweite Doppelklick holt nur das erste nach vorn.
         dienst = dienstmodus.ist_dienststart(sys.argv)
-        if not einzelstart.belege(Config().get("master_folder") or app_paths.app_dir()):
+        if not einzelstart.belege(Config().get("master_folder") or app_paths.app_dir(), dienstmodus.wartezeit(sys.argv)):
+            root.withdraw()
+            root.attributes("-topmost", True)        # das Statusfenster des Dienstes liegt obenauf und verdeckte die Meldung
             if dienst:
                 # Kein zweiter Dienst und kein Dienst neben einem offenen KID auf derselben Sammlung
-                root.withdraw()
                 messagebox.showinfo(dienstmodus.TITEL, "KID läuft für diese Sammlung schon - der Dienstmodus "
                                                        "startet deshalb nicht.")
-            else:
-                einzelstart.hole_nach_vorn(APP_NAME)
+            elif not einzelstart.hole_nach_vorn(APP_NAME) and einzelstart.hole_nach_vorn(dienstmodus.TITEL):
+                messagebox.showinfo(dienstmodus.TITEL, "KID läuft für diese Sammlung gerade im Dienstmodus.\n\nFür die "
+                                                       "Oberfläche zuerst „Dienst beenden“ wählen, dann KID erneut starten.")
             root.destroy()
             return
         fehlerfaenger.absturz_protokoll_starten(app_paths.app_dir())
@@ -51,7 +54,7 @@ def main():
             if not dienstmodus.DienstApp(root).gestartet:
                 return
         else:
-            DokumentenVerwaltung(root)
+            app = DokumentenVerwaltung(root)
     except Exception:
         # Absturz schon beim Aufbau des Hauptfensters: noch kein Logger, keine Konsole
         # (EXE) - Traceback neben die EXE schreiben und den Pfad anzeigen, damit ein
@@ -67,6 +70,8 @@ def main():
             + (f"Die Einzelheiten stehen in:\n{pfad}" if pfad else text))
         raise
     root.mainloop()
+    if not dienst and getattr(app, "dienst_danach", False) is True:      # „is True“: ein Platzhalter im Test startet nie einen Dienst
+        autostart.starte_dienst()          # „Jetzt im Dienstmodus starten“ (Einstellungen → Vollautomatik)
 
 if __name__ == "__main__":
     main()

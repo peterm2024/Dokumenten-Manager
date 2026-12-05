@@ -1,6 +1,6 @@
 """
 Gründe nachtragen (28.10.2026): Seit diesem Stand schreibt die Vollautomatik beim Ablegen in 0_Unsicher
-den Grund als KID_GRUND ins PDF - die Eigenschaften-Zeile „Status“ zeigt ihn dann an. Dokumente, die
+den Grund als KID_GRUND ins PDF - die Eigenschaften-Zeile „Hinweis“ (bis 05.12.2026 „Status“) zeigt ihn dann an. Dokumente, die
 schon vorher dort lagen, tragen keinen. Ihr Grund steht aber im Vollautomatik-Protokoll; dieses
 Werkzeug holt ihn einmalig von dort (ohne KI, nur das subject-Feld wird geschrieben - Titel, Tags und
 Datum bleiben unverändert, die orange Markierung „unbearbeitet“ also auch).
@@ -77,7 +77,7 @@ class GruendeNachtragenTool(BaseTool):
 
     @property
     def absicht(self) -> str:
-        return ("Die Zeile „Status“ in den Eigenschaften zeigt, warum die Vollautomatik ein Dokument zur Prüfung "
+        return ("Die Zeile „Hinweis“ in den Eigenschaften zeigt, warum die Vollautomatik ein Dokument zur Prüfung "
                 "vorgelegt hat. Neue Ablagen merken sich das selbst; dieses Werkzeug holt es für Dokumente nach, "
                 "die schon vorher in 0_Unsicher lagen.")
 

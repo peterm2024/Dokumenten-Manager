@@ -2,6 +2,7 @@ import unittest
 from unittest.mock import MagicMock, patch
 
 from ui_utils import ProgressDialog, UIUtils
+from tests.plattform import nur_windows
 
 
 class TestFormatDuration(unittest.TestCase):
@@ -456,6 +457,7 @@ class TestEinzelfensterMitEingabe(unittest.TestCase):
         self.assertEqual(erstes.vorn, 1)
         self.hinweis.assert_not_called()
 
+    @nur_windows("Groß/klein: unter Windows derselbe Pfad, unter Linux zwei Dateien")
     def test_einzelner_pfad_wie_liste(self):
         erstes = UIUtils.einzelfenster("x", _Fenster, "C:/a.pdf")
         self.assertIs(UIUtils.einzelfenster("x", _Fenster, ["c:\A.pdf"]), erstes)

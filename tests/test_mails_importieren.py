@@ -19,6 +19,7 @@ from tests.test_begleitet_erfassen import Einstellungen, threads_beenden
 from tests.test_mail_import import baue, pdf_bytes
 from tests.test_mail_quellen import fingerabdruck
 from tools import mails_importieren as mi
+from tests import plattform
 
 
 ECHTE_SUCHE = mail_quellen.suche    # TestFenster ersetzt die Suche, damit nie die Programme des Rechners auftauchen
@@ -159,7 +160,7 @@ class TestHelfer(unittest.TestCase):
         class Gedaechtnis:
             def frage(self, absender):
                 return ("Ordner", 3, 3) if absender == "Musterbank" else None
-        bekannt = mi.bekannt_pruefer(["M - N - O\\Musterversicherung"], Gedaechtnis())
+        bekannt = mi.bekannt_pruefer([plattform.pfad("M - N - O\\Musterversicherung")], Gedaechtnis())
         self.assertTrue(bekannt("Musterversicherung", "service@muster-versicherung.example"))
         self.assertTrue(bekannt("Musterbank", "info@bank.example"))
         self.assertTrue(bekannt("", "info@musterversicherung.example"))      # ohne Namen: die Domain
@@ -180,7 +181,7 @@ class _FensterBasis(unittest.TestCase):
         self.basis = tempfile.mkdtemp()
         self.addCleanup(shutil.rmtree, self.basis, True)
         self.sammlung = os.path.join(self.basis, "Sammlung")
-        for ordner in ("0_Posteingang", "M - N - O - P - Q - R\\Musterversicherung"):
+        for ordner in ("0_Posteingang", plattform.pfad("M - N - O - P - Q - R\\Musterversicherung")):
             os.makedirs(os.path.join(self.sammlung, ordner))
         self.quelle = os.path.join(self.basis, "mails")
         os.makedirs(self.quelle)

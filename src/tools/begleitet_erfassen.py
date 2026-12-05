@@ -131,7 +131,8 @@ class BegleitetFenster(tk.Toplevel):
         """Frisch je Aufruf: Ordner, Aliase, Tags und Gedächtnis wachsen mit jeder Ablage."""
         return dict(vocabulary=self.vocabulary, aliase=self.aliase, known_tags=self.known_tags,
                     kategorien=self.kategorien, ignorierte_tags=self.ignorierte, tag_eltern=self.tag_eltern,
-                    synonyme=self.synonyme, gedaechtnis=self.gedaechtnis, orte=self.orte)
+                    synonyme=self.synonyme, gedaechtnis=self.gedaechtnis, orte=self.orte,
+                    platzhalter=self.app.config.get(auto_pilot.EINSTELLUNG_PLATZHALTER, ""))
 
     def _leser(self):
         """Liest der Reihe nach voraus (KI), höchstens begleitet.VORAUS Dokumente vor dem aktuellen."""

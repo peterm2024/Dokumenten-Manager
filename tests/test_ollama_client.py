@@ -466,6 +466,27 @@ class TestWaehleOrdner(unittest.TestCase):
     def test_ohne_ordner_keine_anfrage(self):
         self.assertEqual(ollama_client.waehle_ordner(b"bild", []), [])
 
+    @patch("urllib.request.urlopen")
+    def test_viele_ordner_in_bloecken(self, mock_urlopen):
+        """Lauf1b 04.12.2026: bei 338 Ordnern antwortete der Server „questions must contain 1–64 fields“ (HTTP 400)."""
+        gefragt = []
+
+        def server(req, timeout=None):
+            fragen = json.loads(req.data.decode("utf-8"))["questions"]
+            if not 1 <= len(fragen) <= 64:
+                raise AssertionError(f"{len(fragen)} Fragen in einer Anfrage")
+            gefragt.append(len(fragen))
+            return _fake_response(body=json.dumps(
+                {"answers": {k: {"noul": 0.9 if k == "o005" else 0.1} for k in fragen}}).encode("utf-8"))
+
+        mock_urlopen.side_effect = server
+        ordner = [f"Musterordner {i}" for i in range(150)]
+        rangliste = ollama_client.waehle_ordner(b"bild", ordner)
+        self.assertEqual(gefragt, [64, 64, 22])
+        self.assertEqual(len(rangliste), 150)
+        self.assertEqual(rangliste[0], ("Musterordner 5", 0.9))          # aus dem ersten Block
+        self.assertEqual(min(p for _, p in rangliste), 0.1)               # jeder Block hat geantwortet
+
 
 class TestTagRegelImPrompt(unittest.TestCase):
     """Tag-Wildwuchs 27.10.2026: der Prompt darf keine eigenen Wortformen vorgeben, die der Katalog nicht hat."""
@@ -480,3 +501,39 @@ class TestTagRegelImPrompt(unittest.TestCase):
 
     def test_personen_und_objekte_haben_eigene_felder(self):
         self.assertIn("gehören NICHT in die Tags", ollama_client.FILING_PROMPT_TEMPLATE)
+
+
+class TestLiesDatum(unittest.TestCase):
+    """Etappe 17 Schritt 1b: schlanke Nachfrage nur nach dem Datum einer weiteren Seite."""
+
+    @patch("ollama_client._generate", return_value={"response": '{"datum": " 2024-03-12 "}', "done_reason": "stop"})
+    def test_nur_das_datum_ohne_katalog(self, gen):
+        self.assertEqual(ollama_client.lies_datum(b"fake-png", model="m"), "2024-03-12")
+        payload = gen.call_args[0][0]
+        self.assertEqual((payload["model"], payload["format"]), ("m", "json"))
+        self.assertEqual(payload["options"]["temperature"], 0)
+        self.assertIn("NICHT raten", payload["prompt"])
+        self.assertNotIn("Tags", payload["prompt"])
+
+    def test_kaputte_antworten_werden_leer(self):
+        for antwort in ("", "kein json", '{"datum": null}', '["2024-03-12"]', 'Hier: {"datum": "2024-03-12"} ok'):
+            with patch("ollama_client._generate", return_value={"response": antwort, "done_reason": "stop"}):
+                erwartet = "2024-03-12" if antwort.startswith("Hier") else ""
+                self.assertEqual(ollama_client.lies_datum(b"x"), erwartet, antwort)
+
+
+class TestLiesArt(unittest.TestCase):
+    """Etappe 17 Schritt 1b Punkt 3: grobe Art und Monat zur ersten Seite."""
+
+    def test_art_aus_der_liste_und_monat(self):
+        with patch("ollama_client._generate",
+                   return_value={"response": '{"art": "Anleitung", "monat": " 2019-03 "}', "done_reason": "stop"}) as gen:
+            self.assertEqual(ollama_client.lies_art(b"x", 24, model="m"), ("Anleitung", "2019-03"))
+        payload = gen.call_args[0][0]
+        self.assertIn("24 Seiten", payload["prompt"])
+        self.assertEqual((payload["model"], payload["format"], payload["options"]["temperature"]), ("m", "json", 0))
+
+    def test_antwort_ausserhalb_der_liste_zaehlt_nicht(self):
+        for antwort in ('{"art": "Beleg"}', '{"art": "anleitung"}', "kaputt", '{"art": null, "monat": null}'):
+            with patch("ollama_client._generate", return_value={"response": antwort, "done_reason": "stop"}):
+                self.assertEqual(ollama_client.lies_art(b"x", 1), ("", ""), antwort)

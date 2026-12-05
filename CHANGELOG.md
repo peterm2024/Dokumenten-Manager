@@ -2,6 +2,22 @@
 
 Kurzfassung je Version, neueste zuerst. Die vollständigen Release-Texte (samt EXE-Download) stehen bei den [GitHub-Releases](https://github.com/peterm2024/Dokumenten-Manager/releases); Angaben wie „FALLSTRICKE #69“ verweisen auf die interne Entwickler-Dokumentation.
 
+## v0.9.39 — 2026-12-05
+
+- Dokumentstatus: Jedes Dokument kann einen Bearbeitungsstand haben („Offen“, „Bezahlen“, „Erledigt“ …), gespeichert im PDF. Feld „Status ▼“ im Eigenschaften-Bereich, eigene Spalte in der Dokumentenliste, per Rechtsklick für viele markierte Dokumente auf einmal. Die Suche findet ihn mit `status:bezahlen` (Wortanfang genügt, `status:*` = alle mit Status). Die Werteliste lässt sich im neuen Reiter „Status“ der Einstellungen bearbeiten.
+- Ordner-Tags: Rechtsklick auf einen Ordner → „Ordner-Tags…“ legt Tags fest, die jedes Dokument darin bekommt; Unterordner erben sie. Das Fenster schlägt Tags vor, die fast alle Dokumente des Ordners schon tragen, und vergibt sie auf Wunsch an die vorhandenen Dokumente. Die Ablage (Hintergrund-Automatik, Ablage-Vorschau, Begleitet erfassen) schreibt sie samt Oberkategorie dazu.
+- Hintergrund-Automatik: Steht das Datum erst auf Seite 2, wird es dort gefunden. Bedienungsanleitungen ohne Datum kommen in den Ordner „Anleitungen“, Kundeninformationen und Werbung ohne Briefdatum bekommen das „Stand“-Datum oder das Eingangsdatum.
+- Hintergrund-Automatik: Eigenständige Firmen mit ähnlichem Namen (zwei verschiedene Apotheken) bekommen ohne Rückfrage einen eigenen Ordner.
+- Platzhalter-Datum für „Datum unbekannt“ (Einstellungen → Eigenschaften): Das Datumsfeld bleibt bei diesem Datum orange. Ist es eingetragen, legt die Automatik ein Dokument, das nur am fehlenden Datum scheitert, mit dem Platzhalter in den Ordner seines Absenders statt in 0_Unsicher.
+- Ablage-Vorschau: Ein für eine Zeile neu vorgeschlagener Ordner steht auch in der Zielordner-Auswahl der anderen Zeilen.
+- Vorschau: Ein Doppelklick auf die Seite passt jede Seite auf die Breite ein, auch wenn die Seiten verschieden groß sind. Der Doppelklick auf den rechten Greifer zeigt die ganze Seite, ohne dass der Greifer springt (im Fenster ändert sich die Fensterbreite, maximiert passt die Seite in die Fläche). Beides gilt auch beim Blättern.
+- Wiki, „Ablageordner…“: Der Steckbrief zeigt nur noch Merkmale mit Bedeutung (IBAN, Adresse, Steuernummer, beschriftete Kunden- und Vertragsnummern …), geordnet nach „Absender“, „Beziehung“ und „Gegenstand“, Nummern nach ihrem Format benannt. Verlesungen der Texterkennung („0E…“ statt „DE…“) zählen als dieselbe Nummer. Ein Klick auf einen Beleg markiert das Merkmal im Dokument.
+- Wiki an zwei Rechnern auf derselben Sammlung: Einer schreibt, der andere sieht „Nur zum Lesen“.
+- Dienstmodus: per Häkchen in den Autostart und per „Jetzt im Dienstmodus starten…“; wartet auf eine noch nicht erreichbare Sammlung (Netzlaufwerk), weckt den KI-Server bei neuer Post, ergänzt bei Scans ohne Textebene vor der Ablage den Text und zeigt wartende Post sofort im Statusfenster. Die Vorschau im Statusfenster wächst mit dem Fenster.
+- Neu für Sammlungen auf einem NAS: ein Ablagedienst, der im Container auf dem NAS läuft (`nas_paket.py`); er liest neue Post vor, KID am PC legt sie mit dieser Lesung ab, auch ohne KI-Server. Ablagen des Dienstes erscheinen in KID am PC ohne Neustart. Systemordner von NAS und Windows („#recycle“, „@eaDir“) gehören nie zur Sammlung.
+- Ordnerbaum: Ein Rechtsklick wählt den Ordner nicht mehr aus, die Dokumentenliste bleibt stehen. Nach dem Anlegen oder Umbenennen bleibt der Ordner markiert.
+- Behoben: Nach dem Wechsel der Sammlung blieben Vorschau und Dateiliste der alten stehen, eine Suche brachte „Interner Fehler“.
+
 ## v0.9.38 — 2026-11-25
 
 - Wiki: „Dokumente lesen…“ zeigt je Ordner, welche Dokumente die KI schon gelesen hat, und liest von dort weiter - im Wiki-Fenster und per Rechtsklick auf einen Ordner im Hauptfenster. Importierte Mails nur mit Haken, Posteingang und 0_Unsicher nie.

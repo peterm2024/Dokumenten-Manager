@@ -140,6 +140,19 @@ class TestAutoPilotService(unittest.TestCase):
             protokoll = f.read()
         self.assertIn("abgelegt  scan.pdf", protokoll)
 
+    def test_ordner_tags_stehen_im_protokoll(self):
+        """KONZEPT_TAGS_FUER_VIELE B3: Wer sich über neue Tags wundert, sieht im Protokoll, dass sie aus seiner Regel kommen."""
+        self._lege_pdf()
+
+        def ausfuehren(entscheidung, *a, **k):
+            entscheidung["ordner_tags"] = ["Versicherung", "Haftpflicht"]
+            return {"erfolg": True, "neuer_pfad": os.path.join(self.master, "Gentilia", "x.pdf"), "fehler": None}
+        a, _b, c = self._patch_pipeline()
+        with a, patch("auto_pilot.fuehre_entscheidung_aus", side_effect=ausfuehren), c:
+            self.assertEqual(self.dienst.eine_runde(), 1)
+        with open(app_paths.protokoll_path(self.master), encoding="utf-8") as f:
+            self.assertIn("(Ordner-Tags: Versicherung, Haftpflicht)", f.read())
+
     def test_steckbrief_lernt_jede_sichere_ablage_sofort_mit(self):
         """Ordner-Steckbrief (Etappe 9): wie das Gedächtnis zählt eine sichere Ablage ab dem nächsten Dokument der
         Runde; ins Protokoll kommt nur „Ordner aus dem Steckbrief“, nie eine Nummer."""
@@ -235,8 +248,10 @@ class TestAutoPilotService(unittest.TestCase):
         """Führt eine Runde aus und liefert die 'fertig'-Meldungen ans Statusfenster."""
         self._lege_pdf()
         a, b, c = self._patch_pipeline(sicher=sicher)
-        with a, b, c, patch.object(auto_pilot_service.vollautomatik_fenster, "melde") as melde:
+        self.dienst.anzeige = MagicMock()
+        with a, b, c:
             self.dienst.eine_runde()
+        melde = self.dienst.anzeige.melde
         return [aufruf.kwargs for aufruf in melde.call_args_list if aufruf.args[1] == "fertig"]
 
     def test_statusfenster_bekommt_zielordner(self):
@@ -280,6 +295,18 @@ class TestAutoPilotService(unittest.TestCase):
                 analyse.assert_not_called()
         self.assertTrue(os.path.exists(pfad))
 
+    def test_alte_aenderungszeit_heisst_noch_nicht_fertig(self):
+        """Beim Kopieren über die NAS-Freigabe setzt Windows die alte Änderungszeit - entscheidend ist dann, wann die Datei
+        zuletzt angefasst wurde (ctime, Etappe 16 Schritt 3)."""
+        pfad = self._lege_pdf()
+        os.utime(pfad, (time.time() - 3600, time.time() - 3600))
+        with patch.object(auto_pilot_service, "STABIL_MINDESTALTER", 5.0):
+            self.assertFalse(AutoPilotService._ist_stabil(pfad))
+            echt = os.stat(pfad)
+            with patch("auto_pilot_service.os.stat", return_value=MagicMock(
+                    st_size=echt.st_size, st_mtime=time.time() - 3600, st_ctime=time.time() - 6)):
+                self.assertTrue(AutoPilotService._ist_stabil(pfad))
+
     def test_unfertige_datei_fuehrt_zu_kurzer_wartezeit(self):
         # Release-Check T0.13: ohne Nachprüfen wartete eine frisch gescannte Datei ~60 s
         self.assertEqual(self.dienst.naechste_wartezeit(), auto_pilot_service.PRUEF_INTERVALL)
@@ -315,6 +342,244 @@ class TestAutoPilotService(unittest.TestCase):
         with a, b, c:
             self.assertEqual(self.dienst.eine_runde(), 1)
         self.assertTrue(any("wieder erreichbar" in str(c) for c in self.app.logger.info.call_args_list))
+
+    # ------------------------------------------------------------ Wecken bei neuer Post (Etappe 16 Schritt 4, N3)
+    def _weck_dienst(self, mac="AA:BB:CC:11:22:33"):
+        self.config["ki_wol_mac"] = mac
+        self.dienst = AutoPilotService(self.app, immer_an=True, anzeige=MagicMock())
+        return self.dienst
+
+    def _protokoll(self):
+        pfad = app_paths.protokoll_path(self.master)
+        if not os.path.exists(pfad):
+            return ""
+        with open(pfad, encoding="utf-8") as f:
+            return f.read()
+
+    def test_dienst_weckt_den_schlafenden_server_einmal_und_sieht_bald_nach(self):
+        dienst = self._weck_dienst()
+        self._lege_pdf()
+        with patch("ollama_client.is_reachable", return_value=False), patch("server_wecken.sende") as sende, \
+                _analyse() as analyse:
+            self.assertEqual(dienst.eine_runde(), 0)
+            dienst.eine_runde()
+            dienst.eine_runde()
+            analyse.assert_not_called()
+        sende.assert_called_once_with("AA:BB:CC:11:22:33")
+        self.assertEqual(dienst.naechste_wartezeit(), auto_pilot_service.WECK_NACHSEHEN_S)
+        self.assertLess(auto_pilot_service.WECK_NACHSEHEN_S, auto_pilot_service.PRUEF_INTERVALL)
+        protokoll = self._protokoll()
+        self.assertEqual(protokoll.count("HINWEIS   KI-Server nicht erreichbar - Weck-Signal gesendet"), 1)
+        self.assertNotIn("WARNUNG", protokoll)
+        ereignisse = [c.args[1] for c in dienst.anzeige.melde.call_args_list]
+        self.assertEqual(ereignisse.count("server_wecken"), 3)
+        self.assertNotIn("server_weg", ereignisse)
+
+    def test_nach_dem_wecken_wird_abgelegt_und_entwarnt(self):
+        dienst = self._weck_dienst()
+        self._lege_pdf()
+        with patch("ollama_client.is_reachable", return_value=False), patch("server_wecken.sende"):
+            dienst.eine_runde()
+        a, b, c = self._patch_pipeline()
+        with a, b, c:
+            self.assertEqual(dienst.eine_runde(), 1)
+        self.assertTrue(any("nach dem Wecken erreichbar" in str(c) for c in self.app.logger.info.call_args_list))
+        self.assertIn("OK        KI-Server wieder erreichbar", self._protokoll())
+        self.assertEqual(dienst.naechste_wartezeit(), auto_pilot_service.PRUEF_INTERVALL)
+
+    def test_gescheitertes_wecken_erst_nach_einer_stunde_wieder_und_einmal_im_protokoll(self):
+        dienst = self._weck_dienst()
+        self._lege_pdf()
+        uhr = [1000.0]
+        warten, pause = auto_pilot_service.WECK_WARTEN_S, auto_pilot_service.WECK_PAUSE_S
+        with patch("ollama_client.is_reachable", return_value=False), patch("server_wecken.sende") as sende, \
+                patch.object(auto_pilot_service.time, "monotonic", lambda: uhr[0]):
+            dienst.eine_runde()                                   # Wecken
+            for uhr[0] in (1000 + warten - 1, 1000 + warten + 1, 1000 + warten + 1 + pause - 1):
+                dienst.eine_runde()                               # warten, scheitern, Pause läuft noch
+            self.assertEqual(sende.call_count, 1)
+            self.assertEqual(dienst.naechste_wartezeit(), auto_pilot_service.PRUEF_INTERVALL)
+            uhr[0] = 1000 + warten + 1 + pause + 1
+            dienst.eine_runde()                                   # eine Stunde später: wieder wecken
+            self.assertEqual(sende.call_count, 2)
+            uhr[0] += warten + 1
+            dienst.eine_runde()                                   # scheitert wieder
+        protokoll = self._protokoll()
+        self.assertEqual(protokoll.count("HINWEIS   KI-Server nicht erreichbar - Weck-Signal gesendet"), 1)
+        self.assertEqual(protokoll.count("WARNUNG   KI-Server auch nach dem Wecken nicht erreichbar"), 1)
+        self.assertEqual(protokoll.count("WARNUNG"), 1)
+        gescheitert = [c for c in self.app.logger.warning.call_args_list if "nach dem Wecken" in str(c)]
+        self.assertEqual(len(gescheitert), 2)                    # im technischen Log jedes Mal
+
+    def test_nach_wiederkehr_darf_sofort_wieder_geweckt_werden(self):
+        dienst = self._weck_dienst()
+        self._lege_pdf()
+        uhr = [1000.0]
+        with patch("server_wecken.sende") as sende, patch.object(auto_pilot_service.time, "monotonic", lambda: uhr[0]):
+            with patch("ollama_client.is_reachable", return_value=False):
+                dienst.eine_runde()
+                uhr[0] += auto_pilot_service.WECK_WARTEN_S + 1
+                dienst.eine_runde()                               # gescheitert, Pause beginnt
+            with patch("ollama_client.is_reachable", return_value=True), _analyse(lambda p, *a: _entscheidung(p)), \
+                    patch("auto_pilot.fuehre_entscheidung_aus", return_value={"erfolg": False, "neuer_pfad": None,
+                                                                              "fehler": "kaputt"}):
+                dienst.eine_runde()                               # Server war doch da (von Hand geweckt)
+            self._lege_pdf("zweiter.pdf")
+            uhr[0] += 60
+            with patch("ollama_client.is_reachable", return_value=False):
+                dienst.eine_runde()                               # schläft wieder: keine Stunde Pause mehr
+        self.assertEqual(sende.call_count, 2)
+
+    def test_kein_wecken_mit_oberflaeche_ohne_mac_oder_ohne_fertige_post(self):
+        self.config["ki_wol_mac"] = "AA:BB:CC:11:22:33"
+        mit_oberflaeche = AutoPilotService(self.app)
+        ohne_mac = AutoPilotService(self.app, immer_an=True)
+        with patch("ollama_client.is_reachable", return_value=False), patch("server_wecken.sende") as sende:
+            self._weck_dienst().eine_runde()                      # Posteingang leer
+            with patch.object(auto_pilot_service, "STABIL_MINDESTALTER", 3600.0):
+                self._lege_pdf()
+                self.dienst.eine_runde()                          # Scan noch nicht fertig geschrieben
+            mit_oberflaeche.eine_runde()
+            self.config["ki_wol_mac"] = "kein Wert"
+            ohne_mac.eine_runde()
+        sende.assert_not_called()
+        self.assertEqual(self._protokoll().count("WARNUNG   KI-Server nicht erreichbar"), 2)   # wie bisher
+
+    def test_signal_laesst_sich_nicht_senden(self):
+        dienst = self._weck_dienst()
+        self._lege_pdf()
+        with patch("ollama_client.is_reachable", return_value=False), \
+                patch("server_wecken.sende", side_effect=OSError("kein Netz")) as sende:
+            dienst.eine_runde()
+            dienst.eine_runde()
+        self.assertEqual(sende.call_count, 1)                    # nicht jede Runde neu versuchen
+        self.assertIn("WARNUNG   KI-Server nicht erreichbar", self._protokoll())
+        self.assertEqual(dienst.naechste_wartezeit(), auto_pilot_service.PRUEF_INTERVALL)
+        self.assertTrue(any("kein Netz" in str(c) for c in self.app.logger.warning.call_args_list))
+
+    # ------------------------------------------------------------ Texterkennung im Dienst (Etappe 16 Schritt 5, N1)
+    def _texterkennung(self, braucht=True, erfolg=True, ablauf=None):
+        """Patcht Prüfung und Texterkennung; `ablauf` sammelt die Reihenfolge der Aufrufe."""
+        def neu_erfassen(pfad, tessdata, **k):
+            if ablauf is not None:
+                ablauf.append(("texterkennung", os.path.basename(pfad)))
+            return (True, "1 Scan-Seite(n) neu erfasst.", 1) if erfolg else (False, "PDF ist verschlüsselt", 0)
+        return (patch("auto_pilot_service.PDFHandler.braucht_texterkennung", return_value=braucht),
+                patch("auto_pilot_service.PDFHandler.recapture_document", side_effect=neu_erfassen))
+
+    def test_dienst_ergaenzt_texterkennung_vor_dem_lesen(self):
+        self.dienst = AutoPilotService(self.app, immer_an=True, anzeige=MagicMock())
+        pfad = self._lege_pdf()
+        ablauf = []
+        pruefen, erfassen = self._texterkennung(ablauf=ablauf)
+        a, b, c = self._patch_pipeline()
+        with pruefen, erfassen as neu, a as lesen, b, c:
+            lesen.side_effect = lambda p, *x, **k: ablauf.append(("lesen", os.path.basename(p))) or {
+                "pdf_path": p, "png": b"png", "schreibschutz": None, "ki_antwort": {}}
+            self.assertEqual(self.dienst.eine_runde(), 1)
+        self.assertEqual(ablauf, [("texterkennung", "scan.pdf"), ("lesen", "scan.pdf")])
+        self.assertEqual(neu.call_args.args[1], app_paths.tessdata_dir())
+        melde = self.dienst.anzeige.melde.call_args_list
+        texterkennung = [c for c in melde if c.args[1] == "texterkennung"]
+        self.assertEqual(len(texterkennung), 1)
+        self.assertEqual(texterkennung[0].kwargs["pfad"], pfad)
+        self.assertTrue(any("Texterkennung für scan.pdf ergänzt" in str(c) for c in self.app.logger.info.call_args_list))
+
+    def test_texterkennung_schon_waehrend_der_server_aufwacht_und_nur_einmal(self):
+        self.config["ki_wol_mac"] = "AA:BB:CC:11:22:33"
+        self.dienst = AutoPilotService(self.app, immer_an=True, anzeige=MagicMock())
+        pfad = self._lege_pdf()
+        pruefen, erfassen = self._texterkennung()
+        with pruefen as braucht, erfassen as neu, patch("ollama_client.is_reachable", return_value=False), \
+                patch("server_wecken.sende") as sende:
+            self.dienst.eine_runde()
+            self.dienst.eine_runde()
+            self.assertEqual(neu.call_count, 1)
+            self.assertEqual(braucht.call_count, 1)          # unveränderte Datei: nicht noch einmal prüfen
+            with open(pfad, "ab") as f:
+                f.write(b"neu eingescannt")
+            self.dienst.eine_runde()
+            self.assertEqual(braucht.call_count, 2)          # geänderte Datei: neu prüfen
+        sende.assert_called_once()
+        wecken = [c for c in self.dienst.anzeige.melde.call_args_list if c.args[1] == "server_wecken"]
+        self.assertEqual(len(wecken), 3)
+        self.assertEqual(wecken[0].kwargs, {"pfad": pfad, "gesamt": 1})   # Statusfenster zeigt die wartende Post
+
+    def test_nach_eigener_texterkennung_sofort_fertig(self):
+        """Die eigene Texterkennung ändert die Datei - sie gilt trotzdem gleich als fertig, ein Fremder nicht."""
+        self.dienst = AutoPilotService(self.app, immer_an=True, anzeige=MagicMock())
+        pfad = self._lege_pdf()
+        with patch("ollama_client.is_reachable", return_value=False), \
+                patch("auto_pilot_service.PDFHandler.braucht_texterkennung", return_value=False):
+            self.dienst.eine_runde()
+            with patch.object(auto_pilot_service, "STABIL_MINDESTALTER", 3600.0):
+                self.dienst.eine_runde()
+                self.assertEqual(self.dienst._unfertige, 0)
+                with open(pfad, "ab") as f:
+                    f.write(b"Scanner schreibt weiter")
+                self.dienst.eine_runde()
+                self.assertEqual(self.dienst._unfertige, 1)
+        ereignisse = [c.args[1] for c in self.dienst.anzeige.melde.call_args_list]
+        self.assertEqual(ereignisse[:2], ["server_weg", "server_weg"])
+
+    def test_ohne_dienst_keine_texterkennung(self):
+        self._lege_pdf()
+        pruefen, erfassen = self._texterkennung()
+        a, b, c = self._patch_pipeline()
+        with pruefen as braucht, erfassen as neu, a, b, c:
+            self.assertEqual(self.dienst.eine_runde(), 1)
+        braucht.assert_not_called()
+        neu.assert_not_called()
+
+    def test_gescheiterte_texterkennung_legt_trotzdem_ab(self):
+        self.dienst = AutoPilotService(self.app, immer_an=True, anzeige=MagicMock())
+        self._lege_pdf()
+        pruefen, erfassen = self._texterkennung(erfolg=False)
+        a, b, c = self._patch_pipeline()
+        with pruefen, erfassen, a, b, c:
+            self.assertEqual(self.dienst.eine_runde(), 1)
+        self.assertTrue(any("Texterkennung für scan.pdf nicht möglich" in str(c)
+                            for c in self.app.logger.warning.call_args_list))
+
+    def test_wartende_post_erscheint_im_statusfenster_auch_ohne_server(self):
+        self.dienst = AutoPilotService(self.app, anzeige=MagicMock())
+        pfad = self._lege_pdf()
+        with patch("ollama_client.is_reachable", return_value=False):
+            self.dienst.eine_runde()
+        weg = [c for c in self.dienst.anzeige.melde.call_args_list if c.args[1] == "server_weg"]
+        self.assertEqual(weg[0].kwargs, {"pfad": pfad, "gesamt": 1})
+
+    def test_echte_texterkennung_im_dienst(self):
+        """Ganz echt: Scan ohne Textebene im Posteingang, KI-Server weg - danach steht der Text in der Datei."""
+        from pdf_handler import PDFHandler
+        if not PDFHandler.is_supported() or not os.path.exists(os.path.join(app_paths.tessdata_dir(),
+                                                                            "deu.traineddata")):
+            self.skipTest("PyMuPDF oder Sprachdaten fehlen.")
+        import fitz
+        pfad = os.path.join(self.posteingang, "scan.pdf")
+        with fitz.open() as doc, fitz.open() as vorlage:
+            vorlage.new_page(width=595, height=842).insert_text(fitz.Point(72, 100), "Versichert nach dem "
+                                                                 "Reinheitsgebot", fontsize=18)
+            doc.new_page(width=595, height=842).insert_image(fitz.Rect(0, 0, 595, 842),
+                                                             stream=vorlage[0].get_pixmap(dpi=150).tobytes("png"))
+            doc.save(pfad)
+        self.dienst = AutoPilotService(self.app, immer_an=True)
+        with patch("ollama_client.is_reachable", return_value=False):
+            self.dienst.eine_runde()
+        with fitz.open(pfad) as doc:
+            self.assertIn("Reinheitsgebot", doc[0].get_text())
+        self.assertFalse(PDFHandler.braucht_texterkennung(pfad))
+
+    def test_dienst_liest_ausschluesse_nur_aus_dem_spiegel(self):
+        """Etappe 16 Schritt 5a: Der Dienst öffnet das Wiki nicht, das Windows-KID mit Oberfläche schon."""
+        for immer_an, erwartet in ((True, False), (False, True)):
+            with self.subTest(immer_an=immer_an):
+                self.dienst = AutoPilotService(self.app, immer_an=immer_an)
+                self._lege_pdf()
+                a, b, c = self._patch_pipeline()
+                with a, b, c, patch("wissen.ausgeschlossene_merkmale", return_value=[]) as aus:
+                    self.dienst.eine_runde()
+                self.assertEqual(aus.call_args.kwargs["aus_dem_wiki"], erwartet)
 
     def test_server_weg_steht_einmal_im_protokoll_und_entwarnung(self):
         """Betatest 25.10.2026: Ausfall stand nur im technischen Log - Angehörige sahen nicht, warum Post lag."""
@@ -597,6 +862,101 @@ class TestAutoPilotService(unittest.TestCase):
         self.dienst._lies_katalog(self.master)
         self.app.logger.warning.assert_called_once()
 
+    # ------------------------------------------------------------ Vorgelesenes ohne KI-Server (Etappe 16 Schritt 7b-2)
+    def _vorgelesenes_pdf(self, name="Scan_0001.pdf", ordner=None, rang=(("Gentilia", 0.95),)):
+        """Echtes PDF mit einer Lesung vom NAS (vorgelesen.py); Rangliste zur Ordnerliste der Sammlung."""
+        import fitz
+        import auto_pilot
+        import vorgelesen
+        from pdf_handler import PDFHandler
+        pfad = os.path.join(self.posteingang, name)
+        with fitz.open() as doc:
+            doc.new_page().insert_text((72, 72), "Gentilia Versicherung, Beitragsrechnung")
+            doc.save(pfad)
+        ki = {"title": "Beitragsrechnung Haftpflichtversicherung", "tags": ["Rechnung"], "absender": "Gentilia",
+              "datum": "2026-06-18"}
+        liste = auto_pilot.sammle_ordnerliste(self.master) if ordner is None else ordner
+        feld = vorgelesen.verpacke(ki, list(rang), "qwen3.5:9b", "clef-flash:9b",
+                                   vorgelesen.ordner_kennung(liste))
+        self.assertTrue(PDFHandler.schreibe_gelesen(pfad, feld))
+        return pfad
+
+    def _ohne_ki(self, erreichbar=False):
+        """Jede Anfrage an die KI ließe den Test scheitern."""
+        stapel = ExitStack()
+        stapel.enter_context(patch("ollama_client.is_reachable", return_value=erreichbar))
+        stapel.enter_context(patch("ollama_client.suggest_filing", side_effect=AssertionError("KI gefragt")))
+        stapel.enter_context(patch("ollama_client.waehle_ordner", side_effect=AssertionError("KI gefragt")))
+        ausfuehren = stapel.enter_context(patch("auto_pilot.fuehre_entscheidung_aus", return_value={
+            "erfolg": True, "neuer_pfad": os.path.join(self.master, "Gentilia", "x.pdf"), "fehler": None}))
+        return stapel, ausfuehren
+
+    def test_server_schlaeft_vorgelesenes_wird_ohne_ki_abgelegt(self):
+        pfad = self._vorgelesenes_pdf()
+        stapel, ausfuehren = self._ohne_ki()
+        with stapel:
+            self.assertEqual(self.dienst.eine_runde(), 1)
+        ausfuehren.assert_called_once()
+        entscheidung = ausfuehren.call_args[0][0]
+        self.assertEqual(entscheidung["pdf_path"], pfad)
+        self.assertEqual(entscheidung["zielordner"], "Gentilia")
+
+    def test_ohne_server_zaehlt_die_mitgebrachte_zweitmeinung(self):
+        # Die Zweitmeinung hält einen anderen Ordner für richtig: ohne sie läge das Dokument still in „Gentilia“
+        os.makedirs(os.path.join(self.master, "Stadtwerke"))
+        self._vorgelesenes_pdf(rang=(("Stadtwerke", 0.97), ("Gentilia", 0.02)))
+        stapel, ausfuehren = self._ohne_ki()
+        with stapel:
+            self.dienst.eine_runde()
+        entscheidung = ausfuehren.call_args[0][0]
+        self.assertFalse(entscheidung["sicher"])
+        self.assertTrue(any("Stadtwerke" in p for p in entscheidung["probleme"]), entscheidung["probleme"])
+
+    def test_server_schlaeft_ohne_lesung_bleibt_alles_wie_bisher(self):
+        # Eltern ohne NAS: nichts darf sich ändern - die Post wartet auf den Server
+        self._lege_pdf()
+        stapel, ausfuehren = self._ohne_ki()
+        with stapel:
+            self.assertEqual(self.dienst.eine_runde(), 0)
+        ausfuehren.assert_not_called()
+
+    def test_ohne_lesung_wird_nicht_jede_runde_neu_gelesen(self):
+        # Der Server schläft oft Stunden: ein (kaputtes) PDF ohne Lesung nur einmal ansehen, bis es sich ändert
+        pfad = self._lege_pdf()
+        stapel, _ausfuehren = self._ohne_ki()
+        with stapel, patch("auto_pilot_service.PDFHandler.lies_gelesen", return_value="") as lies:
+            self.dienst.eine_runde()
+            self.dienst.eine_runde()
+            self.assertEqual(lies.call_count, 1)
+            with open(pfad, "ab") as f:
+                f.write(b" geaendert")
+            os.utime(pfad, (time.time(), time.time() - 10))
+            self.dienst.eine_runde()
+            self.assertEqual(lies.call_count, 2)
+
+    def test_rangliste_zu_anderer_ordnerliste_wartet_auf_den_server(self):
+        self._vorgelesenes_pdf(ordner=["Gentilia", "Stadtwerke"])
+        stapel, ausfuehren = self._ohne_ki()
+        with stapel:
+            self.assertEqual(self.dienst.eine_runde(), 0)
+        ausfuehren.assert_not_called()
+
+    def test_server_ohne_grafikkarte_vorgelesenes_ohne_ki(self):
+        self._vorgelesenes_pdf()
+        stapel, ausfuehren = self._ohne_ki(erreichbar=True)
+        with stapel, patch("ollama_client.gpu_status", return_value=("cpu", "0 GB im Grafikspeicher")):
+            self.assertEqual(self.dienst.eine_runde(), 1)
+        ausfuehren.assert_called_once()
+
+    def test_gemischt_vorgelesenes_geht_der_rest_wartet(self):
+        self._vorgelesenes_pdf()
+        ohne = self._lege_pdf("ohne_lesung.pdf")
+        stapel, ausfuehren = self._ohne_ki()
+        with stapel:
+            self.assertEqual(self.dienst.eine_runde(), 1)
+        self.assertEqual(len(ausfuehren.call_args_list), 1)
+        self.assertNotEqual(ausfuehren.call_args[0][0]["pdf_path"], ohne)
+
 
 class TestFolderMonitorListener(unittest.TestCase):
     def test_dispatch_ruft_callback_und_zuhoerer_auf_fehler_stoppen_nicht(self):
@@ -617,3 +977,27 @@ class TestFolderMonitorListener(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestPlatzhalterImDienst(unittest.TestCase):
+    """Etappe 17 Schritt 1b Punkt 4: Vollautomatik, Ablage-Vorschau und „Begleitet erfassen“ reichen das
+    Platzhalter-Datum aus den Einstellungen an die Entscheidung weiter (Musterdatum)."""
+
+    def test_wert_aus_den_einstellungen(self):
+        dienst = AutoPilotService.__new__(AutoPilotService)
+        dienst.app = MagicMock()
+        dienst.app.config.get.side_effect = lambda k, d=None: "1950-01-01" if k == "platzhalter_datum" else d
+        self.assertEqual(dienst._platzhalter(), "1950-01-01")
+        dienst.app.config.get.side_effect = None
+        dienst.app.config.get.return_value = MagicMock()             # kein Text: aus
+        self.assertEqual(dienst._platzhalter(), "")
+
+    def test_alle_wege_reichen_ihn_durch(self):
+        import inspect
+        from tools.auto_filer import AutoFilerPreviewWindow
+        from tools.begleitet_erfassen import BegleitetFenster
+        quelle = inspect.getsource(AutoPilotService)
+        self.assertEqual(quelle.count("platzhalter=self._platzhalter()"), 2)      # Phase 2 (Zweitmeinung) und 3
+        self.assertIn("platzhalter=platzhalter)", inspect.getsource(AutoFilerPreviewWindow))
+        self.assertIn("platzhalter=self.app.config.get(auto_pilot.EINSTELLUNG_PLATZHALTER",
+                      inspect.getsource(BegleitetFenster._regeln))

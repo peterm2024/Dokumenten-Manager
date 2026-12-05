@@ -1,5 +1,6 @@
 import hashlib
 import os
+import posixpath
 import re
 import shutil
 import sys
@@ -18,6 +19,7 @@ import sys
 #       ├── tags_ignoriert.json  # Ignorierliste für KI-Tag-Vorschläge (tag_ignorierliste.py)
 #       ├── Vollautomatik-Protokoll.txt  # eine Zeile pro automatisch abgelegtem Dokument
 #       ├── wissen.sqlite     # Wiki von Hand (wissen.py)
+#       ├── Dienst/           # nur mit Ablagedienst auf dem NAS: eigener Index, dienst.log, settings.json
 #       └── dokumenten_manager.log
 #
 # Suffix bewusst OHNE App-Namen: Der Ordner steht direkt neben dem Hauptordner,
@@ -33,13 +35,19 @@ LOG_FILE_NAME = "dokumenten_manager.log"
 TAGS_FILE_NAME = "tags.json"
 INDEX_FILE_NAME = "index.sqlite"
 ALIASE_FILE_NAME = "aliase.json"
+ORDNER_TAGS_FILE_NAME = "ordner_tags.json"     # Tags je Ordner (ordner_tags.py)
 TAGS_IGNORIERT_FILE_NAME = "tags_ignoriert.json"
 DUBLETTEN_GEPRUEFT_FILE_NAME = "dubletten_geprueft.json"
 PAPIERKORB_HERKUNFT_FILE_NAME = "papierkorb_herkunft.json"
 PROTOKOLL_FILE_NAME = "Vollautomatik-Protokoll.txt"
 ZULETZT_BENUTZT_FILE_NAME = "zuletzt_benutzt.json"
 WISSEN_FILE_NAME = "wissen.sqlite"
+# Spiegel der im Wiki ausgeschlossenen Steckbrief-Merkmale für den Dienst, der das Wiki nie öffnet (Etappe 16 Schritt 5a)
+MERKMAL_AUS_FILE_NAME = "steckbrief_ausgeschlossen.json"
 POSTEINGANG_SPERRE_FILE_NAME = "posteingang_sperre.json"
+WIKI_SPERRE_FILE_NAME = "wiki_sperre.json"
+NAS_AUSTAUSCH_FILE_NAME = "nas_austausch.json"
+DIENST_DIR_NAME = "Dienst"
 BENCHMARK_FILE_NAME = "benchmark.json"
 TESSDATA_DIR_NAME = "tessdata"
 
@@ -130,6 +138,11 @@ def aliase_path(master_folder):
     return os.path.join(data_dir(master_folder), ALIASE_FILE_NAME)
 
 
+def ordner_tags_path(master_folder):
+    """Pfad der Ordner-Tags: Peters Tags je Ordner für neue Post (siehe ordner_tags.py)."""
+    return os.path.join(data_dir(master_folder), ORDNER_TAGS_FILE_NAME)
+
+
 def tags_ignoriert_path(master_folder):
     """Pfad der Ignorierliste für KI-Tag-Vorschläge (siehe tag_ignorierliste.py)."""
     return os.path.join(data_dir(master_folder), TAGS_IGNORIERT_FILE_NAME)
@@ -155,6 +168,11 @@ def wissen_path(master_folder):
     return os.path.join(data_dir(master_folder), WISSEN_FILE_NAME)
 
 
+def merkmal_aus_path(master_folder):
+    """Spiegel der ausgeschlossenen Steckbrief-Merkmale (wissen.py) - liest der Dienst statt des Wikis."""
+    return os.path.join(data_dir(master_folder), MERKMAL_AUS_FILE_NAME)
+
+
 def benchmark_path(master_folder):
     """Ergebnisse des Werkzeugs „Benchmark“ (benchmark.py, Etappe 13) - nur Zahlen, Modell- und Kartennamen."""
     return os.path.join(data_dir(master_folder), BENCHMARK_FILE_NAME)
@@ -163,6 +181,23 @@ def benchmark_path(master_folder):
 def posteingang_sperre_path(master_folder):
     """Lebenszeichen der Hintergrund-Automatik im Dienstmodus (posteingang_sperre.py, Etappe 10 Schritt 4)."""
     return os.path.join(data_dir(master_folder), POSTEINGANG_SPERRE_FILE_NAME)
+
+
+def nas_austausch_path(master_folder):
+    """Einrichtung des Austauschs mit dem Dienst auf dem NAS - je Sammlung, nicht in settings.json (Etappe 16
+    Schritt 7c): Eine andere geöffnete Sammlung (etwa KID-Test) hat die Datei nicht und tauscht nichts aus."""
+    return os.path.join(data_dir(master_folder), NAS_AUSTAUSCH_FILE_NAME)
+
+
+def wiki_sperre_path(master_folder):
+    """Wer das Wiki gerade bearbeitet (Rechner, Lebenszeichen; posteingang_sperre.py, Etappe 16 Schritt 5b)."""
+    return os.path.join(data_dir(master_folder), WIKI_SPERRE_FILE_NAME)
+
+
+def dienst_dir(master_folder):
+    """Eigener Bereich des Ablagedienstes ohne Bildschirm (Suchindex, Log, settings.json) - im Daten-Ordner, damit auch er
+    in einem verschlüsselten NAS-Ordner liegt (dienst_ohne_bildschirm.py)."""
+    return os.path.join(data_dir(master_folder), DIENST_DIR_NAME)
 
 
 def protokoll_path(master_folder):
@@ -236,6 +271,89 @@ def tessdata_dir():
     return eingebettet if os.path.isdir(eingebettet) else eigener
 
 
+# Ein Dateisystem, zwei Sichten (Etappe 16): Dieselbe Sammlung sieht Windows ohne Unterschied zwischen Groß- und
+# Kleinschreibung und mit "\\", ein Dienst auf dem NAS (Linux) mit Unterschied und mit "/". os.path.normcase gleicht das
+# nur unter Windows aus - darum vergleicht und sucht die Ablage über die folgenden Helfer, auf jedem System gleich.
+
+MAX_NAMEN_BYTES = 143       # längster Name in einem verschlüsselten Synology-Ordner (eCryptfs), in Byte als UTF-8
+
+
+def pfad_schluessel(pfad):
+    """Vergleichsform eines Pfads (auch relativ zur Sammlung): Schreibweise und Trenner egal; "" bleibt ""."""
+    return posixpath.normpath(pfad.replace("\\", "/")).lower() if pfad else ""
+
+
+def mit_systemtrenner(pfad):
+    """Pfad aus einer gemeinsam genutzten Datei (aliase.json) mit dem Trenner dieses Systems."""
+    return pfad.replace("\\", "/").replace("/", os.sep)
+
+
+def vorhandener_name(ordner, name):
+    """Wie `name` in diesem Ordner wirklich geschrieben ist („allianz“ -> „Allianz“); None, wenn es ihn nicht gibt. Die
+    genaue Schreibweise geht vor. Unter Windows, wo sie egal ist, kommt `name` zurück."""
+    if os.path.lexists(os.path.join(ordner, name)):
+        return name
+    klein = name.lower()
+    try:
+        return min((n for n in os.listdir(ordner) if n.lower() == klein), default=None)
+    except OSError:
+        return None
+
+
+def existiert(pfad):
+    """os.path.exists ohne Rücksicht auf die Schreibweise: Unter Linux liegen „Brief.pdf“ und „brief.pdf“ nebeneinander,
+    über die Windows-Freigabe ist dann nur eine davon zu öffnen."""
+    ordner, name = os.path.split(pfad)
+    return vorhandener_name(ordner, name) is not None
+
+
+def wirklicher_pfad(basis, relativ):
+    """`relativ` unter `basis`, vorhandene Ordner in ihrer wirklichen Schreibweise - damit neben „Allianz“ nie „allianz“
+    entsteht. Was es nicht gibt, bleibt wie angegeben."""
+    pfad = basis
+    for teil in mit_systemtrenner(relativ).split(os.sep):
+        if teil not in ("", "."):
+            pfad = os.path.join(pfad, vorhandener_name(pfad, teil) or teil)
+    return pfad
+
+
+def kuerze_namen(stamm, ende):
+    """stamm + ende, der Stamm so gekürzt, dass der Name in MAX_NAMEN_BYTES passt."""
+    platz = MAX_NAMEN_BYTES - len(ende.encode("utf-8"))
+    if len(stamm.encode("utf-8")) > platz:
+        stamm = stamm.encode("utf-8")[:platz].decode("utf-8", "ignore").rstrip(" .")
+    return stamm + ende
+
+
+def temp_neben(pfad, endung=".tmp"):
+    """Temp-Datei im selben Ordner („Brief.pdf.tmp“), deren Name nie zu lang wird."""
+    ordner, name = os.path.split(pfad)
+    stamm, ext = os.path.splitext(name)
+    return os.path.join(ordner, kuerze_namen(stamm, ext + endung))
+
+
+# Ordner, die NAS oder Windows selbst in einer Freigabe bzw. auf einem Laufwerk anlegen (klein geschrieben): Vorschaubilder
+# und Suchdaten (@eaDir), Papierkörbe, Schnappschüsse. Sie gehören nie zur Sammlung (Etappe 16 Schritt 1).
+SYSTEMORDNER = frozenset((
+    "@eadir", "#recycle", "#snapshot", "@tmp",                  # Synology
+    "@recycle", "@recently-snapshot",                           # QNAP
+    "$recycle.bin", "system volume information", "lost+found",  # Windows, Linux
+))
+
+
+def ist_systemordner(name):
+    """True für einen Ordnernamen aus SYSTEMORDNER, egal in welcher Schreibweise."""
+    return name.lower() in SYSTEMORDNER
+
+
+def begehe(ordner):
+    """os.walk durch die Sammlung ohne Systemordner - jeder Durchgang durch die Sammlung nimmt diesen (Test prüft das).
+    Wie bei os.walk darf der Aufrufer die Unterordner-Liste an Ort und Stelle weiter kürzen."""
+    for wurzel, unterordner, dateien in os.walk(ordner):
+        unterordner[:] = [u for u in unterordner if not ist_systemordner(u)]
+        yield wurzel, unterordner, dateien
+
+
 def is_trash_path(path, master_folder):
     """
     Prüft pfadbasiert, ob eine Datei/ein Ordner im Papierkorb liegt.
@@ -246,8 +364,7 @@ def is_trash_path(path, master_folder):
     if not path or not _master_valid(master_folder):
         return False
     abs_path = os.path.abspath(os.path.join(master_folder, path))
-    trash = trash_dir(master_folder)
-    return os.path.normcase(abs_path).startswith(os.path.normcase(trash))
+    return pfad_schluessel(abs_path).startswith(pfad_schluessel(trash_dir(master_folder)))
 
 
 def migrate_legacy_layout(master_folder):

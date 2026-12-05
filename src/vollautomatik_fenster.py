@@ -7,7 +7,8 @@ der KI gelesen" mit Countdown, "wird einsortiert", Ergebnis) und ZWEI Vorschaubi
 nebeneinander (Nutzerwunsch 04.09.2026): links das zuletzt fertige Dokument samt
 "Abgelegt in…", rechts das gerade verarbeitete mit Countdown — vorher stand unter dem
 Bild des AKTUELLEN Dokuments das Ergebnis des VORIGEN, das las sich wie eine falsche
-Zuordnung.
+Zuordnung. Zieht man das Fenster größer oder maximiert es, wachsen beide Vorschaubilder mit (25.11.2026,
+`vorschau_masse`).
 
 Dokumente nur kurz zeigen (Etappe 10, KONZEPT_DIENSTMODUS F1-F3, Peter 17.11.2026): Vorschaubild, Dateiname,
 Zielordner, neuer Name und Grund eines Dokuments sind höchstens `anzeigedauer` Sekunden zu sehen, gerechnet ab dem
@@ -47,6 +48,8 @@ THUMB_BREITE = 170                 # Breite eines Vorschaubilds in Pixeln
 THUMB_HOEHE = 226                  # Höhe des Vorschaubild-Felds (A4-Verhältnis)
 ANIMATION_MS = 120                 # Drehgeschwindigkeit des Aktivitätsrings
 COUNTDOWN_MS = 500                 # Aktualisierung der Restzeit-Anzeige
+VORSCHAU_DPI = 150                 # einmal scharf rendern (rund 45 ms), beim Vergrößern wird nur noch skaliert
+EINPASSEN_MS = 80                  # Vorschau erst anpassen, wenn das Ziehen am Fensterrand kurz ruht
 MAX_GRUND = 160                    # längere Begründungen werden für die Anzeige gekürzt
 
 # Dokumente nur kurz zeigen (Etappe 10)
@@ -93,6 +96,13 @@ def restzeit(dauer, erst_gesehen, jetzt):
     return max(0.0, dauer - (jetzt - erst_gesehen))
 
 
+def vorschau_masse(breite, hoehe, basis_breite, basis_hoehe):
+    """Größtes Vorschaubild im Seitenverhältnis der Basisgröße, das in `breite` x `hoehe` passt - nie kleiner als die
+    Basisgröße (Peter 25.11.2026: Im großen Fenster blieb die Vorschau klein). :return: (Breite, Höhe)"""
+    faktor = max(1.0, min(breite / basis_breite, hoehe / basis_hoehe))
+    return int(basis_breite * faktor), int(basis_hoehe * faktor)
+
+
 def zaehler_text(abgelegt, unsicher, letzte_runde=None):
     """Zählerzeile ohne Inhalte: „Heute: 3 abgelegt, 1 unsicher · zuletzt nachgesehen 14:32“."""
     text = f"Heute: {abgelegt} abgelegt, {unsicher} unsicher"
@@ -119,6 +129,12 @@ class VollautomatikFenster(tk.Toplevel):
         self._countdown_ende = None
         self._bild = None              # PhotoImage-Referenz (sonst räumt Tk sie weg)
         self._bild_links = None        # dito für die "Zuletzt abgelegt"-Spalte
+        self._quelle = None            # scharf gerendertes Bild dazu - Vorlage fürs Skalieren, wenn das Fenster wächst
+        self._quelle_links = None
+        self._einpassen_id = None
+        self._letzte_groesse = None    # Fenstergröße beim letzten Einpassen
+        self._war_maximiert = False
+        self._fest = 0                 # Höhe von allem außer der Vorschau (größter Wert bei dieser Fenstergröße)
         self._anim_id = None
         self._countdown_id = None
         self._aufgebaut = False        # erst nach der ersten Platzierung darf nachjustiert werden
@@ -134,6 +150,7 @@ class VollautomatikFenster(tk.Toplevel):
         self._breite = self._px(BASIS_BREITE)
         self._thumb_breite = self._px(THUMB_BREITE)
         self._thumb_hoehe = self._px(THUMB_HOEHE)
+        self._basis_thumb = (self._thumb_breite, self._thumb_hoehe)
         umbruch = self._breite - self._px(30)
         rand = self._px(12)
 
@@ -145,37 +162,52 @@ class VollautomatikFenster(tk.Toplevel):
         ttk.Label(kopf, text="Hintergrund-Automatik läuft" if self._dienst else "Vollautomatik ist EINGESCHALTET",
                   font=self._schrift(1, fett=True), wraplength=umbruch - ring).pack(side=tk.LEFT)
 
+        # Vor dem dehnbaren Inhalt: wird das Fenster kleiner gezogen, verliert nicht der Knopf seinen Platz
+        ttk.Button(self, text="Dienst beenden" if self._dienst else "Vollautomatik ausschalten",
+                   command=self._ausschalten).pack(side=tk.BOTTOM, pady=(self._px(6), self._px(10)),
+                                                   ipadx=self._px(6) if self._dienst else 0,
+                                                   ipady=self._px(4) if self._dienst else 0)
+
         self.status_var = tk.StringVar()
-        ttk.Label(self, textvariable=self.status_var, anchor="w", justify=tk.LEFT,
-                  wraplength=umbruch, **self._schrift_kw()).pack(fill=tk.X, padx=rand)
+        zeile_status = ttk.Label(self, textvariable=self.status_var, anchor="w", justify=tk.LEFT,
+                                 wraplength=umbruch, **self._schrift_kw())
+        zeile_status.pack(fill=tk.X, padx=rand)
         # Zähler ohne Inhalte (Etappe 10): steht er still, obwohl Post kam, sieht man das
         self.zaehler_var = tk.StringVar()
-        ttk.Label(self, textvariable=self.zaehler_var, anchor="w", foreground="gray35",
-                  wraplength=umbruch, **self._schrift_kw()).pack(fill=tk.X, padx=rand, pady=(self._px(2), 0))
+        zeile_zaehler = ttk.Label(self, textvariable=self.zaehler_var, anchor="w", foreground="gray35",
+                                  wraplength=umbruch, **self._schrift_kw())
+        zeile_zaehler.pack(fill=tk.X, padx=rand, pady=(self._px(2), 0))
+        self._breite_zeilen = [zeile_status, zeile_zaehler]   # Umbruch folgt der Fensterbreite
 
         # Zwei Spalten (Nutzerwunsch 04.09.2026): LINKS das zuletzt fertige Dokument samt
         # "Abgelegt in…", RECHTS das gerade verarbeitete mit Fortschritt und Countdown -
         # so gehört jede Angabe sichtbar zu IHREM Bild.
         spalten_umbruch = self._thumb_breite + self._px(12)
         mitte = ttk.Frame(self)
-        mitte.pack(fill=tk.X, padx=rand, pady=(self._px(6), 0))
+        mitte.pack(fill=tk.BOTH, expand=True, padx=rand, pady=(self._px(6), 0))
+        self._rahmen, self._spalten_zeilen = [], []
         mitte.columnconfigure(0, weight=1, uniform="spalte")
         mitte.columnconfigure(1, weight=1, uniform="spalte")
 
         def _spalte(spalte_nr, titel):
+            # Ohne Dehnung (sticky nur oben): Titel, Bild und Text bleiben als Block zusammen, in einem breiten Fenster
+            # mittig in ihrer Hälfte
             spalte = ttk.Frame(mitte)
-            spalte.grid(row=0, column=spalte_nr, sticky="new",
+            spalte.grid(row=0, column=spalte_nr, sticky="n",
                         padx=(0, self._px(8)) if spalte_nr == 0 else 0)
             ttk.Label(spalte, text=titel, anchor="center", font=self._schrift(0, fett=True)).pack(fill=tk.X)
             rahmen = tk.Frame(spalte, width=self._thumb_breite + self._px(12),
                               height=self._thumb_hoehe + self._px(8), bg=ui_theme.FARBEN["rand"])
             rahmen.pack(pady=(self._px(2), self._px(2)))
             rahmen.pack_propagate(False)
+            self._rahmen.append(rahmen)
             thumb = tk.Label(rahmen, bg=VORSCHAU_GRUND, anchor="center")
             thumb.pack(fill=tk.BOTH, expand=True, padx=2, pady=2)
             name_var = tk.StringVar()
-            ttk.Label(spalte, textvariable=name_var, anchor="center",
-                      foreground="gray30", wraplength=spalten_umbruch, **self._schrift_kw()).pack(fill=tk.X)
+            name = ttk.Label(spalte, textvariable=name_var, anchor="center",
+                             foreground="gray30", wraplength=spalten_umbruch, **self._schrift_kw())
+            name.pack(fill=tk.X)
+            self._spalten_zeilen.append(name)
             return spalte, thumb, name_var
 
         spalte_links, self._thumb_links, self.links_name_var = _spalte(0, "Zuletzt abgelegt")
@@ -188,6 +220,7 @@ class VollautomatikFenster(tk.Toplevel):
         self._ergebnis_label = ttk.Label(spalte_links, textvariable=self.ergebnis_var, anchor="w",
                                          justify=tk.LEFT, wraplength=spalten_umbruch, **self._schrift_kw())
         self._ergebnis_label.pack(fill=tk.X, pady=(self._px(2), 0))
+        self._spalten_zeilen.append(self._ergebnis_label)
 
         # Fortschritt und Countdown gehören zum Dokument in Arbeit -> rechte Spalte.
         self.fortschritt_var = tk.StringVar()
@@ -197,15 +230,11 @@ class VollautomatikFenster(tk.Toplevel):
         ttk.Label(spalte_rechts, textvariable=self.countdown_var, anchor="center",
                   foreground="gray40", **self._schrift_kw()).pack(fill=tk.X)
 
-        ttk.Button(self, text="Dienst beenden" if self._dienst else "Vollautomatik ausschalten",
-                   command=self._ausschalten).pack(side=tk.BOTTOM, pady=(self._px(6), self._px(10)),
-                                                   ipadx=self._px(6) if self._dienst else 0,
-                                                   ipady=self._px(4) if self._dienst else 0)
-
         self.protocol("WM_DELETE_WINDOW", self._ausschalten)
         self.melde("warten")
         self._zeige_zaehler()
         self._passe_groesse_an(am_mauszeiger=True, ueber_kid=ueber_kid)
+        self.bind("<Configure>", self._groesse_geaendert, add="+")
         self.deiconify()
         # Sichtbar bleiben, aber nichts blockieren: kein grab_set (nicht modal). Nicht hinter dem Hauptfenster
         # verschwinden, sonst glaubt man, es läuft nichts (Nutzerwunsch 31.08.2026). Über ALLEN Programmen nur im
@@ -241,6 +270,8 @@ class VollautomatikFenster(tk.Toplevel):
         """
         if not (am_mauszeiger or self._aufgebaut):
             return          # vor der ersten Platzierung gibt es noch keine gültige Geometrie
+        if not am_mauszeiger:
+            self._passe_vorschau_an()     # erst die Vorschau Platz machen lassen, dann notfalls das Fenster
         self.update_idletasks()
         hoehe = self.winfo_reqheight()
         if am_mauszeiger and self._dienst:
@@ -252,12 +283,68 @@ class VollautomatikFenster(tk.Toplevel):
         elif am_mauszeiger:
             UIUtils.position_near_mouse(self, self._breite, hoehe, ueber_kid=ueber_kid)
             self._aufgebaut = True
-        elif hoehe > self.winfo_height():
+        elif hoehe > self.winfo_height() and not self._maximiert():
+            breite = max(self._breite, self.winfo_width())      # von Hand breiter gezogen bleibt breiter
             # Bezug ist der eigene Ort, nicht die Maus - sonst sprang das Fenster beim Wachsen auf den Monitor,
             # auf dem man gerade in einem anderen Programm arbeitet (Peter 02.11.2026)
-            x, y = UIUtils._begrenzt_auf_monitor(self, self.winfo_x(), self.winfo_y(), self._breite, hoehe,
-                                                 bezug=(self.winfo_x() + self._breite // 2, self.winfo_y() + 10))
-            self.geometry(f"{self._breite}x{hoehe}+{x}+{y}")
+            x, y = UIUtils._begrenzt_auf_monitor(self, self.winfo_x(), self.winfo_y(), breite, hoehe,
+                                                 bezug=(self.winfo_x() + breite // 2, self.winfo_y() + 10))
+            self.geometry(f"{breite}x{hoehe}+{x}+{y}")
+
+    # ------------------------------------------------------------------ Vorschau wächst mit dem Fenster
+    def _maximiert(self):
+        return self.state() == "zoomed"
+
+    def _groesse_geaendert(self, event):
+        """<Configure> feuert bei jedem Pixel und auch für jedes Element im Fenster - erst bei Ruhe einmal anpassen."""
+        if event.widget is not self or (event.width, event.height) == self._letzte_groesse:
+            return
+        if self._einpassen_id:
+            self.after_cancel(self._einpassen_id)
+        self._einpassen_id = self.after(EINPASSEN_MS, self._einpassen)
+
+    def _einpassen(self):
+        self._einpassen_id = None
+        if not self.winfo_exists():
+            return
+        maximiert = self._maximiert()
+        self._passe_vorschau_an()
+        if self._war_maximiert and not maximiert:
+            self._passe_groesse_an()      # im großen Fenster kam Text dazu, für den das alte kleine zu niedrig ist
+        self._war_maximiert = maximiert
+
+    def _passe_vorschau_an(self):
+        """Beide Vorschaubilder so groß, wie das Fenster nach Abzug der Texte zulässt, nie kleiner als die Basisgröße."""
+        if not self._aufgebaut or self.state() not in ("normal", "zoomed"):
+            return                        # verborgen oder minimiert: die Maße sagen nichts
+        groesse = (self.winfo_width(), self.winfo_height())
+        if groesse != self._letzte_groesse:
+            self._letzte_groesse, self._fest = groesse, 0
+        for zeile in self._breite_zeilen:
+            zeile.configure(wraplength=groesse[0] - self._px(30))
+        spalte = (groesse[0] - 2 * self._px(12)) // 2 - self._px(8) - self._px(12)
+        vorher = (self._thumb_breite, self._thumb_hoehe)
+        for _ in range(4):                # ein kleineres Bild bricht den Text darunter schmaler um, der wird dann höher
+            self.update_idletasks()
+            # Der größte Textbedarf bei dieser Fenstergröße zählt: sonst spränge die Vorschau mit jedem kurzen oder
+            # langen Ergebnistext auf und ab
+            self._fest = max(self._fest, self.winfo_reqheight() - self._thumb_hoehe)
+            neu = vorschau_masse(spalte, groesse[1] - self._fest, *self._basis_thumb)
+            if neu == (self._thumb_breite, self._thumb_hoehe):
+                break
+            self._thumb_breite, self._thumb_hoehe = neu
+            for rahmen in self._rahmen:
+                rahmen.configure(width=neu[0] + self._px(12), height=neu[1] + self._px(8))
+            for zeile in self._spalten_zeilen:
+                zeile.configure(wraplength=neu[0] + self._px(12))
+        if vorher == (self._thumb_breite, self._thumb_hoehe):
+            return
+        if self._quelle is not None:
+            self._bild = self._skaliert(self._quelle)
+            self._thumb.config(image=self._bild)
+        if self._quelle_links is not None:
+            self._bild_links = self._skaliert(self._quelle_links)
+            self._thumb_links.config(image=self._bild_links)
 
     # ------------------------------------------------------------------ Zustände
     def melde(self, ereignis, pfad=None, nummer=None, gesamt=None, schaetzung=None, text=None,
@@ -306,21 +393,35 @@ class VollautomatikFenster(tk.Toplevel):
             self.fortschritt_var.set("")
             self._countdown_ende = None
             self.countdown_var.set("")
-        elif ereignis == "server_weg":
-            self.status_var.set("KI-Server nicht erreichbar – Dokumente bleiben im Posteingang. "
-                                "Nächster Versuch in ca. 1 Minute.")
-            self.fortschritt_var.set("")
+        elif ereignis == "texterkennung":
+            # Etappe 16 Schritt 5: Scan ohne lesbare Textebene - der Dienst ergänzt sie vor der Ablage
+            self.status_var.set("Texterkennung: Das Dokument hat keinen lesbaren Text, KID ergänzt ihn…")
+            if nummer and gesamt:
+                self.fortschritt_var.set(f"Dokument {nummer} von {gesamt}")
             self._countdown_ende = None
             self.countdown_var.set("")
-        elif ereignis == "gpu_weg":
-            # FALLSTRICKE #67: Server erreichbar, aber ohne Grafikkarte - jeder Aufruf
-            # würde Minuten dauern. Pausieren und den Menschen auf den Server verweisen.
-            self.status_var.set("KI-Server rechnet ohne Grafikkarte (viel zu langsam) – Dokumente bleiben "
-                                "im Posteingang. Bitte den Server prüfen (nvidia-smi, ggf. VM neu starten). "
-                                "Nächster Versuch in ca. 1 Minute.")
-            self.fortschritt_var.set(details or "")
+            self._zeige_dokument(pfad)
+        elif ereignis in ("server_weg", "server_wecken", "gpu_weg"):
+            if ereignis == "server_weg":
+                self.status_var.set("KI-Server nicht erreichbar – Dokumente bleiben im Posteingang. "
+                                    "Nächster Versuch in ca. 1 Minute.")
+            elif ereignis == "server_wecken":
+                # Etappe 16 Schritt 4: Der Dienst hat den schlafenden KI-Server per Wake-on-LAN geweckt
+                self.status_var.set("KI-Server schläft – Weck-Signal gesendet, warte bis zu 5 Minuten. "
+                                    "Die Dokumente bleiben so lange im Posteingang.")
+            else:
+                # FALLSTRICKE #67: Server erreichbar, aber ohne Grafikkarte - jeder Aufruf
+                # würde Minuten dauern. Pausieren und den Menschen auf den Server verweisen.
+                self.status_var.set("KI-Server rechnet ohne Grafikkarte (viel zu langsam) – Dokumente bleiben "
+                                    "im Posteingang. Bitte den Server prüfen (nvidia-smi, ggf. VM neu starten). "
+                                    "Nächster Versuch in ca. 1 Minute.")
+            wartend = f"{gesamt} Dokument(e) warten im Posteingang" if gesamt else ""
+            self.fortschritt_var.set(" – ".join(t for t in (wartend, details or "") if t))
             self._countdown_ende = None
             self.countdown_var.set("")
+            if pfad:
+                # Peter 26.11.2026: die wartende Post schon zeigen, nicht erst wenn der KI-Server da ist
+                self._zeige_dokument(pfad)
         # Jeder Text kann mehrzeilig werden (lange Dateinamen, große Schrift) — Fenster
         # danach auf die benötigte Höhe nachziehen, damit nichts unten abgeschnitten wird.
         self._passe_groesse_an()
@@ -359,6 +460,7 @@ class VollautomatikFenster(tk.Toplevel):
         self._ausblenden_ids.pop("rechts", None)
         if not self.winfo_exists():
             return
+        self._bild = self._quelle = None       # sonst brächte das nächste Vergrößern des Fensters das Dokument zurück
         self.doku_var.set("")
         self._thumb.config(image="", text="in Arbeit" if self._pfad_rechts else "", bg=AUSGEBLENDET_FARBE,
                            font=self._schrift(2, fett=True))
@@ -370,7 +472,7 @@ class VollautomatikFenster(tk.Toplevel):
             return
         if sicher is None:
             sicher = self._links_sicher
-        self._bild_links = None
+        self._bild_links = self._quelle_links = None
         self.links_name_var.set("")
         self._thumb_links.config(image="", text="✓ abgelegt" if sicher else "⚠ unsicher", bg=AUSGEBLENDET_FARBE,
                                  fg="#2f7d32" if sicher else "#b06000", font=self._schrift(2, fett=True))
@@ -389,35 +491,39 @@ class VollautomatikFenster(tk.Toplevel):
 
     # ------------------------------------------------------------------ Vorschaubilder
     def _render(self, pfad):
-        png = PDFHandler.render_page_png(pfad, dpi=int(40 * self._skalierung))
-        bild = Image.open(io.BytesIO(png))
+        bild = Image.open(io.BytesIO(PDFHandler.render_page_png(pfad, dpi=VORSCHAU_DPI)))
+        bild.load()
+        return bild
+
+    def _skaliert(self, bild):
         faktor = min(self._thumb_breite / bild.width, self._thumb_hoehe / bild.height)
         bild = bild.resize((max(1, int(bild.width * faktor)), max(1, int(bild.height * faktor))))
         return ImageTk.PhotoImage(bild)
 
     def _zeige_dokument(self, pfad):
         """Vorschaubild des gerade bearbeiteten Dokuments — mit pfad=None wird das Feld geleert."""
-        self._pfad_rechts = pfad
+        bisher, self._pfad_rechts = self._pfad_rechts, pfad
         if not pfad:
             self._plane_ausblenden("rechts", None, None)
-            self._bild = None
+            self._bild = self._quelle = None
             self.doku_var.set("")
             self._thumb.config(image="", text="", bg=VORSCHAU_GRUND, font="TkDefaultFont")
             return
         rest = self._rest(pfad)
         if rest == 0:
-            self._bild = None
             self._blende_rechts_aus()
             return
         self.doku_var.set(os.path.basename(pfad))
         self._thumb.config(bg=VORSCHAU_GRUND, font="TkDefaultFont")
         self._plane_ausblenden("rechts", rest, self._blende_rechts_aus)
-        if not HAS_PIL:
-            return
+        if not HAS_PIL or (pfad == bisher and self._quelle is not None):
+            return     # dasselbe Dokument schon im Bild (wartende Post meldet sich alle 10 s) - nicht neu rendern
         try:
-            self._bild = self._render(pfad)
+            self._quelle = self._render(pfad)
+            self._bild = self._skaliert(self._quelle)
             self._thumb.config(image=self._bild, text="")
         except Exception:
+            self._bild = self._quelle = None
             self._thumb.config(image="", text="(keine Vorschau)")
 
     def _uebernimm_links(self, pfad, ziel, grund):
@@ -441,13 +547,15 @@ class VollautomatikFenster(tk.Toplevel):
             return
         self._thumb_links.config(bg=VORSCHAU_GRUND, fg="black", font="TkDefaultFont")
         if self._bild is not None:
-            self._bild_links = self._bild
+            self._bild_links, self._quelle_links = self._bild, self._quelle
             self._thumb_links.config(image=self._bild_links, text="")
         elif pfad and HAS_PIL:
             try:
-                self._bild_links = self._render(pfad)
+                self._quelle_links = self._render(pfad)
+                self._bild_links = self._skaliert(self._quelle_links)
                 self._thumb_links.config(image=self._bild_links, text="")
             except Exception:
+                self._bild_links = self._quelle_links = None
                 self._thumb_links.config(image="", text="(keine Vorschau)")
         self.links_name_var.set(self.doku_var.get() or os.path.basename(pfad or ""))
         self._zeige_ergebnis(ziel, grund)
@@ -495,13 +603,13 @@ class VollautomatikFenster(tk.Toplevel):
     # ------------------------------------------------------------------ Aus
     def destroy(self):
         """Laufende Timer abbestellen — sonst meldet Tk nach dem Schließen 'invalid command name'."""
-        for kennung in [self._anim_id, self._countdown_id] + list(self._ausblenden_ids.values()):
+        for kennung in [self._anim_id, self._countdown_id, self._einpassen_id] + list(self._ausblenden_ids.values()):
             if kennung:
                 try:
                     self.after_cancel(kennung)
                 except Exception:
                     pass
-        self._anim_id = self._countdown_id = None
+        self._anim_id = self._countdown_id = self._einpassen_id = None
         self._ausblenden_ids = {}
         super().destroy()
 

@@ -3,6 +3,7 @@ import unittest
 from unittest.mock import MagicMock, patch
 
 from save_manager import SaveManager, datum_zum_mitspeichern
+from tests import plattform
 
 
 class TestPerformAutosave(unittest.TestCase):
@@ -10,8 +11,8 @@ class TestPerformAutosave(unittest.TestCase):
 
     def setUp(self):
         self.mock_app = MagicMock()
-        self.mock_app.current_preview_path = r"C:\KID\Ordner\doc.pdf"
-        self.mock_app.master_folder = r"C:\KID"
+        self.mock_app.current_preview_path = plattform.pfad(r"C:\KID\Ordner\doc.pdf")
+        self.mock_app.master_folder = plattform.pfad(r"C:\KID")
         self.mock_app.entry_title.get.return_value = "Titel"
         self.mock_app.entry_tags.get.return_value = "TagA, TagB"
         self.mock_app.tree_files.get_children.return_value = []
@@ -113,7 +114,7 @@ class TestPerformAutosave(unittest.TestCase):
         self.mock_app.datum_feld = {"pfad": self.mock_app.current_preview_path, "gespeichert": "", "notbehelf": None}
         self.mock_app.date_entry.get.return_value = "2025-01-31"
         self.mock_app.tree_files.get_children.return_value = ["i1"]
-        self.mock_app.tree_files.item.return_value = ["28.10.2026", "", "---", "", r"Ordner\doc.pdf"]
+        self.mock_app.tree_files.item.return_value = ["28.10.2026", "", "---", "", plattform.pfad(r"Ordner\doc.pdf")]
         self.manager._perform_autosave()
         self.assertEqual(mock_save.call_args.kwargs.get("datum"), "2025-01-31")
         self.assertEqual(self.mock_app.datum_feld["gespeichert"], "2025-01-31")
@@ -121,20 +122,29 @@ class TestPerformAutosave(unittest.TestCase):
         zeile = self.mock_app.tree_files.item.call_args_list[-1].kwargs["values"]
         self.assertEqual(zeile[0], "31.01.2025")
 
+    @patch("save_manager.PDFHandler.save_metadata", return_value=(True, ""))
+    def test_platzhalter_datum_bleibt_orange(self, mock_save):
+        """04.12.2026: das Platzhalter-Datum für „unbekannt“ (Einstellung) bleibt nach dem Speichern orange."""
+        self.mock_app.config.get.side_effect = lambda k, d=None: "1900-01-01" if k == "platzhalter_datum" else d
+        self.mock_app.datum_feld = {"pfad": self.mock_app.current_preview_path, "gespeichert": "", "notbehelf": None}
+        self.mock_app.date_entry.get.return_value = "1900-01-01"
+        self.manager._perform_autosave()
+        self.mock_app.setze_datum_stil.assert_called_with(vermutet=True)
+
 
 class TestDatumBeimVerlassen(unittest.TestCase):
     """Peter 28.10.2026: Mit Auto-Save genügt Anklicken und Weiterklicken, um das vermutete Datum zu speichern."""
 
-    ALT = r"C:\KID\A\konto.pdf"
+    ALT = plattform.pfad(r"C:\KID\A\konto.pdf")
 
     def setUp(self):
         self.app = MagicMock()
-        self.app.master_folder = r"C:\KID"
+        self.app.master_folder = plattform.pfad(r"C:\KID")
         self.app.autosave_var.get.return_value = True
         self.app.datum_feld = {"pfad": self.ALT, "gespeichert": "", "notbehelf": None}
         self.app.date_entry.get.return_value = "2025-01-31"
         self.app.tree_files.get_children.return_value = ["i1"]
-        self.app.tree_files.item.return_value = ["31.01.2025", "Konto", "---", "konto.pdf", r"A\konto.pdf"]
+        self.app.tree_files.item.return_value = ["31.01.2025", "Konto", "---", "konto.pdf", plattform.pfad(r"A\konto.pdf")]
         self.manager = SaveManager(self.app)
         for ziel in ("save_manager.os.path.exists",):
             patcher = patch(ziel, return_value=True)
@@ -143,7 +153,7 @@ class TestDatumBeimVerlassen(unittest.TestCase):
 
     @patch("save_manager.PDFHandler.write_custom_metadata", return_value=True)
     def test_wechsel_speichert_vermutetes_datum(self, mock_schreib):
-        self.manager.datum_beim_verlassen(r"C:\KID\A\anderes.pdf")
+        self.manager.datum_beim_verlassen(plattform.pfad(r"C:\KID\A\anderes.pdf"))
         mock_schreib.assert_called_once_with(self.ALT, {"KID_DokumentenDatum": "2025-01-31"}, still=True)
         self.assertEqual(self.app.datum_feld["gespeichert"], "2025-01-31")
         self.app.aktualisiere_datumszeile.assert_called_once_with("i1", "2025-01-31")
@@ -151,21 +161,21 @@ class TestDatumBeimVerlassen(unittest.TestCase):
     @patch("save_manager.PDFHandler.write_custom_metadata", return_value=True)
     def test_dasselbe_dokument_wieder_ausgewaehlt_ist_kein_wechsel(self, mock_schreib):
         """Neuaufbau der Liste (Watchdog, Speichern) wählt dasselbe Dokument erneut aus."""
-        self.manager.datum_beim_verlassen("C:/KID/A/konto.pdf")
+        self.manager.datum_beim_verlassen(plattform.pfad("C:/KID/A/konto.pdf"))
         mock_schreib.assert_not_called()
 
     @patch("save_manager.PDFHandler.write_custom_metadata", return_value=True)
     def test_ohne_auto_save_nichts(self, mock_schreib):
         self.app.autosave_var.get.return_value = False
-        self.manager.datum_beim_verlassen(r"C:\KID\A\anderes.pdf")
+        self.manager.datum_beim_verlassen(plattform.pfad(r"C:\KID\A\anderes.pdf"))
         mock_schreib.assert_not_called()
 
     @patch("save_manager.PDFHandler.write_custom_metadata", return_value=True)
     def test_datei_datum_und_schon_gespeichertes_nie(self, mock_schreib):
         self.app.datum_feld["notbehelf"] = "2025-01-31"
-        self.manager.datum_beim_verlassen(r"C:\KID\A\anderes.pdf")
+        self.manager.datum_beim_verlassen(plattform.pfad(r"C:\KID\A\anderes.pdf"))
         self.app.datum_feld.update(notbehelf=None, gespeichert="2025-01-31")
-        self.manager.datum_beim_verlassen(r"C:\KID\A\anderes.pdf")
+        self.manager.datum_beim_verlassen(plattform.pfad(r"C:\KID\A\anderes.pdf"))
         mock_schreib.assert_not_called()
 
 
@@ -183,26 +193,26 @@ class TestKennungBeimAnklicken(unittest.TestCase):
     @patch("save_manager.PDFHandler.ensure_kid_id", return_value="K7M4-Q2XP")
     @patch("save_manager.PDFHandler.get_metadata", return_value={"KID_ID": ""})
     def test_fehlende_id_wird_vergeben(self, _meta, mock_id):
-        self.manager.kennung_beim_anklicken("C:/KID/brief.pdf")
-        mock_id.assert_called_once_with("C:/KID/brief.pdf")
+        self.manager.kennung_beim_anklicken(plattform.pfad("C:/KID/brief.pdf"))
+        mock_id.assert_called_once_with(plattform.pfad("C:/KID/brief.pdf"))
 
     @patch("save_manager.PDFHandler.ensure_kid_id")
     @patch("save_manager.PDFHandler.get_metadata", return_value={"KID_ID": "K7M4-Q2XP"})
     def test_vorhandene_id_schreibt_nichts(self, _meta, mock_id):
-        self.manager.kennung_beim_anklicken("C:/KID/brief.pdf")
+        self.manager.kennung_beim_anklicken(plattform.pfad("C:/KID/brief.pdf"))
         mock_id.assert_not_called()
 
     @patch("save_manager.PDFHandler.ensure_kid_id")
     @patch("save_manager.PDFHandler.get_metadata", return_value={"KID_ID": ""})
     def test_ohne_auto_save_oder_kein_pdf_nichts(self, _meta, mock_id):
-        self.manager.kennung_beim_anklicken("C:/KID/notiz.txt")
+        self.manager.kennung_beim_anklicken(plattform.pfad("C:/KID/notiz.txt"))
         self.app.autosave_var.get.return_value = False
-        self.manager.kennung_beim_anklicken("C:/KID/brief.pdf")
+        self.manager.kennung_beim_anklicken(plattform.pfad("C:/KID/brief.pdf"))
         mock_id.assert_not_called()
 
 
 class TestDatumZumMitspeichern(unittest.TestCase):
-    PFAD = r"C:\KID\doc.pdf"
+    PFAD = plattform.pfad(r"C:\KID\doc.pdf")
 
     def feld(self, gespeichert="", notbehelf=None, pfad=PFAD):
         return {"pfad": pfad, "gespeichert": gespeichert, "notbehelf": notbehelf}
@@ -221,12 +231,12 @@ class TestDatumZumMitspeichern(unittest.TestCase):
 
     def test_feld_eines_anderen_dokuments_nie(self):
         """Mehrfachauswahl/Dokumentwechsel: das Datumsfeld gehört nur dem angezeigten Dokument."""
-        self.assertIsNone(datum_zum_mitspeichern(self.feld(pfad=r"C:\KID\anderes.pdf"), self.PFAD, "2025-01-31"))
+        self.assertIsNone(datum_zum_mitspeichern(self.feld(pfad=plattform.pfad(r"C:\KID\anderes.pdf")), self.PFAD, "2025-01-31"))
         self.assertIsNone(datum_zum_mitspeichern(None, self.PFAD, "2025-01-31"))
 
     def test_schreibweise_des_pfads_egal(self):
         """Die Vorschau merkt Pfade mit gemischten Schrägstrichen, save_selected baut den Pfad aus Hauptordner + relativem Pfad."""
-        self.assertEqual(datum_zum_mitspeichern(self.feld(pfad="C:/KID/doc.pdf"), self.PFAD, "2025-01-31"), "2025-01-31")
+        self.assertEqual(datum_zum_mitspeichern(self.feld(pfad=plattform.pfad("C:/KID/doc.pdf")), self.PFAD, "2025-01-31"), "2025-01-31")
 
     def test_ungueltiges_datum_nie(self):
         self.assertIsNone(datum_zum_mitspeichern(self.feld(), self.PFAD, "31.13.2025"))
@@ -257,13 +267,13 @@ class TestErgaenzeTagsFuerAuswahl(unittest.TestCase):
         "i2": ("", "SEPA", "---", "b.pdf", "b.pdf"),
     }
     META = {
-        r"C:\KID\a.pdf": {"title": "Grundsteuerbescheid", "keywords": "Grundsteuer, Werner Mustermann"},
-        r"C:\KID\b.pdf": {"title": "SEPA", "keywords": ""},
+        plattform.pfad(r"C:\KID\a.pdf"): {"title": "Grundsteuerbescheid", "keywords": "Grundsteuer, Werner Mustermann"},
+        plattform.pfad(r"C:\KID\b.pdf"): {"title": "SEPA", "keywords": ""},
     }
 
     def setUp(self):
         self.mock_app = MagicMock()
-        self.mock_app.master_folder = r"C:\KID"
+        self.mock_app.master_folder = plattform.pfad(r"C:\KID")
         self.mock_app.tree_files.selection.return_value = ("i1", "i2")
         self.mock_app.tree_files.item.side_effect = lambda iid, key=None: self.ZEILEN[iid]
         self.mock_app.tree_files.get_children.return_value = []
@@ -279,16 +289,16 @@ class TestErgaenzeTagsFuerAuswahl(unittest.TestCase):
         with meta, save as mock_save:
             self.assertEqual(self.manager.ergaenze_tags_fuer_auswahl(["Steuer"]), 2)
         geschrieben = {aufruf.args[0]: aufruf.args[1:] for aufruf in mock_save.call_args_list}
-        self.assertEqual(geschrieben[r"C:\KID\a.pdf"],
+        self.assertEqual(geschrieben[plattform.pfad(r"C:\KID\a.pdf")],
                          ("Grundsteuerbescheid", "Grundsteuer, Werner Mustermann, Steuer"))
-        self.assertEqual(geschrieben[r"C:\KID\b.pdf"], ("SEPA", "Steuer"))
+        self.assertEqual(geschrieben[plattform.pfad(r"C:\KID\b.pdf")], ("SEPA", "Steuer"))
 
     def test_vorhandenes_tag_wird_nicht_verdoppelt(self):
         meta, save = self._patches()
         with meta, save as mock_save:
             # "Grundsteuer" hat nur a.pdf - b.pdf bekommt es, a.pdf bleibt unberuehrt
             self.assertEqual(self.manager.ergaenze_tags_fuer_auswahl(["grundsteuer"]), 1)
-        self.assertEqual([aufruf.args[0] for aufruf in mock_save.call_args_list], [r"C:\KID\b.pdf"])
+        self.assertEqual([aufruf.args[0] for aufruf in mock_save.call_args_list], [plattform.pfad(r"C:\KID\b.pdf")])
 
     def test_entfernen_zieht_das_tag_ab(self):
         meta, save = self._patches()

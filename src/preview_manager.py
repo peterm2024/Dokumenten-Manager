@@ -6,6 +6,7 @@ import aktivitaet
 from tkinter import ttk
 from PIL import Image, ImageDraw, ImageTk
 
+from dokument_eigenschaften import EINSTELLUNG_PLATZHALTER, ist_platzhalter_datum
 from pdf_handler import PDFHandler
 from search_manager import SearchManager
 from ui_utils import UIUtils
@@ -102,6 +103,31 @@ def scrolleiste_soll_sichtbar_sein(sichtbar, inhalt_hoehe, canvas_hoehe, auto_fi
     return inhalt_hoehe > canvas_hoehe
 
 
+# settings.json: Zoom, den „ganze Seite einpassen“ zuletzt gesetzt hat. Steht custom_zoom noch darauf, gilt der Modus
+# weiter und jede geblätterte Seite wird wieder eingepasst (PreviewManager._ganze_seite_aktiv).
+EINSTELLUNG_GANZE_SEITE = "vorschau_ganze_seite"
+
+
+def seite_einpassen(seite_breite, seite_hoehe, ansicht_breite, ansicht_hoehe, rand, platz_rechts, maximiert):
+    """
+    „Ganze Seite einpassen“ (Doppelklick auf den rechten Greifer, Peter 05.12.2026, FALLSTRICKE #161): liefert
+    (zoom, Breite der Ansicht danach) oder None. Der Greifer bleibt immer stehen.
+    - Maximiert: Die Ansicht bleibt, wie sie ist; die Seite passt nach Höhe UND Breite hinein (Hochformat mit grauem
+      Rand seitlich).
+    - Im Fenster: Die Ansicht wird - über die Fensterbreite nach rechts - genau so breit wie die Seite bei voller
+      Höhe, auch schmaler. Höchstens bis zum rechten Rand des Bildschirms (`platz_rechts` = Pixel zwischen Fenster
+      und Rand); reicht der nicht, gibt die Breite den Zoom vor.
+    `rand` = Rand und Schatten zusammen (je Richtung). Zoom 0,1 bis 5,0 (RAM-Schutz wie beim Strg+Mausrad).
+    """
+    if seite_breite <= 0 or seite_hoehe <= 0:
+        return None
+    max_breite = ansicht_breite if maximiert else ansicht_breite + max(0, platz_rechts)
+    zoom = max(0.1, min(5.0, (ansicht_hoehe - rand) / seite_hoehe, (max_breite - rand) / seite_breite))
+    if maximiert:
+        return zoom, ansicht_breite
+    return zoom, int(seite_breite * zoom) + 1 + rand
+
+
 class PreviewManager:
     # Sichtbarer Hintergrund-Rand um die gerenderte Seite (Pixel)
     PAGE_MARGIN = 24
@@ -118,6 +144,10 @@ class PreviewManager:
         
         # Performance-Cache
         self._last_rendered_state = None  
+
+        # Steckbrief-Merkmal, das im Dokument markiert wird (Wiki „Ablageordner“, Einschub B): (Pfad-Schlüssel, Art,
+        # Wert) - gilt nur für dieses eine Dokument
+        self.merkmal = None
 
         # Für Smart-Scroll und Animationen
         self._edge_reached = False
@@ -201,11 +231,17 @@ class PreviewManager:
         # Dokument springt die Vorschau auf die erste Seite mit Fundstelle (Nutzerwunsch
         # 11.09.2026: „da hätte ich gerne gewusst, wo das im Dokument steht").
         suchbegriffe = self._aktive_suchbegriffe()
+        merkmal = self._merkmal_fuer(current_path)
 
         if is_new_doc:
             self.current_page = 0
             self._treffer_seite = None
-            if suchbegriffe:
+            self._merkmal_seite = None
+            if merkmal:                                  # Merkmal aus dem Wiki geht vor: dafür wurde es gezeigt
+                self._merkmal_seite = PDFHandler.finde_merkmal_seite(current_path, *merkmal)
+                if self._merkmal_seite is not None:
+                    self.current_page = self._merkmal_seite
+            elif suchbegriffe:
                 self._treffer_seite = PDFHandler.finde_treffer_seite(
                     current_path, suchbegriffe, SearchManager.begriff_matcher)
                 if self._treffer_seite is not None:
@@ -223,7 +259,10 @@ class PreviewManager:
 
                 if saved_date:
                     self.app.date_entry.insert(0, saved_date)
-                    self.app.setze_datum_stil(vermutet=False)
+                    # Platzhalter für „Datum unbekannt“ (Einstellung, 04.12.2026): orange wie ein vermutetes Datum,
+                    # gespeichert ist es schon - beim Weiterklicken wird nichts geschrieben (datum_zum_mitspeichern)
+                    self.app.setze_datum_stil(vermutet=ist_platzhalter_datum(
+                        saved_date, self.app.config.get(EINSTELLUNG_PLATZHALTER, "")))
                 else:
                     suggested_date = PDFHandler.suggest_document_date(current_path)
                     if not suggested_date:
@@ -256,9 +295,19 @@ class PreviewManager:
                                     self.app.date_entry.icursor(tk.END)
                             self.app.root.after(250, focus_and_select)
 
+        # „Ganze Seite“ gilt auch für geblätterte Seiten und neue Dokumente (Peter 05.12.2026): vor dem Zeichnen auf
+        # die neue Seite einpassen, damit nur einmal gezeichnet wird - in die vorhandene Fläche, die Fensterbreite
+        # ändert nur der Doppelklick. „Seitenbreite“ (ohne festen Zoom) folgt der gezeigten Seite schon in
+        # get_preview_image.
+        if self._ganze_seite_aktiv() and getattr(self, "_eingepasst_fuer", None) != (current_path, self.current_page):
+            self._eingepasst_fuer = (current_path, self.current_page)
+            groesse = PDFHandler.seitengroesse(current_path, self.current_page)
+            if groesse:
+                self._ganze_seite_einpassen(*groesse, fenster_anpassen=False)
+
         # --- Cache-Check für massiven Performance-Boost ---
         current_zoom = getattr(self.app, 'custom_zoom', None)
-        current_state = (current_path, self.current_page, current_zoom, display_width, tuple(suchbegriffe))
+        current_state = (current_path, self.current_page, current_zoom, display_width, tuple(suchbegriffe), merkmal)
         
         if getattr(self, '_last_rendered_state', None) == current_state:
             return  
@@ -273,6 +322,7 @@ class PreviewManager:
             highlight_date = PDFHandler.normalize_date_input(self.app.date_entry.get())
 
         treffer_boxen = []
+        merkmal_boxen = []
         with aktivitaet.phase(f"Vorschau wird gezeichnet: {os.path.basename(current_path)}…"):
             result = PDFHandler.get_preview_image(
                 current_path,
@@ -283,7 +333,9 @@ class PreviewManager:
                 highlight_date=highlight_date,
                 highlight_terms=suchbegriffe,
                 matcher_fuer=SearchManager.begriff_matcher,
-                treffer_boxen=treffer_boxen
+                treffer_boxen=treffer_boxen,
+                merkmal=merkmal,
+                merkmal_boxen=merkmal_boxen
             )
 
         if result:
@@ -325,6 +377,7 @@ class PreviewManager:
             title_text = f"{filename} (Seite {self.current_page + 1} von {self.total_pages}) - {zoom_pct}%"
             title_text += self.treffer_hinweis(suchbegriffe, len(treffer_boxen),
                                                getattr(self, '_treffer_seite', None))
+            title_text += self.merkmal_hinweis(merkmal, len(merkmal_boxen), getattr(self, '_merkmal_seite', None))
             self.setze_vorschau_info(title_text)
         else:
             # get_preview_image liefert None z.B. bei passwortgeschützten oder
@@ -337,6 +390,50 @@ class PreviewManager:
             c.delete("all")
             c.config(scrollregion=(0, 0, 0, 0))
             self.setze_vorschau_info(f"{os.path.basename(current_path)} - Keine Vorschau verfügbar")
+
+    # ==========================================
+    # STECKBRIEF-MERKMAL MARKIEREN (Wiki „Ablageordner“, Einschub B)
+    # ==========================================
+    @staticmethod
+    def _pfad_schluessel(pfad):
+        return os.path.normcase(os.path.abspath(pfad))
+
+    def _merkmal_fuer(self, pfad):
+        """(Art, Wert), wenn für dieses Dokument ein Merkmal markiert werden soll, sonst None."""
+        if self.merkmal and pfad and self.merkmal[0] == self._pfad_schluessel(pfad):
+            return self.merkmal[1:]
+        return None
+
+    def markiere_merkmal(self, pfad=None, art=None, wert=None):
+        """
+        Merkmal `wert` (Art `art`) im Dokument `pfad` markieren und auf seine Seite springen - ohne Argumente: keine
+        Markierung mehr. Ist das Dokument schon in der Vorschau, wird gleich neu gezeichnet; sonst beim Anzeigen.
+        """
+        alt = self.merkmal
+        self.merkmal = (self._pfad_schluessel(pfad), art, wert) if pfad and art and wert else None
+        aktuell = getattr(self.app, 'current_preview_path', None)
+        if self.merkmal == alt or not aktuell:
+            return
+        betroffen = {m[0] for m in (alt, self.merkmal) if m}
+        if self._pfad_schluessel(aktuell) not in betroffen:
+            return
+        if self.merkmal and self.merkmal[0] == self._pfad_schluessel(aktuell):
+            self._merkmal_seite = PDFHandler.finde_merkmal_seite(aktuell, art, wert)
+            if self._merkmal_seite is not None:
+                self.current_page = self._merkmal_seite
+        self._last_rendered_state = None
+        self.update_preview()
+
+    @staticmethod
+    def merkmal_hinweis(merkmal, anzahl_auf_seite, merkmal_seite):
+        """Zusatz für die Titelzeile, solange ein Steckbrief-Merkmal markiert wird."""
+        if not merkmal:
+            return ""
+        if anzahl_auf_seite:
+            return f" - Merkmal „{merkmal[1]}\" markiert"
+        if merkmal_seite is not None:
+            return f" - Merkmal „{merkmal[1]}\" auf Seite {merkmal_seite + 1}"
+        return f" - Merkmal „{merkmal[1]}\" nicht im Seitentext gefunden"
 
     def _aktive_suchbegriffe(self):
         sm = getattr(self.app, 'search_manager', None)
@@ -869,37 +966,95 @@ class PreviewManager:
 
     def passe_seite_ein(self):
         """
-        'Seite einpassen' (Nutzerwunsch 03.09.2026): Zoom so wählen, dass die GANZE Seite
-        in die Höhe der Ansicht passt, und den rechten Greifer exakt auf die dafür nötige
-        Breite ziehen - ganze Seite bei minimalem grauen Rand, die Bildlaufleiste
-        verschwindet dann von selbst (siehe _passe_scrollleiste_an).
-        Rechnet über das zuletzt gerenderte Bild (Bildgröße / letzter Zoom = Seitengröße
-        in Punkten) und hält die RAM-Schutzgrenzen des Zooms ein (custom_zoom nie > 5.0).
+        'Ganze Seite einpassen' (Nutzerwunsch 03.09.2026, seit 05.12.2026 ohne Greifer-Sprung): die GANZE Seite ohne
+        Scrollen zeigen. Maximiert bleibt alles stehen und die Seite passt in die Fläche; im Fenster ändert sich die
+        Fensterbreite nach rechts, bis die Ansicht so breit ist wie die Seite - höchstens bis zum Bildschirmrand
+        (Rechnung in `seite_einpassen`). Vorher rückte der Greifer, bei Querformat weit nach links, und drückte
+        Liste und Eigenschaften zusammen (FALLSTRICKE #161).
+        Rechnet über das zuletzt gerenderte Bild (Bildgröße / letzter Zoom = Seitengröße in Punkten), custom_zoom
+        nie > 5.0.
         """
         photo = getattr(self.app, "photo_preview", None)
         zoom_pct = getattr(self.app, "last_zoom_pct", 0)
         if photo is None or not zoom_pct:
             return
-        alt = zoom_pct / 100.0
-        seite_breite = photo.width() / alt
-        seite_hoehe = photo.height() / alt
-        hoehe = self.app.canvas_preview.winfo_height()
-        if seite_hoehe <= 0 or hoehe < 50:
-            return
-        schatten = 6
-        ziel = (hoehe - 2 * self.PAGE_MARGIN - schatten) / seite_hoehe
-        ziel = max(0.1, min(5.0, ziel))
-        self.app.custom_zoom = ziel
-        self.app.config.set("custom_zoom", round(ziel, 3))
+        alt = getattr(photo, "zoom", None)          # genauer Zoom am Bild (get_preview_image); Prozent sind gerundet
+        if not isinstance(alt, (int, float)) or alt <= 0:
+            alt = zoom_pct / 100.0
+        if self._ganze_seite_einpassen(photo.width() / alt, photo.height() / alt):
+            self._eingepasst_fuer = (getattr(self.app, "current_preview_path", None), getattr(self, "current_page", 0))
+            self.update_preview()
 
-        # Greifer auf die benötigte Breite ziehen: Seitenansicht = Seite + Rand links/rechts
+    def _ganze_seite_aktiv(self):
+        """Gilt „ganze Seite“ noch? Ja, solange der Zoom der ist, den das Einpassen zuletzt gesetzt hat (gemerkt in
+        der settings.json). Jede andere Zoomänderung - Strg+Mausrad, Doppelklick auf die Seite, Einstellungen,
+        Layout zurücksetzen - beendet den Modus damit von selbst, ohne dass jede Stelle davon wissen muss."""
+        zoom = getattr(self.app, "custom_zoom", None)
+        gemerkt = self.app.config.get(EINSTELLUNG_GANZE_SEITE, None)
+        zahl = (int, float)
+        return (isinstance(zoom, zahl) and isinstance(gemerkt, zahl) and not isinstance(gemerkt, bool)
+                and abs(zoom - gemerkt) < 0.0015)
+
+    def _ganze_seite_einpassen(self, seite_breite, seite_hoehe, fenster_anpassen=True):
+        """Zoom (und im Fenster die Fensterbreite) für eine Seite dieser Größe in Punkten setzen, ohne zu zeichnen.
+        Ohne `fenster_anpassen` (Blättern, anderes Dokument) bleibt das Fenster wie beim Maximieren stehen und die Seite
+        passt in die vorhandene Fläche - die Breite ändert nur der Doppelklick (Peter 05.12.2026: „fühlt sich komisch
+        an“). :return: True, wenn eingepasst wurde."""
+        c = self.app.canvas_preview
+        if c.winfo_height() < 50:
+            return False
+        root = self.app.root
+        maximiert = not fenster_anpassen or self._fenster_maximiert()
+        platz_rechts = 0
+        if not maximiert:
+            rahmen = max(0, min(16, root.winfo_rootx() - root.winfo_x()))    # Fensterrahmen rechts wie links
+            rechts_innen = root.winfo_rootx() + root.winfo_width()
+            _l, _o, rechts, _u = UIUtils.monitor_bounds_at(root, rechts_innen - root.winfo_width() // 2,
+                                                           root.winfo_rooty())
+            platz_rechts = rechts - rechts_innen - rahmen
+        schatten = 6
+        plan = seite_einpassen(seite_breite, seite_hoehe, c.winfo_width(), c.winfo_height(),
+                               2 * self.PAGE_MARGIN + schatten, platz_rechts, maximiert)
+        if plan is None:
+            return False
+        ziel, breite = plan
+        ziel = round(ziel, 3)                  # genau dieser Wert kennzeichnet den Modus (_ganze_seite_aktiv)
+        self.app.custom_zoom = ziel
+        self.app.config.set("custom_zoom", ziel)
+        self.app.config.set(EINSTELLUNG_GANZE_SEITE, ziel)
+        if not maximiert:
+            self._fensterbreite_aendern(breite - c.winfo_width())
+        return True
+
+    def _fenster_maximiert(self):
+        root = self.app.root
+        try:
+            return root.state() == "zoomed" or bool(root.attributes("-fullscreen"))
+        except tk.TclError:
+            return False
+
+    def _fensterbreite_aendern(self, mehr):
+        """Hauptfenster um `mehr` Pixel breiter (negativ: schmaler), linke Kante, Höhe und Greifer bleiben. Nie
+        schmaler als die Mindestgröße. Den Platz bekäme die Ansicht schon über ihr Gewicht im PanedWindow - die
+        Greifer werden trotzdem ausdrücklich festgehalten."""
+        if abs(mehr) < 2:
+            return
+        root = self.app.root
         pane = self.app.main_pane
-        benoetigt = int(seite_breite * ziel) + 2 * self.PAGE_MARGIN + schatten
-        gesamt = pane.winfo_width()
-        neuer_sash = max(pane.sashpos(0) + 60, gesamt - benoetigt - 5)
-        if neuer_sash < gesamt - 50:
-            pane.sashpos(1, neuer_sash)
-        self.update_preview()
+        breite = max(root.wm_minsize()[0], root.winfo_width() + int(mehr))
+        greifer = [pane.sashpos(i) for i in range(2)]
+
+        def greifer_zurueck():
+            try:
+                for i, pos in enumerate(greifer):
+                    pane.sashpos(i, pos)
+            except tk.TclError:
+                pass
+
+        root.geometry(f"{breite}x{root.winfo_height()}")
+        root.update_idletasks()
+        greifer_zurueck()
+        root.after(100, greifer_zurueck)       # die Größenänderung meldet Windows erst nach dem Leerlauf
 
     def on_canvas_click(self, event):
         # Klick in die Vorschau gibt ihr die Tastatur: Pfeile, Bild↑/↓, Pos1/Ende blättern dann die Seiten

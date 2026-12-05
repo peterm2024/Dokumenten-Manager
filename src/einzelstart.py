@@ -14,6 +14,7 @@ import hashlib
 import logging
 import os
 import sys
+import time
 from ctypes import wintypes
 
 FEHLER_SCHON_VORHANDEN = 183
@@ -38,7 +39,17 @@ def _mutex_name(sammlung):
     return "Local\\KID-Sammlung-" + hashlib.sha1(kanonisch.encode("utf-8")).hexdigest()
 
 
-def belege(sammlung):
+def belege(sammlung, warten_s=0):
+    """Wie `_belege`; mit `warten_s` so lange erneut versuchen - das alte KID beendet sich gerade noch (autostart.py)."""
+    ende = time.monotonic() + warten_s
+    while not _belege(sammlung):
+        if time.monotonic() >= ende:
+            return False
+        time.sleep(0.3)
+    return True
+
+
+def _belege(sammlung):
     """True, wenn diese Sammlung jetzt diesem Prozess gehört; False, wenn ein anderes KID sie offen hat. Eine vorher belegte
     Sammlung wird erst frei, wenn die neue sicher ist: Ein gescheiterter Wechsel ändert nichts."""
     global _griff, _name_belegt
