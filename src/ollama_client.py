@@ -623,7 +623,8 @@ def waehle_ordner(image_bytes, ordner, base_url=DEFAULT_URL, model="clef-flash:9
     antworten = {}
     with aktivitaet.phase(f"KI wählt den Ordner ({model})…", nebensache=True):
         # Mehr als ORDNERWAHL_MAX_FRAGEN nimmt der Server je Anfrage nicht (HTTP 400, Lauf1b 04.12.2026 mit 338
-        # Ordnern). Jeder Ordner wird für sich bewertet, darum ändern Blöcke nichts am Ergebnis, nur an der Dauer.
+        # Ordnern). Die Wahrscheinlichkeit eines Ordners hängt etwas von den mitgefragten Ordnern und ihrer
+        # Reihenfolge ab (bis 0,19, FALLSTRICKE #164) - die Liste ist sortiert, das Ergebnis also wiederholbar.
         for anfang in range(0, len(schluessel), ORDNERWAHL_MAX_FRAGEN):
             block = {k: fragen[k] for k in schluessel[anfang:anfang + ORDNERWAHL_MAX_FRAGEN]}
             antworten.update(_frage_ordnerwahl(block, bild, base_url, model, timeout))

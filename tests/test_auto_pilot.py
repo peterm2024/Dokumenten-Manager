@@ -328,11 +328,15 @@ class TestBaueEntscheidung(unittest.TestCase):
             self.assertFalse(e["sicher"], f"Datum {datum!r} hätte unsicher sein müssen")
             self.assertIn("kein plausibles Dokumentdatum erkannt", e["probleme"])
 
-    def test_geschuetztes_pdf_macht_unsicher(self):
-        for schutz in ("verschlüsselt", "schreibgeschützt"):
-            e = auto_pilot.baue_entscheidung("dok.pdf", _ki_antwort(), VORHANDENE_ORDNER, schreibschutz=schutz)
-            self.assertFalse(e["sicher"])
-            self.assertIn(f"PDF ist {schutz}", e["probleme"])
+    def test_verschluesseltes_pdf_macht_unsicher(self):
+        e = auto_pilot.baue_entscheidung("dok.pdf", _ki_antwort(), VORHANDENE_ORDNER, schreibschutz="verschlüsselt")
+        self.assertFalse(e["sicher"])
+        self.assertIn("PDF ist verschlüsselt", e["probleme"])
+
+    def test_rechte_sperre_bleibt_sicher(self):
+        """Peter 08.12.2026 (FALLSTRICKE #167): schreibgeschützt wird inkrementell beschrieben wie signiert."""
+        e = auto_pilot.baue_entscheidung("dok.pdf", _ki_antwort(), VORHANDENE_ORDNER, schreibschutz="schreibgeschützt")
+        self.assertTrue(e["sicher"], e["probleme"])
 
     def test_signiertes_pdf_bleibt_sicher(self):
         """Signierte PDFs können inkrementell beschrieben und gefahrlos verschoben werden - kein Ausschlussgrund."""
@@ -862,7 +866,8 @@ class TestFuehreEntscheidungAus(unittest.TestCase):
         ergebnis = auto_pilot.fuehre_entscheidung_aus(entscheidung, self.master, self._verschieben)
 
         self.assertTrue(ergebnis["erfolg"], ergebnis["fehler"])
-        erwartet = os.path.join(self.master, auto_pilot.UNSICHER_ORDNER, "eingang.pdf")
+        # ohne Absender in den Unterordner „Absender“ (Peter 07.12.2026, ablage_ausfuehren.unsicher_unterordner)
+        erwartet = os.path.join(self.master, auto_pilot.UNSICHER_ORDNER, "Absender", "eingang.pdf")
         self.assertEqual(ergebnis["neuer_pfad"], erwartet)
         self.assertTrue(os.path.exists(erwartet))
         meta = PDFHandler.get_metadata(erwartet)
@@ -965,9 +970,9 @@ class TestFuehreEntscheidungAus(unittest.TestCase):
         ergebnis = auto_pilot.fuehre_entscheidung_aus(entscheidung, self.master, self._verschieben)
 
         self.assertTrue(ergebnis["erfolg"], ergebnis["fehler"])
-        # Dokument landet in 0_Unsicher (ohne Tags/Datum), der alte Ordnername entsteht NICHT neu
+        # Dokument landet in 0_Unsicher\Ordner (ohne Tags/Datum), der alte Ordnername entsteht NICHT neu
         self.assertEqual(ergebnis["neuer_pfad"],
-                         os.path.join(self.master, auto_pilot.UNSICHER_ORDNER, "eingang.pdf"))
+                         os.path.join(self.master, auto_pilot.UNSICHER_ORDNER, "Ordner", "eingang.pdf"))
         self.assertFalse(os.path.isdir(os.path.join(self.master, "A - B - C", "Gentilia")))
         meta = PDFHandler.get_metadata(ergebnis["neuer_pfad"])
         self.assertEqual(meta["keywords"], "")  # bei der Rückstufung wie jedes Unsichere: keine Tags
@@ -992,7 +997,8 @@ class TestFuehreEntscheidungAus(unittest.TestCase):
         _naechster_freier_pfad sah die Datei SELBST als Konflikt und machte 'X_1.pdf'
         daraus (jede Runde ein weiteres '_1'). Quelle == Ziel muss ein No-Op sein.
         """
-        unsicher = os.path.join(self.master, auto_pilot.UNSICHER_ORDNER)
+        # seit 07.12.2026 im Unterordner nach Befund - bleibt der Befund, bleibt die Datei dort (Peter 08.12.2026)
+        unsicher = os.path.join(self.master, auto_pilot.UNSICHER_ORDNER, "Absender")
         pfad = os.path.join(unsicher, "eingang.pdf")
         os.makedirs(unsicher)
         shutil.move(self.pdf_path, pfad)
@@ -2552,7 +2558,8 @@ class TestMonateImText(unittest.TestCase):
 
 class TestPlatzhalterAblage(unittest.TestCase):
     """Etappe 17 Schritt 1b Punkt 4 (Peter 04.12.2026): fehlt NUR das Datum und steht der Ordner schon, mit dem
-    Platzhalter-Datum ablegen - nie in einen neuen Ordner (gemessen: dort fast alle Fehlablagen). Musterdatum."""
+    Platzhalter-Datum ablegen. Seit Peter 08.12.2026 auch in einen neuen Ordner („bei allen Dokumenten mit fehlendem
+    Datum immer das Platzhalterdatum“). Musterdatum."""
 
     P = "1950-01-01"
 
@@ -2568,14 +2575,28 @@ class TestPlatzhalterAblage(unittest.TestCase):
 
     def test_bleibt_unsicher(self):
         for fall, e in (("aus", self._e(platzhalter="")),
-                        ("neuer Ordner", self._e(absender="Musterfirma Neu")),
                         ("auch kein Titel", self._e(title="")),
                         ("Platzhalter kein Text", self._e(platzhalter=object()))):
             with self.subTest(fall):
                 self.assertFalse(e["sicher"])
                 self.assertIn(auto_pilot._PROBLEM_KEIN_DATUM, e["probleme"])
                 self.assertNotEqual(e.get("datum_herkunft"), "Platzhalter")
-        self.assertTrue(self._e(absender="Musterfirma Neu")["ordner_neu"])
+
+    def test_auch_in_einen_neuen_ordner(self):
+        e = self._e(absender="Musterfirma Neu")
+        self.assertTrue(e["ordner_neu"])
+        self.assertEqual((e["sicher"], e["datum"], e["datum_herkunft"]), (True, self.P, "Platzhalter"))
+
+    def test_von_hand_gewaehlter_ordner_bekommt_den_platzhalter(self):
+        """Peter 08.12.2026: Zielordner in der Ablage-Vorschau gewählt, nur das Datum fehlt noch - „Jetzt einsortieren“
+        schickte das Dokument trotzdem zurück nach 0_Unsicher."""
+        unsicher = self._e(absender="")                    # kein Absender und kein Datum
+        self.assertFalse(unsicher["sicher"])
+        e = auto_pilot.wende_zielordner_an(unsicher, "Neuer Ordner", VORHANDENE_ORDNER)
+        self.assertEqual((e["sicher"], e["datum"], e["datum_herkunft"], e["probleme"]),
+                         (True, self.P, "Platzhalter", []))
+        ohne = auto_pilot.wende_zielordner_an(self._e(platzhalter="", absender=""), "Neuer Ordner", VORHANDENE_ORDNER)
+        self.assertEqual((ohne["sicher"], ohne["probleme"]), (False, [auto_pilot._PROBLEM_KEIN_DATUM]))
 
     def test_mit_datum_aendert_nichts(self):
         e = self._e(datum="2026-06-18")

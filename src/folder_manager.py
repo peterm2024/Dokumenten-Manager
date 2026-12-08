@@ -21,6 +21,7 @@ import posteingang_sperre
 import scan_date
 import sicher_speichern
 from pdf_handler import PDFHandler
+from titel_datum import EINSTELLUNG_PLATZHALTER, zeile_orange
 from ui_utils import UIUtils
 
 
@@ -75,6 +76,42 @@ def enthaelt_pdfs(ordner, max_tiefe=3, max_eintraege=5000):
     except OSError:
         return False
     return False
+
+
+def naechster_vorhandener_ordner(ordner, master_folder):
+    """Der Ordner selbst oder der nächste noch vorhandene darüber, höchstens bis zur Sammlung (FALLSTRICKE #166)."""
+    wurzel = app_paths.pfad_schluessel(master_folder)
+    pfad = ordner
+    while pfad and not os.path.isdir(pfad):
+        oben = os.path.dirname(os.path.normpath(pfad))
+        if oben == pfad or not app_paths.pfad_schluessel(oben).startswith(wurzel):
+            return master_folder
+        pfad = oben
+    return pfad or master_folder
+
+
+MENUE_ORDNER_LOESCHEN = "Löschen (nur wenn leer)"
+_WINDOWS_REST = ("desktop.ini", "thumbs.db")    # legt der Explorer selbst an - zählt beim Löschen nicht als Inhalt
+
+
+def ordner_loeschbar(ordner, master_folder):
+    """
+    Darf „Löschen (nur wenn leer)“ diesen Ordner entfernen (Peter 08.12.2026)? Nur wenn nichts darin liegt außer den
+    Resten des Explorers (desktop.ini, Thumbs.db) - keine Datei, kein Unterordner - und er weder die Sammlung selbst
+    noch 0_Posteingang, 0_Unsicher oder der Papierkorb ist. Die Unterordner von 0_Unsicher dürfen weg, die Ablage
+    legt sie bei Bedarf neu an.
+    """
+    if not ordner or not master_folder or app_paths.is_trash_path(ordner, master_folder):
+        return False
+    rel = app_paths.pfad_schluessel(os.path.relpath(ordner, master_folder))
+    geschuetzt = {app_paths.pfad_schluessel(n) for n in (".", auto_pilot.POSTEINGANG_ORDNER, auto_pilot.UNSICHER_ORDNER)}
+    if rel in geschuetzt or rel.startswith(app_paths.pfad_schluessel("..")):
+        return False
+    try:
+        return all(name.lower() in _WINDOWS_REST and os.path.isfile(os.path.join(ordner, name))
+                   for name in os.listdir(ordner))
+    except OSError:
+        return False
 
 
 class FolderManager:
@@ -323,7 +360,13 @@ class FolderManager:
 
         self.refresh_folder_tree()
         if selected_folder_path and not self._select_and_open_path(selected_folder_path):
-            if index_manager.mails_ausgeblendet(self.app):      # Die letzte sichtbare Datei des Ordners ist gegangen
+            if not os.path.isdir(selected_folder_path):
+                # Der angezeigte Ordner ist weg - im Explorer verschoben, umbenannt oder gelöscht (Peter 08.12.2026,
+                # FALLSTRICKE #166): Liste und Details zeigten sonst weiter den alten Stand. Nächster Ordner darüber.
+                ziel = naechster_vorhandener_ordner(selected_folder_path, self.app.master_folder)
+                if not self._select_and_open_path(ziel):
+                    self._select_and_open_path(self.app.master_folder)
+            elif index_manager.mails_ausgeblendet(self.app):      # Die letzte sichtbare Datei des Ordners ist gegangen
                 self._select_and_open_path(self.app.master_folder)
 
     # ==========================================
@@ -574,6 +617,7 @@ class FolderManager:
         file_data_list = []
         global_tag_counts = {}
         qualitaet_sichtbar = "qualitaet" in list(self.app.tree_files["displaycolumns"])
+        platzhalter = self.app.config.get(EINSTELLUNG_PLATZHALTER, "")
 
         # Aktivitätsanzeige: Ordnername + Zähler, damit man auf einem langsamen Rechner
         # sieht, dass die Liste noch gefüllt wird (jede PDF wird einzeln geöffnet)
@@ -621,8 +665,8 @@ class FolderManager:
 
                     kid_date = meta.get("KID_DokumentenDatum", "") if meta else ""
 
-                    # Noch nie von uns bearbeitet: weder Titel noch Tags noch Dokumentdatum gesetzt.
-                    is_untouched = not titel and not raw_keywords and not kid_date
+                    # Orange: noch nie bearbeitet oder Datum = Platzhalter (titel_datum.zeile_orange)
+                    is_untouched = zeile_orange(titel, raw_keywords, kid_date, platzhalter)
 
                     if kid_date:
                         nums = self.PATTERN_NUMBERS.findall(kid_date)
@@ -664,7 +708,8 @@ class FolderManager:
                     global_tag_counts[tag] = global_tag_counts.get(tag, 0) + 1
 
                 rel_path = os.path.relpath(entry.path, self.app.master_folder)
-                scan_zeit = scan_date.format_scan_timestamp(entry.path, creation_date_raw=creation_date_raw, embedded=scan_embedded)
+                scan_zeit = scan_date.format_scan_timestamp(entry.path, creation_date_raw=creation_date_raw, embedded=scan_embedded,
+                                                         erfasst=erfasst_roh)
                 # Textqualität nur lesen, wenn die Spalte sichtbar ist (ein zweiter
                 # PDF-Zugriff je Datei - bei ausgeblendeter Spalte gespart)
                 qualitaet = ""
@@ -771,6 +816,9 @@ class FolderManager:
                 self.app.folder_context_menu.entryconfig("Zusammenführen mit…", state=tk.NORMAL)
                 self.app.folder_context_menu.entryconfig(ordner_tags_fenster.MENUE_ORDNER_TAGS, state=tk.NORMAL)
 
+            self.app.folder_context_menu.entryconfig(
+                MENUE_ORDNER_LOESCHEN, state=tk.NORMAL if values and ordner_loeschbar(values[0], self.app.master_folder)
+                else tk.DISABLED)
             baum.item(iid, tags=self._tags(iid) + ("kontext_ziel",))
             try:
                 self.app.folder_context_menu.tk_popup(event.x_root, event.y_root)
@@ -951,6 +999,48 @@ class FolderManager:
             messagebox.showwarning("Zusammenführen",
                                    f"{fehler} Datei(en) konnten nicht verschoben werden (siehe Log) - "
                                    f"'{name}' bleibt deshalb bestehen.")
+
+    def loesche_leeren_ordner(self, pfad=None):
+        """Rechtsklick „Löschen (nur wenn leer)“ (Peter 08.12.2026: ein unnützer Ordner nach falscher Ablage). Ohne
+        Rückfrage - ein leerer Ordner ist mit „Neuer Unterordner“ sofort wieder da; `os.rmdir` entfernt ohnehin nur
+        leere Ordner. Aliase und Ordner-Tags, die auf ihn zeigen, gehen mit."""
+        ordner = self._ordner_pfad(pfad)
+        master = self.app.master_folder
+        if not ordner or not ordner_loeschbar(ordner, master):
+            messagebox.showwarning("Ordner löschen", "Gelöscht werden nur leere Ordner - nicht die Sammlung selbst, "
+                                                     "0_Posteingang, 0_Unsicher oder der Papierkorb.")
+            return
+        rel = os.path.relpath(ordner, master)
+        self.app.is_moving = True
+        try:
+            for name in os.listdir(ordner):
+                if name.lower() not in _WINDOWS_REST:  # nie etwas anderes - kam inzwischen etwas dazu, scheitert rmdir
+                    continue
+                datei = os.path.join(ordner, name)
+                os.chmod(datei, stat.S_IWRITE)         # der Explorer setzt sie gern schreibgeschützt
+                os.remove(datei)
+            os.rmdir(ordner)
+        except OSError as e:
+            messagebox.showerror("Ordner löschen", f"Konnte den Ordner nicht löschen:\n{e}")
+            return
+        finally:
+            self.app.is_moving = False
+        try:
+            aliase = ordner_aliase.loesche_aliase_auf_ordner(master, rel)
+        except OSError as e:
+            aliase = 0
+            self.app.logger.warning(f"Ordner gelöscht, Zuordnungen nicht bereinigt: {e}")
+        ordner_tags.ordner_geloescht(master, ordner)
+        self.app.logger.info(f"Leeren Ordner gelöscht: {rel}" + (f" ({aliase} Zuordnung(en) entfernt)" if aliase else ""))
+        # War er markiert (oder lag die Markierung darunter), wird der übergeordnete Ordner markiert
+        auswahl = self.app.tree_folders.selection()
+        werte = self.app.tree_folders.item(auswahl[0], "values") if auswahl else ()
+        if werte and app_paths.pfad_schluessel(werte[0]) == app_paths.pfad_schluessel(ordner):
+            self.refresh_folder_tree()
+            self._select_and_open_path(os.path.dirname(ordner))
+        else:
+            self._neu_aufbauen_mit_auswahl()
+        aktivitaet.erledigt(f"Ordner „{os.path.basename(ordner)}“ gelöscht")
 
     def open_folder_in_explorer(self, pfad=None):
         path = self._ordner_pfad(pfad)

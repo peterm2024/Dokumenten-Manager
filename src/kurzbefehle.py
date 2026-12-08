@@ -37,6 +37,9 @@ BEREICHE = {
         _e("← / → / Bild↑ / Bild↓", "Vorschau blättern"),   # Bindung in einer Schleife (layout_builder)
         _e("Pos1 / Ende", "erstes / letztes Dokument", ("tree_files", "<Home>")),
         _e("Strg / Shift + Klick", "mehrere Dokumente markieren"),
+        _e("Shift + ↑ / ↓", "Markierung zeilenweise erweitern", ("tree_files", "<Shift-Down>")),
+        _e("Shift + Bild↑ / Bild↓", "Markierung seitenweise erweitern", ("tree_files", "<Shift-Next>")),
+        _e("Shift + Pos1 / Ende", "bis zum ersten / letzten Dokument markieren", ("tree_files", "<Shift-End>")),
         _e("Strg+A", "alle Dokumente markieren", ("tree_files", "<Control-a>")),
         _e("0 – 9", "oranges (vermutetes) Datum überschreiben", ("tree_files", "<Key>")),
         _e("F2", "Datei umbenennen", ("tree_files", "<F2>")),

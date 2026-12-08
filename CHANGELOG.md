@@ -2,6 +2,18 @@
 
 Kurzfassung je Version, neueste zuerst. Die vollständigen Release-Texte (samt EXE-Download) stehen bei den [GitHub-Releases](https://github.com/peterm2024/Dokumenten-Manager/releases); Angaben wie „FALLSTRICKE #69“ verweisen auf die interne Entwickler-Dokumentation.
 
+## v0.9.40 — 2026-12-08
+
+- 0_Unsicher ist nach Befund unterteilt: Die Automatik legt Unsicheres in `Absender`, `Ordner`, `Datum` oder `Sonstiges`. Eine gelbe Zeile der Ablage-Vorschau bleibt in ihrem Unterordner und wechselt ihn nur, wenn sich der Befund ändert. Das Feld „Hinweis“ nennt kurz den Grund, die volle Erklärung steht im Tooltip.
+- Platzhalter-Datum: Fehlt nur das Datum, bekommt ein Dokument immer den Platzhalter, auch wenn dafür ein neuer Ordner entsteht oder der Zielordner in der Ablage-Vorschau von Hand gewählt wird. Solche Dokumente stehen orange in der Liste; Von = Bis = Platzhalter-Datum findet alle.
+- Mehrere markierte Dokumente lassen sich gemeinsam auf einen Ordner ziehen. Neu im Rechtsklick: „Verschieben nach…“ mit Tippfilter, ein getippter neuer Ordner entsteht nach kurzer Rückfrage. Gleiche Namen bekommen „_1“ angehängt, überschrieben wird nie.
+- Dokumentenliste: Shift + ↑/↓, Bild↑/Bild↓, Pos1 und Ende erweitern die Markierung wie im Explorer.
+- Ordnerbaum: Rechtsklick → „Löschen (nur wenn leer)“; gemerkte Zuordnungen und Ordner-Tags des Ordners gehen mit.
+- PDFs mit Änderungssperre des Absenders (ohne Öffnen-Passwort) bekommen Titel, Datum, Tags und Status: KID hängt die Angaben nur an, die Originaldatei bleibt Byte für Byte erhalten, der Schutz auch. Signierte PDFs werden ebenso abgesichert geschrieben.
+- Behoben: Ein im Explorer verschobener Ordner blieb mit altem Inhalt in Liste und Details stehen; jetzt springt KID in den Ordner darüber.
+- Behoben: Ein Scan-Zeitpunkt in der Zukunft (falsch gehende Uhr am Scanner des Absenders) wird nicht mehr übernommen.
+- Für Entwickler: `umzug_ecodms.py` übernimmt beim Umzug aus ecoDMS Tags, Status und einen Titelzusatz; `sicherung_pruefen.py` prüft eine zurückgespielte Sicherung gegen das Original.
+
 ## v0.9.39 — 2026-12-05
 
 - Dokumentstatus: Jedes Dokument kann einen Bearbeitungsstand haben („Offen“, „Bezahlen“, „Erledigt“ …), gespeichert im PDF. Feld „Status ▼“ im Eigenschaften-Bereich, eigene Spalte in der Dokumentenliste, per Rechtsklick für viele markierte Dokumente auf einmal. Die Suche findet ihn mit `status:bezahlen` (Wortanfang genügt, `status:*` = alle mit Status). Die Werteliste lässt sich im neuen Reiter „Status“ der Einstellungen bearbeiten.
@@ -14,7 +26,7 @@ Kurzfassung je Version, neueste zuerst. Die vollständigen Release-Texte (samt E
 - Wiki, „Ablageordner…“: Der Steckbrief zeigt nur noch Merkmale mit Bedeutung (IBAN, Adresse, Steuernummer, beschriftete Kunden- und Vertragsnummern …), geordnet nach „Absender“, „Beziehung“ und „Gegenstand“, Nummern nach ihrem Format benannt. Verlesungen der Texterkennung („0E…“ statt „DE…“) zählen als dieselbe Nummer. Ein Klick auf einen Beleg markiert das Merkmal im Dokument.
 - Wiki an zwei Rechnern auf derselben Sammlung: Einer schreibt, der andere sieht „Nur zum Lesen“.
 - Dienstmodus: per Häkchen in den Autostart und per „Jetzt im Dienstmodus starten…“; wartet auf eine noch nicht erreichbare Sammlung (Netzlaufwerk), weckt den KI-Server bei neuer Post, ergänzt bei Scans ohne Textebene vor der Ablage den Text und zeigt wartende Post sofort im Statusfenster. Die Vorschau im Statusfenster wächst mit dem Fenster.
-- Neu für Sammlungen auf einem NAS: ein Ablagedienst, der im Container auf dem NAS läuft (`nas_paket.py`); er liest neue Post vor, KID am PC legt sie mit dieser Lesung ab, auch ohne KI-Server. Ablagen des Dienstes erscheinen in KID am PC ohne Neustart. Systemordner von NAS und Windows („#recycle“, „@eaDir“) gehören nie zur Sammlung.
+- Neu für Sammlungen auf einem NAS: ein Ablagedienst, der im Container auf dem NAS läuft (`nas_paket.py`); er liest neue Post vor, KID am PC legt sie mit dieser Lesung ab, auch ohne KI-Server. Ablagen des Dienstes erscheinen in KID am PC ohne Neustart. Systemordner von NAS und Windows (`#recycle`, `@eaDir`) gehören nie zur Sammlung.
 - Ordnerbaum: Ein Rechtsklick wählt den Ordner nicht mehr aus, die Dokumentenliste bleibt stehen. Nach dem Anlegen oder Umbenennen bleibt der Ordner markiert.
 - Behoben: Nach dem Wechsel der Sammlung blieben Vorschau und Dateiliste der alten stehen, eine Suche brachte „Interner Fehler“.
 

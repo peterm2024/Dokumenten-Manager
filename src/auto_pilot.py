@@ -187,7 +187,9 @@ def baue_entscheidung(pdf_path, ki_antwort, vorhandene_ordner, schreibschutz=Non
         tags, tag_kategorien, known_tags, (absender, ordnername, ki_antwort.get("absender")))
 
     probleme = []
-    if schreibschutz in ("verschlüsselt", "schreibgeschützt"):
+    # Schreibgeschützt (Rechte-Sperre) ist seit 08.12.2026 kein Grund mehr: KID hängt die Metadaten inkrementell an
+    # (pdf_handler.write_custom_metadata, FALLSTRICKE #167) - wie bei signierten
+    if schreibschutz == "verschlüsselt":
         probleme.append(f"PDF ist {schreibschutz}")
     if not titel:
         probleme.append("kein Titel erkannt")
@@ -324,11 +326,12 @@ def baue_entscheidung(pdf_path, ki_antwort, vorhandene_ordner, schreibschutz=Non
     tag_vorschlaege = [t for t in tags if t.lower() in katalog]
     tags, tag_ersetzungen, tags_verworfen, neue_tags = [], [], [], []
 
-    # Etappe 17 Schritt 1b Punkt 4 (Peter 04.12.2026): Fehlt NUR das Datum und liegt der Ordner schon vor, mit dem
-    # Platzhalter-Datum ablegen - der Mensch schätzt das Datum später an den Nachbarn im Ordner. Nie in einen neuen
-    # Ordner: gemessen kamen fast alle Fehlablagen von dort (bestand 4 von 13 still falsch, nur vorhandene 1 von 10).
+    # Etappe 17 Schritt 1b Punkt 4 (Peter 04.12.2026): Fehlt NUR das Datum, mit dem Platzhalter-Datum ablegen - der
+    # Mensch schätzt das Datum später an den Nachbarn im Ordner. Bis 08.12.2026 nur in vorhandene Ordner (gemessen kamen
+    # die meisten Fehlablagen aus neuen: bestand 4 von 13 still falsch, nur vorhandene 1 von 10); Peter 08.12.2026: „bei
+    # allen Dokumenten mit fehlendem Datum immer das Platzhalterdatum“ - sonst blieben sie trotz gefundenem Ordner liegen.
     platzhalter = platzhalter.strip() if isinstance(platzhalter, str) else ""
-    if platzhalter and probleme == [_PROBLEM_KEIN_DATUM] and zielordner and not ordner_neu:
+    if platzhalter and probleme == [_PROBLEM_KEIN_DATUM] and zielordner:
         datum, datum_herkunft, probleme = platzhalter, "Platzhalter", []
 
     sicher = not probleme
@@ -357,6 +360,7 @@ def baue_entscheidung(pdf_path, ki_antwort, vorhandene_ordner, schreibschutz=Non
         "probleme": probleme,
         "art": art,
         "datum_herkunft": datum_herkunft,
+        "platzhalter": platzhalter,     # für spätere Korrekturen (wende_zielordner_an)
     }
 
 
@@ -636,6 +640,10 @@ def wende_zielordner_an(entscheidung, zielordner, vorhandene_ordner):
     neu["probleme"] = [p for p in entscheidung["probleme"] if not p.startswith(_ORDNER_PROBLEM_PRAEFIXE)]
     if not zielordner:
         neu["probleme"].append("kein Zielordner und kein Absender erkannt")
+    # Fehlt jetzt nur noch das Datum, gilt das Platzhalter-Datum wie in baue_entscheidung (Peter 08.12.2026: von Hand
+    # gewählter Ordner, „Jetzt einsortieren“ schickte das Dokument trotzdem zurück nach 0_Unsicher)
+    if entscheidung.get("platzhalter") and neu["probleme"] == [_PROBLEM_KEIN_DATUM]:
+        neu["datum"], neu["datum_herkunft"], neu["probleme"] = entscheidung["platzhalter"], "Platzhalter", []
     neu["sicher"] = not neu["probleme"]
     neu["neuer_dateiname"] = _dateiname(neu)
     return neu

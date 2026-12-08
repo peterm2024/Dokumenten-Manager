@@ -1490,3 +1490,48 @@ Release-Check v0.9.39, T0.9 (05.12.2026): In Einstellungen → Dokumentenliste e
 **Lösung:** „Status“ in `COLUMN_LABELS` (und Mindestbreite). Die Spaltenliste steht jetzt einmal als `layout_builder.ALLE_SPALTEN`; `test_einstellungen_kennen_jede_spalte` vergleicht sie mit `COLUMN_LABELS`, eine Rotprobe.
 
 **Merksatz:** Eine neue Spalte der Dokumentenliste gibt es an drei Stellen: Liste, Kopfzeilen-Menü und Einstellungen - ein Test, der zwei Listen vergleicht, ersetzt das Daran-Denken.
+
+## 163. Der ecoDMS-Export lieferte bei 29 % der Dokumente die älteste Klassifizierung
+Etappe 17 Schritt 5 (06.12.2026): Die Probe des Umzugs-Skripts versprach 377 Dokumente mit Status „In Arbeit“ - Peter zeigte im ecoDMS-Fenster 3. Auch den Status „eingereicht“ (41 Dokumente) kannte der Export angeblich nicht.
+
+**Ursache:** Jedes Dokument hat in `export.xml` mehrere `<Version>`-Einträge (Revision „1.0“, „1.1“ …). Das Skript nahm - wie alle Trockenlauf-Skripte seit dem 30.11. - die letzte in der Datei. Bei 1.439 Dokumenten stehen die Versionen aufsteigend, bei 599 aber absteigend: Dort ist die letzte die erste Klassifizierung nach dem Scannen (Hauptordner „- in arbeit -“, Dokumentenart „in arbeit…“, Status n.a.). Die Zahlen sahen plausibel aus, nur der Abgleich mit dem Original fiel auf.
+
+**Lösung:** `umzug_ecodms.lies_export` nimmt die Version mit der höchsten Revision, als Zahlen verglichen („1.10“ nach „1.9“), bei Gleichstand die jüngste `letzte-änderung` (an allen 2.038 Dokumenten deckungsgleich). Test mit absteigender Reihenfolge und zweistelliger Revision, zwei Rotproben. Die Trockenlauf-Leser in `KID-Messungen/trockenlauf` sind mitkorrigiert; Zahlen in Konzepten vor dem 06.12.2026 abends, die aus dem Export stammen (Status, Dokumentenart, Bemerkung), sind entsprechend zu lesen.
+
+**Merksatz:** Aus einem fremden Export nie „das letzte Element“ nehmen, wenn es eine Versionsnummer gibt - und die eigenen Zahlen einmal gegen die Oberfläche des Quellprogramms halten.
+
+## 164. Die Ordner-Zweitmeinung bewertet einen Ordner nicht unabhängig von den anderen
+Konzept Zweitmeinung (07.12.2026): Für Hebel 1 („nur 10-15 Kandidaten fragen“) sollte die Rangliste über alle Ordner einfach gefiltert werden - der Kommentar in `ollama_client.waehle_ordner` versprach, jeder Ordner werde für sich bewertet, die 64er-Blöcke änderten nichts am Ergebnis.
+
+**Ursache:** Stimmt nicht. Das Entscheidungsmodell (`clef-flash:9b`, `/v1/systemone`) antwortet zwar reproduzierbar (dieselbe Anfrage zweimal: Abweichung 0,0000), aber die Wahrscheinlichkeit eines Ordners hängt davon ab, welche Ordner in derselben Anfrage stehen und in welcher Reihenfolge: zwei Korpus-Dokumente, 48 Ordner gegen jeden siebten davon bis 0,19 Unterschied, dieselbe Teilmenge umgedreht bis 0,17. Einmal stand der beste Ordner der vollen Liste gar nicht in der Teilmenge.
+
+**Lösung:** Kein Fehler im Betrieb - die Ordnerliste ist sortiert, die Ergebnisse sind also wiederholbar. Der Kommentar ist berichtigt. Messungen, die eine andere Ordnermenge brauchen (Kandidaten, Beschreibungen), fragen das Modell neu, statt eine aufgezeichnete Rangliste zu filtern (`KID-Messungen/trockenlauf/zweitmeinung_messung.py`). Auch die Aufteilung in 64er-Blöcke (FALLSTRICKE #159) verschiebt die Zahlen etwas.
+
+**Merksatz:** Ein „unabhängiges“ Urteil eines Modells erst nachmessen (Teilmenge, andere Reihenfolge), bevor eine Messung darauf baut.
+
+## 165. Scan-Zeitpunkt im nächsten Jahr
+Betatest (07.12.2026): Ein per Mail gekommener Scan zeigte in der Spalte „Scan-Zeitpunkt“ ein Datum knapp drei Monate in der Zukunft.
+
+**Ursache:** KID nimmt als Scan-Zeitpunkt das `creationDate` des PDFs und brennt es beim ersten Speichern als `KID_SCAN` ein (`scan_date.py`). Hier hatte der Scanner des Absenders eine falsch gestellte Uhr - das `creationDate` lag im nächsten Jahr, das `modDate` (Bearbeitung beim Absender) und `KID_ERFASST` dagegen stimmten. Geprüft wurde nichts.
+
+**Lösung:** `scan_date.ist_zukunft` (mehr als einen Tag nach jetzt bzw. nach `KID_ERFASST`). Ein solches `creationDate` gilt nicht: `resolve_scan_timestamp` nimmt dann das `modDate`, sonst die Datei-Erstellungszeit (beim Einbrennen in `pdf_handler` und in `scan_tag`). Schon eingebrannte Werte zeigt `format_scan_timestamp(erfasst=)` als Erfassungszeitpunkt an; das PDF bleibt unverändert. Ohne `creationDate` bleibt alles wie bisher (kein `modDate`). In der echten Sammlung (2.087 Dokumente) kam es nicht vor.
+
+**Merksatz:** Zeitstempel aus fremden Geräten sind Behauptungen - mindestens gegen „jetzt“ prüfen, bevor sie eingebrannt werden.
+
+## 166. Angezeigter Ordner im Explorer verschoben - Liste zeigt den alten Stand
+Peter (08.12.2026, echte Sammlung): Einen Ordner, dessen Dokument gerade angezeigt wurde, im Explorer verschoben - Dokumentenliste und Details zeigten es weiter am alten Ort.
+
+**Ursache:** Der Wächter meldete die Änderung, `folder_manager.sync_ui` baute den Ordnerbaum neu und wollte den vorher markierten Ordner wieder markieren (`_select_and_open_path`). Den gab es am alten Ort nicht mehr - die Funktion lieferte `False`, und außer bei „Mails ausblenden“ geschah nichts: Im Baum war nichts markiert, Liste und Details blieben stehen.
+
+**Lösung:** Existiert der markierte Ordner nicht mehr, springt `sync_ui` zum nächsten vorhandenen Ordner darüber (`naechster_vorhandener_ordner`, höchstens bis zur Sammlung) und lädt ihn; scheitert auch das, zur Sammlung. Dem Umzug selbst zu folgen klappt nicht verlässlich: Windows meldet ein Verschieben in einen anderen Ordner als Löschen und Anlegen.
+
+**Merksatz:** Wer nach einem Neuaufbau „die alte Auswahl wiederherstellt“, braucht einen Weg für den Fall, dass es sie nicht mehr gibt.
+
+## 167. Schreibgeschützte PDFs blieben ohne Titel und Datum
+Peter (08.12.2026, echte Sammlung): „PDF ist geschützt - Dieses PDF ist schreibgeschützt und wird nicht verändert“. 5 Dokumente seiner Sammlung (Banken, Portale) blieben so ohne Titel, Datum, Status und in 0_Unsicher („PDF ist schreibgeschützt“).
+
+**Ursache:** Der Ersteller hat eine Rechte-Sperre gesetzt (40-bit RC4, leeres Öffnen-Passwort, Ändern und Drucken verboten). `get_write_protection` meldet „schreibgeschützt“, `write_custom_metadata` lehnte das bewusst ab (KONZEPT_PDF_ARTEN, Juli 2026: Absicht des Erstellers respektieren), die Vollautomatik machte daraus einen Unsicher-Grund, `umzug_ecodms` übersprang sie.
+
+**Lösung:** Peter: „Wir ändern ja nicht das Dokument, sondern lediglich die Metainformationen“. Solche PDFs gehen jetzt wie signierte über `_write_metadata_incremental` (`saveIncr`): An einer Kopie gemessen bleiben Verschlüsselung und Rechte, Seitenzahl und Seitenbild gleich, die Originaldatei steht Byte für Byte vorne - abgeschnitten ist sie wieder das Original. Jedes Speichern hängt etwa 1 KB an (frühere Werte bleiben darunter in der Datei). Angehängt wird an eine Kopie daneben, die erst nach der Gegenprobe (alter Inhalt Byte für Byte vorne, gleiche Seitenzahl) per `ersetze_datei` das Original ersetzt - ein Abbruch mittendrin ließ sonst das Dateiende kaputt (auch für signierte). Abgelehnt werden nur noch PDFs mit Öffnen-Passwort; Neu-Erfassen (ändert Seiteninhalt) bleibt für alle geschützten verweigert.
+
+**Merksatz:** Bevor ein Schutz „aufgehoben“ wird, prüfen, ob sich das Ziel ohne Eingriff ins Original erreichen lässt - ein inkrementeller Anhang ändert die Metadaten und lässt das Original vollständig stehen.

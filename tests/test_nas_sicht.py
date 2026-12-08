@@ -113,7 +113,7 @@ class TestAblageInVorhandeneOrdner(MitGrossKlein):
         os.makedirs(os.path.join(self.master, "0_UNSICHER"))
         e = self._entscheidung("", sicher=False, probleme=["kein Titel erkannt"])
         ergebnis = ablage_ausfuehren.fuehre_entscheidung_aus(e, self.master, shutil.move)
-        self.assertEqual(ergebnis["neuer_pfad"], os.path.join(self.master, "0_UNSICHER", "scan.pdf"))
+        self.assertEqual(ergebnis["neuer_pfad"], os.path.join(self.master, "0_UNSICHER", "Sonstiges", "scan.pdf"))
 
     def test_fehlender_ordner_bleibt_unsicher(self):
         e = self._entscheidung("Musterkasse")

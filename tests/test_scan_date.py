@@ -89,5 +89,44 @@ class TestFormatScanTimestamp(unittest.TestCase):
         self.assertEqual(scan_date.format_scan_timestamp(r"C:\does\not\exist.pdf"), "")
 
 
+class TestScanZeitpunktInDerZukunft(unittest.TestCase):
+    """FALLSTRICKE #165 (Peter 07.12.2026 beim Betatest): Ein per Mail gekommener Scan trug als creationDate ein
+    Datum gut zwei Monate nach dem Import - die Uhr am Scanner des Absenders ging falsch."""
+
+    def setUp(self):
+        self.morgen = datetime.datetime.now() + datetime.timedelta(days=90)
+        self.zukunft_roh = self.morgen.strftime("D:%Y%m%d%H%M%S+01'00'")
+
+    def test_creation_date_in_der_zukunft_gilt_nicht_dann_moddate(self):
+        dt = scan_date.resolve_scan_timestamp(self.zukunft_roh, "gibt-es-nicht.pdf", "D:20261128131126+01'00'")
+        self.assertEqual(dt, datetime.datetime(2026, 11, 28, 13, 11, 26))
+
+    def test_beide_in_der_zukunft_dann_dateizeit(self):
+        with tempfile.NamedTemporaryFile(suffix=".pdf", delete=False) as f:
+            pfad = f.name
+        try:
+            dt = scan_date.resolve_scan_timestamp(self.zukunft_roh, pfad, self.zukunft_roh)
+            self.assertLess(abs((dt - datetime.datetime.now()).total_seconds()), 300)
+        finally:
+            os.remove(pfad)
+
+    def test_moddate_ohne_creationdate_wie_bisher_nicht_benutzt(self):
+        self.assertIsNone(scan_date.resolve_scan_timestamp("", "gibt-es-nicht.pdf", "D:20261128131126+01'00'"))
+
+    def test_heutiges_creation_date_bleibt(self):
+        heute = datetime.datetime.now().replace(microsecond=0)
+        self.assertEqual(scan_date.resolve_scan_timestamp(heute.strftime("D:%Y%m%d%H%M%S"), "x.pdf"), heute)
+
+    def test_gespeicherter_wert_nach_der_erfassung_zeigt_die_erfassung(self):
+        gespeichert = self.morgen.strftime(scan_date.STORAGE_FORMAT)
+        self.assertEqual(scan_date.format_scan_timestamp("x.pdf", embedded=gespeichert, erfasst="2026-11-29 16:41"),
+                         "29.11.2026 16:41")
+        # ohne Erfassung zählt „jetzt“; ein plausibler Wert bleibt unverändert
+        self.assertNotEqual(scan_date.format_scan_timestamp("x.pdf", embedded=gespeichert),
+                            self.morgen.strftime(scan_date.DISPLAY_FORMAT))
+        self.assertEqual(scan_date.format_scan_timestamp("x.pdf", embedded="2026-11-28 13:11",
+                                                         erfasst="2026-11-29 16:41"), "28.11.2026 13:11")
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -78,6 +78,14 @@ def ist_platzhalter_datum(datum, platzhalter):
     return bool(platzhalter) and (datum or "").strip()[:10] == platzhalter
 
 
+def zeile_orange(titel, tags, datum, platzhalter):
+    """Orange Schrift in Dokumentenliste und Suchtreffern: noch nie bearbeitet (weder Titel noch Tags noch Datum) oder
+    das Datum ist der Platzhalter (Peter 08.12.2026: „ändern zusätzlich noch die Sichtbarkeit des Dokuments in der
+    Dokumentenliste und machen die Zeile orange“ - die Vollautomatik legt seitdem jedes Dokument, dem nur das Datum
+    fehlt, mit dem Platzhalter ab, auch in einen neuen Ordner)."""
+    return (not titel and not tags and not datum) or ist_platzhalter_datum(datum, platzhalter)
+
+
 def baue_dateiname(datum, titel):
     """
     Baut den Ziel-Dateinamen nach dem Sammlungs-Schema 'JJJJMMTT_Titel.pdf'

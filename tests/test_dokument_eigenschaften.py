@@ -283,16 +283,45 @@ class TestDokumentStatus(unittest.TestCase):
 
     def test_vorgelegt_nur_in_0_unsicher(self):
         info = {"title": "", "keywords": "", "KID_DokumentenDatum": "", "KID_Grund": "kein Zielordner erkannt"}
-        status = de.dokument_status(info, os.path.join("0_Unsicher", "brief.pdf"))
-        self.assertIn("Von der Vollautomatik zur Prüfung vorgelegt", status)
-        self.assertIn("Ablage-Vorschau", status)
-        self.assertTrue(status.split(de._TRENNER)[0].endswith(": kein Zielordner erkannt"))
-        self.assertIn("Unbearbeitet", status)
-        self.assertNotIn("Vollautomatik", de.dokument_status(info, os.path.join("Versicherung", "brief.pdf")))
+        lang = de.dokument_status(info, os.path.join("0_Unsicher", "brief.pdf"), lang=True)
+        self.assertIn("Von der Vollautomatik zur Prüfung vorgelegt", lang)
+        self.assertIn("Ablage-Vorschau", lang)
+        self.assertTrue(lang.split("\n")[0].endswith(": kein Zielordner erkannt"))
+        self.assertIn("Unbearbeitet", lang)
+        self.assertEqual(de.dokument_status(info, os.path.join("0_Unsicher", "brief.pdf")),
+                         "Vorgelegt: kein Zielordner erkannt" + de._TRENNER + "Unbearbeitet")
+        self.assertNotIn("Vorgelegt", de.dokument_status(info, os.path.join("Versicherung", "brief.pdf")))
+        self.assertNotIn("Vollautomatik", de.dokument_status(info, os.path.join("Versicherung", "brief.pdf"), lang=True))
+
+    def test_vorgelegt_auch_im_unterordner_von_0_unsicher(self):
+        """Peter 07.12.2026: 0_Unsicher nach Befund in Absender/Ordner/Datum/Sonstiges unterteilt - der Grund muss
+        dort weiter sichtbar sein, nur in einem gleichnamigen Ordner woanders nicht."""
+        info = {"title": "", "keywords": "", "KID_DokumentenDatum": "", "KID_Grund": "kein plausibles Dokumentdatum"}
+        status = de.dokument_status(info, os.path.join("0_Unsicher", "Datum", "brief.pdf"))
+        self.assertIn("Vorgelegt: kein plausibles Dokumentdatum", status)
+        self.assertNotIn("Vorgelegt",
+                         de.dokument_status(info, os.path.join("Versicherung", "0_Unsicher", "brief.pdf")))
+        self.assertNotIn("Vorgelegt", de.dokument_status(info, "0_Unsicher"))
+
+    def test_kurz_nur_die_ueberschriften_des_grunds(self):
+        """Peter 07.12.2026: „den Hinweistext kürzen …, die volle Info von mir aus im Tooltip“."""
+        grund = ("Zweitmeinung zum Ordner: die KI hält 'B - Muster Kasse' für passender (94%) - Zielordner anklicken "
+                 "und bestätigen oder ändern; Ordner-Steckbrief: 1 Merkmal wie in 'B - Muster'; "
+                 "kein plausibles Dokumentdatum")
+        self.assertEqual(de.grund_kurz(grund), "Zweitmeinung zum Ordner, Ordner-Steckbrief, kein plausibles Dokumentdatum")
+        self.assertEqual(de.grund_kurz(""), "")
+        info = {"title": "Brief", "keywords": "", "KID_DokumentenDatum": "2025-01-31", "KID_Grund": grund}
+        rel = os.path.join("0_Unsicher", "Ordner", "brief.pdf")
+        self.assertNotIn("94%", de.dokument_status(info, rel))
+        self.assertIn("94%", de.dokument_status(info, rel, lang=True))
+        e = {"status": de.dokument_status(info, rel), "status_lang": de.dokument_status(info, rel, lang=True)}
+        self.assertIn("94%", de.formatiere_eigenschaften(e))     # „Alles kopieren“ mit vollem Grund
 
     def test_datum_nur_vermutet(self):
         info = {"title": "Kontoauszug Januar 2025", "keywords": "", "KID_DokumentenDatum": ""}
-        self.assertEqual(de.dokument_status(info, "konto.pdf"), "Datum nur vermutet (orange hinterlegt) - noch nicht gespeichert")
+        self.assertEqual(de.dokument_status(info, "konto.pdf"), "Datum nur vermutet")
+        self.assertEqual(de.dokument_status(info, "konto.pdf", lang=True),
+                         "Datum nur vermutet (orange hinterlegt) - noch nicht gespeichert")
 
     def test_erledigt_leer(self):
         info = {"title": "Kontoauszug", "keywords": "Bank", "KID_DokumentenDatum": "2025-01-31"}

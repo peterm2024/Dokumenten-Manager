@@ -49,15 +49,40 @@ def parse_pdf_date(raw):
         return None
 
 
-def resolve_scan_timestamp(creation_date_raw, abs_path):
+SPIELRAUM = datetime.timedelta(days=1)    # Zeitzonen, eine leicht vorgehende Uhr
+
+
+def ist_zukunft(dt, bezug=None):
+    """True, wenn dt mehr als einen Tag nach `bezug` (Standard: jetzt) liegt - ein solcher Scan-Zeitpunkt kann nicht
+    stimmen (FALLSTRICKE #165: Scanner eines Absenders mit falsch gestellter Uhr, creationDate im nächsten Jahr)."""
+    return dt is not None and dt > (bezug or datetime.datetime.now()) + SPIELRAUM
+
+
+def aus_storage(value):
+    """Gespeicherten KID_SCAN/KID_ERFASST-Wert lesen (auch das alte Nur-Datum-Format), None wenn nicht lesbar."""
+    for fmt in (STORAGE_FORMAT, _LEGACY_STORAGE_FORMAT_DATE_ONLY):
+        try:
+            return datetime.datetime.strptime(value or "", fmt)
+        except ValueError:
+            pass
+    return None
+
+
+def resolve_scan_timestamp(creation_date_raw, abs_path, mod_date_raw=""):
     """
     Bester verfügbarer Scan-Zeitpunkt: bevorzugt das im PDF eingebrannte creationDate-Feld
     (siehe parse_pdf_date), sonst die Datei-Erstellungszeit als letzte Rückfallebene.
+    Liegt das creationDate in der Zukunft (falsch gestellte Uhr beim Absender, FALLSTRICKE #165), gilt es nicht:
+    dann das modDate (`mod_date_raw`), wenn es nicht auch in der Zukunft liegt, sonst die Datei-Erstellungszeit.
     Liefert ein datetime oder None.
     """
     dt = parse_pdf_date(creation_date_raw)
-    if dt:
+    if dt and not ist_zukunft(dt):
         return dt
+    if dt:
+        geaendert = parse_pdf_date(mod_date_raw)
+        if geaendert and not ist_zukunft(geaendert):
+            return geaendert
     try:
         return datetime.datetime.fromtimestamp(os.path.getctime(abs_path))
     except OSError:
@@ -94,14 +119,20 @@ def format_storage_value(value):
         return value
 
 
-def format_scan_timestamp(abs_path, creation_date_raw="", embedded=""):
+def format_scan_timestamp(abs_path, creation_date_raw="", embedded="", erfasst=""):
     """
     Formatierte Anzeige (DD.MM.YYYY HH:MM) fürs Treeview: bevorzugt den bereits im PDF als
     KID_SCAN gespeicherten Wert (`embedded`, einmal fixiert - siehe pdf_handler.
     write_custom_metadata), sonst das PDF-eigene creationDate, sonst die Datei-
     Erstellungszeit (siehe resolve_scan_timestamp). Leerer String, wenn nichts ermittelbar ist.
+    Ein gespeicherter Wert nach der Erfassung in KID (`erfasst`, KID_ERFASST; ohne: nach jetzt) wurde von einer
+    falsch gehenden Uhr übernommen (FALLSTRICKE #165) - angezeigt wird dann der Erfassungszeitpunkt; das PDF bleibt.
     """
     if embedded:
-        return format_storage_value(embedded)
+        bezug = aus_storage(erfasst)
+        if not ist_zukunft(aus_storage(embedded), bezug):
+            return format_storage_value(embedded)
+        if bezug:
+            return bezug.strftime(DISPLAY_FORMAT)
     dt = resolve_scan_timestamp(creation_date_raw, abs_path)
     return dt.strftime(DISPLAY_FORMAT) if dt else ""

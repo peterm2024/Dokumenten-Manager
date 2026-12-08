@@ -16,6 +16,29 @@ from pdf_handler import PDFHandler
 # Vermerk im Protokoll, wenn das Platzhalter-Datum gesetzt wurde (Etappe 17 Schritt 1b Punkt 4) - Dienst und Vorschau gleich
 PLATZHALTER_VERMERK = "  (Datum unbekannt: Platzhalter-Datum, echtes Datum nachtragen)"
 
+# Unterordner von 0_Unsicher nach Befund (Peter 07.12.2026: „Absender“, „Datum“, „Ordner“ und „Sonstiges“ - „damit
+# sollte sich das alles recht schnell beheben lassen“; 08.12.2026: gelbe Zeilen der Ablage-Vorschau landeten wieder
+# flach in 0_Unsicher). Vorrang Absender vor Ordner vor Datum: Ein fehlender Absender ist meist die eigentliche Ursache,
+# das Datum der kleinste Handgriff. Die Anfänge stammen aus auto_pilot (_ORDNER_PROBLEM_PRAEFIXE, _PROBLEM_ANLEITUNG,
+# _PROBLEM_KEIN_DATUM) und der Rückstufung unten; tests/test_ablage_ausfuehren.py prüft den Gleichlauf.
+UNSICHER_SONSTIGES = "Sonstiges"
+_BEFUND = (
+    ("Absender", ("kein Zielordner und kein Absender erkannt", "Absender nur als Kürzel",
+                  "Absendername zu kurz für einen Ordner")),
+    ("Ordner", ("Ähnlicher Ordner vorhanden:", "Zweitmeinung zum Ordner:", "Ordner-Steckbrief:", "Anleitung?",
+                "Zielordner '")),
+    ("Datum", ("kein plausibles Dokumentdatum erkannt",)),
+)
+UNSICHER_UNTERORDNER = tuple(name for name, _ in _BEFUND) + (UNSICHER_SONSTIGES,)
+
+
+def unsicher_unterordner(probleme):
+    """Unterordner von 0_Unsicher für diese Probleme: der erste Befund nach Vorrang, sonst „Sonstiges“."""
+    for name, anfaenge in _BEFUND:
+        if any(p.startswith(anfaenge) for p in probleme or []):
+            return name
+    return UNSICHER_SONSTIGES
+
 
 def _gleicher_pfad(a, b):
     """Zeigen beide Pfade auf dieselbe Datei? (Groß-/Kleinschreibung und Schrägstrich-Mix egal, FALLSTRICKE #52)"""
@@ -94,6 +117,7 @@ def fuehre_entscheidung_aus(entscheidung, master_folder, verschieben, still=Fals
               'JJJJMMTT_Titel.pdf' umbenennen, in den Zielordner verschieben
               (wird bei Bedarf neu angelegt).
     unsicher: KI-Titel und Grund schreiben (Peter 04.11.2026), Tags/Datum UNVERÄNDERT, kein Umbenennen, nach '0_Unsicher'
+              (Unterordner nach Befund, unsicher_unterordner)
               verschieben - nur der Grund kommt als KID_GRUND ins PDF (Hinweis-Zeile der
               Eigenschaften, Peter 28.10.2026); scheitert das Schreiben, wird trotzdem verschoben.
 
@@ -164,7 +188,8 @@ def fuehre_entscheidung_aus(entscheidung, master_folder, verschieben, still=Fals
             if not PDFHandler.write_custom_metadata(pdf_path, metadaten, still=still):
                 return {"erfolg": False, "neuer_pfad": None, "fehler": "Metadaten konnten nicht geschrieben werden."}
         else:
-            unsicher_ordner = app_paths.wirklicher_pfad(master_folder, UNSICHER_ORDNER)
+            unsicher_ordner = app_paths.wirklicher_pfad(
+                master_folder, os.path.join(UNSICHER_ORDNER, unsicher_unterordner(entscheidung.get("probleme"))))
             os.makedirs(unsicher_ordner, exist_ok=True)
             grund = "; ".join(entscheidung.get("probleme") or []) or "unsicher"
             felder = {"KID_Grund": grund, "KID_Erfasst": erfasst}

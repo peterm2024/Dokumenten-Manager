@@ -555,6 +555,51 @@ class UIUtils:
         return eintrag
 
     @staticmethod
+    def neuer_index(anzahl, aktuell, schritt=0, ende=None):
+        """Zielzeile beim Markieren per Tastatur: ende=True/False = letzte/erste Zeile, sonst aktuell + schritt,
+        immer innerhalb der Liste."""
+        if anzahl <= 0:
+            return None
+        if ende is not None:
+            return anzahl - 1 if ende else 0
+        return max(0, min(anzahl - 1, aktuell + schritt))
+
+    @staticmethod
+    def shift_markieren(baum, schritt=0, seite=0, ende=None):
+        """
+        Shift + ↑/↓/Bild↑/Bild↓/Pos1/Ende in der Dokumentenliste (Peter 08.12.2026): markiert wie im Explorer alles
+        vom Anker bis zur neuen Zeile. Der Anker ist die Zeile, bei der das Markieren begann; liegt er nicht mehr in der
+        Markierung (Klick, Pfeiltaste ohne Shift), beginnt es neu bei der aktuellen Zeile. Der ttk-Treeview kennt diese
+        Tasten von sich aus nicht. Nur selection_set - die Vorschau lädt Tkinter selbst (FALLSTRICKE #8).
+        """
+        kinder = list(baum.get_children(""))
+        if not kinder:
+            return "break"
+        auswahl = baum.selection()
+        aktuell = baum.focus() or (auswahl[0] if auswahl else kinder[0])
+        if aktuell not in kinder:
+            aktuell = kinder[0]
+        anker = getattr(baum, "_kid_anker", None)
+        if anker not in kinder or anker not in auswahl:
+            # Nach Shift+Klick liegt schon ein Bereich vor: der Anker ist sein anderes Ende (nicht die Fokuszeile)
+            bereich = sorted(kinder.index(i) for i in auswahl if i in kinder)
+            if len(bereich) > 1 and aktuell in auswahl:
+                anker = kinder[bereich[0]] if kinder.index(aktuell) == bereich[-1] else kinder[bereich[-1]]
+            else:
+                anker = aktuell
+        if seite:
+            oben, unten = baum.identify_row(2), baum.identify_row(max(2, baum.winfo_height() - 4))
+            sichtbar = (kinder.index(unten) - kinder.index(oben)) if oben in kinder and unten in kinder else 10
+            schritt = seite * max(1, sichtbar)
+        ziel = kinder[UIUtils.neuer_index(len(kinder), kinder.index(aktuell), schritt, ende)]
+        a, z = sorted((kinder.index(anker), kinder.index(ziel)))
+        baum._kid_anker = anker
+        baum.selection_set(kinder[a:z + 1])
+        baum.focus(ziel)
+        baum.see(ziel)
+        return "break"
+
+    @staticmethod
     def baum_springen(baum, ende=False):
         """Pos1/Ende in einem Treeview: ersten bzw. letzten sichtbaren Eintrag wählen und zeigen."""
         kinder = baum.get_children("")

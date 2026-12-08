@@ -131,6 +131,23 @@ class TestPDFHandler(unittest.TestCase):
         self.assertEqual(meta.get("KID_ScanZeitpunkt"), scan_first)
         self.assertEqual(meta.get("KID_DokumentenDatum"), "2026-05-12")
 
+    def test_scan_zeitpunkt_aus_der_zukunft_wird_nicht_eingebrannt(self):
+        """FALLSTRICKE #165: creationDate im nächsten Jahr (Uhr am Scanner des Absenders) - eingebrannt wird das
+        modDate, nicht das unmögliche Datum."""
+        if not PDFHandler.is_supported():
+            self.skipTest("PyMuPDF nicht installiert.")
+        import datetime
+        import fitz
+        zukunft = (datetime.datetime.now() + datetime.timedelta(days=90)).strftime("D:%Y%m%d%H%M%S+01'00'")
+        with fitz.open(self.test_pdf) as doc:
+            doc.set_metadata({"creationDate": zukunft, "modDate": "D:20261128131126+01'00'"})
+            doc.save(self.test_pdf + ".neu")
+        os.replace(self.test_pdf + ".neu", self.test_pdf)
+        self.assertEqual(PDFHandler.scan_tag(self.test_pdf), "2026-11-28")      # noch ohne KID_SCAN
+        PDFHandler.save_metadata(self.test_pdf, "Titel", "Tag1")
+        self.assertEqual(PDFHandler.get_metadata(self.test_pdf).get("KID_ScanZeitpunkt"), "2026-11-28 13:11")
+        self.assertEqual(PDFHandler.scan_tag(self.test_pdf), "2026-11-28")
+
     def test_grund_der_vollautomatik_im_subject(self):
         """KID_GRUND (28.10.2026): setzen, beim weiteren Speichern behalten, mit '' löschen."""
         if not PDFHandler.is_supported():
@@ -238,6 +255,56 @@ class TestPDFHandler(unittest.TestCase):
         melde.assert_called_once()
         with open(path, "rb") as f:
             self.assertEqual(f.read(), bytes_vorher)
+
+    @patch("pdf_handler.melde_fehler")
+    def test_rechte_sperre_wird_inkrementell_beschrieben_original_bleibt_vorne(self, melde):
+        """FALLSTRICKE #167 (Peter 08.12.2026: „Wir ändern ja nicht das Dokument, sondern lediglich die
+        Metainformationen“): Ändern-Sperre ohne Öffnen-Passwort - die Felder kommen dazu, Schutz und Original bleiben."""
+        if not PDFHandler.is_supported():
+            self.skipTest("PyMuPDF nicht installiert.")
+        import fitz
+        path = "test_schreibgeschuetzt_schreiben.pdf"
+        self._erzeuge_schreibgeschuetztes_pdf(path)
+        self.addCleanup(lambda: os.path.exists(path) and os.remove(path))
+        with open(path, "rb") as f:
+            vorher = f.read()
+        with fitz.open(path) as doc:
+            rechte = doc.permissions
+
+        self.assertTrue(PDFHandler.write_custom_metadata(path, {"title": "Kommt an", "KID_DokumentenDatum": "2020-01-31"}))
+
+        melde.assert_not_called()
+        with open(path, "rb") as f:
+            self.assertEqual(f.read()[:len(vorher)], vorher)            # abgeschnitten = Original
+        meta = PDFHandler.get_metadata(path)
+        self.assertEqual((meta["title"], meta["KID_DokumentenDatum"]), ("Kommt an", "2020-01-31"))
+        with fitz.open(path) as doc:
+            self.assertEqual(doc.permissions, rechte)                     # der Schutz bleibt
+        self.assertEqual(PDFHandler.get_write_protection(path), "schreibgeschützt")
+
+    @patch("pdf_handler.melde_fehler")
+    def test_abbruch_beim_anhaengen_laesst_das_original_heil(self, melde):
+        """Peter 08.12.2026 („ja mach“): Der Anhang entsteht an einer Kopie daneben - bricht er ab, bleibt das PDF
+        Byte für Byte, wie es war, und keine Temp-Datei liegt herum."""
+        if not PDFHandler.is_supported():
+            self.skipTest("PyMuPDF nicht installiert.")
+        import fitz
+        path = "test_schreibgeschuetzt_abbruch.pdf"
+        self._erzeuge_schreibgeschuetztes_pdf(path)
+        self.addCleanup(lambda: os.path.exists(path) and os.remove(path))
+        with open(path, "rb") as f:
+            vorher = f.read()
+
+        def halb_geschrieben(doc):
+            with open(doc.name, "ab") as f:      # schreibt Müll ans Ende der Datei, die gerade offen ist ...
+                f.write(b"%%kaputt")
+            raise RuntimeError("Stromausfall")   # ... und bricht dann ab
+
+        with patch.object(fitz.Document, "saveIncr", halb_geschrieben):
+            self.assertFalse(PDFHandler.write_custom_metadata(path, {"title": "Kommt nie an"}, still=True))
+        with open(path, "rb") as f:
+            self.assertEqual(f.read(), vorher)
+        self.assertEqual([n for n in os.listdir(".") if n.startswith("test_schreibgeschuetzt_abbruch") and n != path], [])
 
     @patch("pdf_handler.melde_fehler")
     def test_write_custom_metadata_signiert_schreibt_inkrementell(self, melde):

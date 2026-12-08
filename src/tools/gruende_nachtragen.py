@@ -51,13 +51,14 @@ def plane_gruende(dokumente, gruende):
 
 
 def sammle_unsicher(master):
-    """(rel_pfad, gespeicherter_grund) aller PDFs direkt in 0_Unsicher."""
+    """(rel_pfad, gespeicherter_grund) aller PDFs in 0_Unsicher samt Unterordnern (seit 07.12.2026 nach Befund)."""
     ordner = os.path.join(master, auto_pilot.UNSICHER_ORDNER)
     if not os.path.isdir(ordner):
         return []
-    return [(os.path.join(auto_pilot.UNSICHER_ORDNER, name),
-             PDFHandler.get_metadata(os.path.join(ordner, name)).get("KID_Grund", ""))
-            for name in sorted(os.listdir(ordner)) if name.lower().endswith(".pdf")]
+    return [(os.path.relpath(os.path.join(wurzel, name), master),
+             PDFHandler.get_metadata(os.path.join(wurzel, name)).get("KID_Grund", ""))
+            for wurzel, _unterordner, dateien in sorted(app_paths.begehe(ordner))
+            for name in sorted(dateien) if name.lower().endswith(".pdf")]
 
 
 class GruendeNachtragenTool(BaseTool):

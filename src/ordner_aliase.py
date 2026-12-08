@@ -122,6 +122,21 @@ def loesche_alias(master_folder, absender):
     return aliase
 
 
+def loesche_aliase_auf_ordner(master_folder, zielordner):
+    """
+    Entfernt alle Aliase, die auf `zielordner` (relativ zur Sammlung) zeigen - nach „Löschen (nur wenn leer)“ im
+    Ordnerbaum (Peter 08.12.2026). Sonst wollte die Ablage weiter in den gelöschten Ordner und landete jedes Mal mit
+    „Zielordner existiert nicht mehr“ in 0_Unsicher. :return: Anzahl entfernter Einträge
+    """
+    ziel = app_paths.pfad_schluessel(zielordner)
+    aliase = lade_aliase(master_folder)
+    bleiben = {k: v for k, v in aliase.items() if app_paths.pfad_schluessel(v) != ziel}
+    if len(bleiben) != len(aliase):
+        sicher_speichern.schreibe_json(app_paths.aliase_path(master_folder), bleiben, ensure_ascii=False, indent=2,
+                                       sort_keys=True)
+    return len(aliase) - len(bleiben)
+
+
 def ist_objekt_alias(schluessel):
     """True, wenn der Alias-Schlüssel ein Objekt-Alias ist ("Objekt: Weidenstr. 8")."""
     return _normalisiere(schluessel).startswith(_normalisiere(OBJEKT_PRAEFIX))

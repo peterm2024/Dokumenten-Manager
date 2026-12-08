@@ -146,6 +146,15 @@ def ordner_umbenannt(master_folder, alt_abs, neu_abs):
     return neu != eintraege and speichere(master_folder, neu)
 
 
+def ordner_geloescht(master_folder, ordner_abs):
+    """In KID gelöschter (leerer) Ordner (folder_manager.loesche_leeren_ordner, 08.12.2026): seine Regel entfällt - sonst
+    bekäme ein später gleichnamig neu angelegter Ordner still die alten Tags. :return: True, wenn sich die Datei änderte."""
+    eintraege = lade(master_folder)
+    k = schluessel(os.path.relpath(ordner_abs, master_folder))
+    neu = {s: t for s, t in eintraege.items() if not _gleich(s, k)}
+    return bool(k) and neu != eintraege and speichere(master_folder, neu)
+
+
 # ---------- Vorschläge und Anwenden ----------
 def vorschlaege(tag_listen, ab=VORSCHLAG_AB_DOKUMENTEN, anteil=VORSCHLAG_ANTEIL):
     """

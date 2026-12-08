@@ -22,6 +22,8 @@ from help_window import open_help
 from dokument_eigenschaften import EigenschaftenPanel
 from status_feld import StatusFeld, MENUE_STATUS_SETZEN, MENUE_STATUS_SUCHEN
 from ordner_tags_fenster import MENUE_ORDNER_TAGS
+from folder_manager import MENUE_ORDNER_LOESCHEN
+from file_operations import MENUE_VERSCHIEBEN_NACH
 
 # Sichtbare Spalten der Dokumentenliste beim ersten Start und nach „Fensteraufteilung zurücksetzen“
 # (eine Quelle für beide; „tags“ gehört seit 25.10.2026 dazu - Peter, Release-Check T0.10)
@@ -247,6 +249,7 @@ class LayoutBuilder:
         self.app.folder_context_menu.add_command(label="Neuer Unterordner...", command=lambda: fm.create_new_folder(fm.kontext_pfad))
         self.app.folder_context_menu.add_command(label="Umbenennen (F2)", command=lambda: fm.rename_folder(fm.kontext_pfad))
         self.app.folder_context_menu.add_command(label="Zusammenführen mit…", command=lambda: fm.merge_folder(fm.kontext_pfad))
+        self.app.folder_context_menu.add_command(label=MENUE_ORDNER_LOESCHEN, command=lambda: fm.loesche_leeren_ordner(fm.kontext_pfad))
         self.app.folder_context_menu.add_command(label=MENUE_ORDNER_TAGS, command=lambda: fm.ordner_tags_bearbeiten(fm.kontext_pfad))
         self.app.folder_context_menu.add_separator()
         self.app.folder_context_menu.add_command(label="Im Explorer / Finder öffnen", command=lambda: fm.open_folder_in_explorer(fm.kontext_pfad))
@@ -514,6 +517,7 @@ class LayoutBuilder:
         self.app.file_context_menu = tk.Menu(self.root, tearoff=0)
         self.app.file_context_menu.add_command(label="Öffnen (Enter / Doppelklick)", command=self.app.file_ops.open_file_native)
         self.app.file_context_menu.add_command(label="Im Ordner anzeigen (Explore...)", command=self.app.file_ops.open_in_explorer)
+        self.app.file_context_menu.add_command(label=MENUE_VERSCHIEBEN_NACH, command=self.app.file_ops.verschieben_nach)
         self.app.file_context_menu.add_separator()
         # „Status setzen ▸“ für die ganze Markierung - die Einträge füllt file_ops.show_context_menu bei jedem Öffnen
         self.app.menu_status_setzen = tk.Menu(self.app.file_context_menu, tearoff=0)
@@ -678,6 +682,15 @@ class LayoutBuilder:
         # in der Liste also aufs erste/letzte DOKUMENT, nicht auf die Seite (Peter 28.10.2026)
         self.app.tree_files.bind("<Home>", lambda e: UIUtils.baum_springen(self.app.tree_files, ende=False))
         self.app.tree_files.bind("<End>", lambda e: UIUtils.baum_springen(self.app.tree_files, ende=True))
+        # Shift + ↑/↓/Bild↑/Bild↓/Pos1/Ende erweitern die Markierung wie im Explorer (Peter 08.12.2026) - der
+        # ttk-Treeview kennt das nicht; ohne diese Bindungen blätterte Shift+Bild↑/↓ die Vorschau (<Prior>/<Next>)
+        tf = self.app.tree_files
+        self.app.tree_files.bind("<Shift-Up>", lambda e: UIUtils.shift_markieren(tf, schritt=-1))
+        self.app.tree_files.bind("<Shift-Down>", lambda e: UIUtils.shift_markieren(tf, schritt=1))
+        self.app.tree_files.bind("<Shift-Prior>", lambda e: UIUtils.shift_markieren(tf, seite=-1))
+        self.app.tree_files.bind("<Shift-Next>", lambda e: UIUtils.shift_markieren(tf, seite=1))
+        self.app.tree_files.bind("<Shift-Home>", lambda e: UIUtils.shift_markieren(tf, ende=False))
+        self.app.tree_files.bind("<Shift-End>", lambda e: UIUtils.shift_markieren(tf, ende=True))
         # Strg+A markiert alle Dokumente der Liste (Peter 22.11.2026). Nur selection_set - on_file_select feuert
         # Tkinter selbst (Render-Deadlock-Regel, CLAUDE.md); "break", damit <Key> (Datum tippen) nichts sieht.
         def alle_markieren(_event=None):

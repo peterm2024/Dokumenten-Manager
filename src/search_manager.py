@@ -8,6 +8,7 @@ import app_paths
 import aktivitaet
 import dokumentstatus
 import index_manager
+from titel_datum import EINSTELLUNG_PLATZHALTER, zeile_orange
 import scan_date
 import suchsyntax
 from ui_utils import UIUtils
@@ -256,6 +257,7 @@ class SearchManager:
         file_data_list = []
         global_tag_counts = {}
         mails_aus = index_manager.mails_ausgeblendet(self.app)
+        platzhalter = self.app.config.get(EINSTELLUNG_PLATZHALTER, "")
         self.ausgeblendete_treffer = 0
 
         # 1. Dokument-Metadaten beschaffen: bevorzugt aus dem Index (Millisekunden,
@@ -314,9 +316,8 @@ class SearchManager:
 
                 titel = doc["title"] or entry_name
                 raw_keywords = doc["keywords"]
-                # Noch nie bearbeitet (orange): weder Titel noch Tags noch Datum gesetzt —
-                # identische Definition wie in folder_manager.on_folder_select
-                is_untouched = not doc["title"] and not raw_keywords and not doc["kid_date"]
+                # Orange: noch nie bearbeitet oder Datum = Platzhalter - wie in folder_manager.on_folder_select
+                is_untouched = zeile_orange(doc["title"], raw_keywords, doc["kid_date"], platzhalter)
                 splitted_tags = [t.strip() for t in raw_keywords.replace(";", ",").split(",") if t.strip()]
                 splitted_tags_lower = [t.lower() for t in splitted_tags]
 
@@ -361,7 +362,7 @@ class SearchManager:
                 scan_zeit = scan_date.format_scan_timestamp(
                     os.path.join(master_folder, doc["rel_path"]),
                     creation_date_raw=doc.get("creation_date", ""),
-                    embedded=doc.get("scan_zeit_embedded", ""))
+                    embedded=doc.get("scan_zeit_embedded", ""), erfasst=doc.get("erfasst", ""))
 
                 if mails_aus and index_manager.ist_ausgeblendet(doc["rel_path"], doc.get("richtung")):
                     self.ausgeblendete_treffer += 1

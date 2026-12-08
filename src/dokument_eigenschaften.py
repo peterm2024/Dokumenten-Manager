@@ -211,38 +211,58 @@ def sammle_eigenschaften(abs_path, rel_path="", lese_pdf=None, platzhalter=""):
     e["pdf_erstellt"] = formatiere_pdf_datum(info.get("creationDate", ""))
     e["pdf_geaendert"] = formatiere_pdf_datum(info.get("modDate", ""))
     e["status"] = dokument_status(info, rel_path, platzhalter)
+    e["status_lang"] = dokument_status(info, rel_path, platzhalter, lang=True)
     e["dokumentstatus"] = (info.get("KID_Status") or "").strip()
     e["mail_id"] = (info.get("KID_MailID") or "").strip()
     e["ist_mail"] = bool(info.get("KID_Richtung"))
     return e
 
 
-def dokument_status(info, rel_path="", platzhalter=""):
+def grund_kurz(grund):
+    """Nur die Überschriften eines gespeicherten Grunds („Zweitmeinung zum Ordner: die KI hält … - Zielordner
+    anklicken …; Ordner-Steckbrief: …“ -> „Zweitmeinung zum Ordner, Ordner-Steckbrief“). Der Doppelpunkt trennt
+    sicher, denn in Ordnernamen kann er unter Windows nicht vorkommen."""
+    koepfe = []
+    for teil in (grund or "").split("; "):
+        kopf = teil.split(":", 1)[0].strip()
+        if kopf and kopf not in koepfe:
+            koepfe.append(kopf)
+    return ", ".join(koepfe)
+
+
+def dokument_status(info, rel_path="", platzhalter="", lang=False):
     """
     Klartext, warum ein Dokument auffällt (Peter 28.10.2026): von der Vollautomatik vorgelegt (Grund
-    aus KID_GRUND, nur solange es in 0_Unsicher liegt), unbearbeitet (orange in der Liste),
+    aus KID_GRUND, nur solange es in 0_Unsicher oder einem Unterordner davon liegt), unbearbeitet (orange in der Liste),
     Datum nur vermutet (orange hinterlegt) oder Datum = Platzhalter für „unbekannt“ (04.12.2026).
     "" wenn alles erledigt ist.
+    :param lang: False = kurz fürs Feld „Hinweis“, True = mit Erklärung für Tooltip und „Alles kopieren“
+        (Peter 07.12.2026: „den Hinweistext kürzen …, die volle Info im Tooltip“)
     """
     teile = []
     grund = (info.get("KID_Grund") or "").strip()
-    ordner = os.path.dirname(rel_path or "")
-    if grund and os.path.normcase(ordner) == os.path.normcase(UNSICHER_ORDNER):
+    # auch in Unterordnern von 0_Unsicher (Absender/Ordner/Datum/Sonstiges, Peter 07.12.2026)
+    oben = os.path.normpath(rel_path or "").replace("\\", "/").split("/")[0]
+    if grund and os.path.dirname(rel_path or "") and os.path.normcase(oben) == os.path.normcase(UNSICHER_ORDNER):
         # Die Gründe sprechen die Ablage-Vorschau an („Zielordner anklicken“ = deren Spalte) -
         # darum der Wegweiser dorthin (Peter 28.10.2026: „was meinst du mit Zielordner anklicken?“)
         teile.append("Von der Vollautomatik zur Prüfung vorgelegt (erledigen: Rechtsklick → Vollautomatik: "
-                     f"Ablage-Vorschau, dort Spalte „Zielordner“): {grund}")
+                     f"Ablage-Vorschau, dort Spalte „Zielordner“): {grund}" if lang
+                     else f"Vorgelegt: {grund_kurz(grund)}")
     titel = (info.get("title") or "").strip()
     tags = (info.get("keywords") or "").strip()
     datum = (info.get("KID_DokumentenDatum") or "").strip()
     if not titel and not tags and not datum:
-        teile.append("Unbearbeitet (orange in der Liste): noch kein Titel, keine Tags, kein Datum gespeichert")
+        teile.append("Unbearbeitet (orange in der Liste): noch kein Titel, keine Tags, kein Datum gespeichert" if lang
+                     else "Unbearbeitet")
     elif not datum:
-        teile.append("Datum nur vermutet (orange hinterlegt) - noch nicht gespeichert")
+        teile.append("Datum nur vermutet (orange hinterlegt) - noch nicht gespeichert" if lang
+                     else "Datum nur vermutet")
     elif ist_platzhalter_datum(datum, platzhalter):
         teile.append("Datum unbekannt (orange hinterlegt): eingetragen ist das Platzhalter-Datum aus den "
-                     "Einstellungen - echtes Datum nachtragen, sobald es feststeht")
-    return _TRENNER.join(teile)
+                     "Einstellungen - echtes Datum nachtragen, sobald es feststeht" if lang
+                     else "Datum unbekannt (Platzhalter)")
+    return ("\n" if lang else _TRENNER).join(teile)
 
 
 def mail_bezug(ist_mail, verwandte):
@@ -318,7 +338,8 @@ def formatiere_eigenschaften(e):
         return ""
     zeilen = [
         _zeile("Status", e.get("dokumentstatus")) if e.get("dokumentstatus") else "",
-        _zeile("Hinweis", e.get("status")) if e.get("status") else "",
+        _zeile("Hinweis", (e.get("status_lang") or e.get("status") or "").replace("\n", _TRENNER))
+        if e.get("status") else "",
         _zeile("Dateiname", e.get("dateiname", "")),
         _zeile("Originalname", e.get("originalname")) if e.get("originalname") else "",
         _zeile("Dokument-ID", e.get("dokument_id")) if e.get("dokument_id") else "",
@@ -459,6 +480,7 @@ class _Zelle:
 
     def __init__(self, tabelle, schrift, alles_text):
         self.wert = ""
+        self.tooltip = ""
         self.schrift = schrift
         self.w = tk.Entry(tabelle, relief="flat", bd=0, highlightthickness=0, font=schrift,
                           readonlybackground=FARBE_GRAU, fg="#333333", state="readonly")
@@ -468,8 +490,10 @@ class _Zelle:
         self.menu.add_command(label="Alles kopieren", command=lambda: self._in_zwischenablage(alles_text()))
         self.w.bind("<Button-3>", self._menu_zeigen)
 
-    def setze(self, wert):
+    def setze(self, wert, tooltip=""):
+        """:param tooltip: eigener Tooltip-Text (immer gezeigt), sonst der Wert, wenn er abgeschnitten ist"""
         self.wert = wert or ""
+        self.tooltip = tooltip or ""
         try:
             self.w.configure(state=tk.NORMAL)
             self.w.delete(0, tk.END)
@@ -479,6 +503,8 @@ class _Zelle:
             pass
 
     def _tooltip_text(self):
+        if self.tooltip:
+            return self.tooltip
         # Nur wenn der Wert breiter ist als die Zelle (abgeschnitten) - sonst kein Hinweis
         try:
             if self.wert and self.schrift.measure(self.wert) + 8 > self.w.winfo_width():
@@ -659,7 +685,7 @@ class EigenschaftenPanel:
             wert = self._eigenschaften.get(schluessel, "")
             if schluessel == "ordner" and self._eigenschaften and not wert:
                 wert = "(Hauptordner)"
-            zelle.setze(wert)
+            zelle.setze(wert, self._eigenschaften.get("status_lang", "") if schluessel == "status" else "")
 
     def _link(self, text, befehl):
         link = ttk.Label(self.leiste_mail, text=text, foreground=FARBE_LINK, cursor="hand2", font=self._link_schrift)

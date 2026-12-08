@@ -135,6 +135,11 @@ FESTE_EINTRAEGE = [
             "Verschiebt alle Dokumente des angeklickten Ordners in einen anderen Ordner und entfernt den leeren Ordner.",
             "Wenn zwei Ordner denselben Absender meinen („Stadtwerke“ und „Stadtwerke Musterstadt“) - aufräumen ohne "
             "Dokumente einzeln zu ziehen."),
+    Eintrag("Rechtsklick Ordner", "Löschen (nur wenn leer)",
+            "Entfernt den angeklickten Ordner, wenn nichts mehr darin liegt; Zuordnungen der Vollautomatik und "
+            "Ordner-Tags, die auf ihn zeigen, gehen mit. Grau, solange der Ordner Dateien oder Unterordner enthält.",
+            "Nach dem Aufräumen einer falschen Ablage bleibt eine leere Hülle - gehören alle Dokumente in denselben "
+            "anderen Ordner, ist „Zusammenführen mit…“ besser, weil es sich die Zuordnung merkt."),
     Eintrag("Rechtsklick Ordner", "Im Explorer / Finder öffnen",
             "Öffnet den Ordner im Windows-Explorer.",
             "Für alles, was das Programm nicht macht: Dateien von einem Stick hineinkopieren, ein Nicht-PDF ansehen."),
@@ -162,6 +167,12 @@ FESTE_EINTRAEGE = [
     Eintrag("Rechtsklick Dokument", "Im Ordner anzeigen (Explore...)",
             "Öffnet den Explorer mit dem markierten Dokument.",
             "Wenn man die Datei selbst braucht: als Anhang in eine E-Mail ziehen, auf einen Stick kopieren."),
+    Eintrag("Rechtsklick Dokument", "Verschieben nach…",
+            "Verschiebt alle markierten Dokumente in einen Ordner - Auswahl mit Tippfilter; ein getippter neuer Ordner "
+            "entsteht nach kurzer Rückfrage (ein einzelner Name in seiner Buchstabengruppe). Liegt dort schon eine Datei "
+            "gleichen Namens, bekommt das Dokument „_1“ angehängt; überschrieben wird nie.",
+            "Wenn der Zielordner im Baum weit weg ist. Mehrere markierte Dokumente lassen sich auch gemeinsam auf "
+            "einen Ordner ziehen (auf eine der markierten Zeilen drücken und ziehen)."),
     Eintrag("Rechtsklick Dokument", "Status setzen",
             "Setzt den Status (Offen, Bezahlen, Erledigt …) für alle markierten Dokumente auf einmal; „Kein Status“ "
             "entfernt ihn. Haben alle Markierten denselben Status, ist er angehakt. Nur der Status wird geschrieben, "

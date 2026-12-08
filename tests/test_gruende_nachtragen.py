@@ -36,6 +36,23 @@ class TestGruendeNachtragen(unittest.TestCase):
         self.assertEqual(gruende_aus_protokoll(""), {})
         self.assertEqual(plane_gruende([("0_Unsicher/x.pdf", "")], {}), [])
 
+    def test_sammelt_auch_in_den_unterordnern_nach_befund(self):
+        """Seit 07.12.2026 liegt Unsicheres in 0_Unsicher/Absender, /Ordner, /Datum, /Sonstiges."""
+        import shutil
+        import tempfile
+        from unittest.mock import patch
+        from tools import gruende_nachtragen
+        master = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, master, True)
+        for teile in (("a.pdf",), ("Datum", "b.pdf"), ("Datum", "notiz.txt")):
+            ordner = os.path.join(master, "0_Unsicher", *teile[:-1])
+            os.makedirs(ordner, exist_ok=True)
+            open(os.path.join(ordner, teile[-1]), "wb").close()
+        with patch.object(gruende_nachtragen.PDFHandler, "get_metadata", return_value={"KID_Grund": ""}):
+            gefunden = gruende_nachtragen.sammle_unsicher(master)
+        self.assertEqual(sorted(r for r, _ in gefunden),
+                         sorted([os.path.join("0_Unsicher", "a.pdf"), os.path.join("0_Unsicher", "Datum", "b.pdf")]))
+
 
 if __name__ == "__main__":
     unittest.main()

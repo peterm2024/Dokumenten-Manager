@@ -48,6 +48,50 @@ try:
 except ImportError:
     HAS_FITZ = False
 
+MENUE_VERSCHIEBEN_NACH = "Verschieben nach…"
+
+
+def neuer_ordner_rel(eingabe, ordnerliste):
+    """
+    Getippter, noch nicht vorhandener Ordner bei „Verschieben nach…“ (Peter 08.12.2026: „nach kurzer Rückfrage
+    erstellen“) -> Pfad relativ zur Sammlung. Jeder Teil wird bereinigt wie ein Ordnername der Vollautomatik (verbotene
+    Zeichen, „..“ fällt weg); ein einzelner Name kommt in seine Buchstabengruppe wie bei der automatischen Ablage.
+    "" = nichts Brauchbares getippt.
+    """
+    import re
+    from ordner_finden import bereinige_ordnername, finde_buchstabengruppe
+    teile = [bereinige_ordnername(t) for t in re.split(r"[\\/]", eingabe or "")]
+    teile = [t for t in teile if t]
+    if not teile:
+        return ""
+    if len(teile) == 1:
+        gruppe = finde_buchstabengruppe(teile[0], ordnerliste)
+        if gruppe:
+            teile.insert(0, gruppe)
+    return os.path.join(*teile)
+
+
+def plane_verschieben(quellen, ziel_ordner):
+    """
+    [(quelle, ziel)] für das Verschieben mehrerer Dokumente in einen Ordner (Peter 08.12.2026: per Ziehen und per
+    Rechtsklick „Verschieben nach…“). Was schon dort liegt, entfällt. Ein gleicher Name - im Ziel oder zweimal in der
+    Auswahl (Suchtreffer aus verschiedenen Ordnern) - bekommt „_1“, „_2“ angehängt: nie überschreiben.
+    """
+    plan, belegt = [], set()
+    ziel_schluessel = app_paths.pfad_schluessel(ziel_ordner)
+    for quelle in quellen:
+        if app_paths.pfad_schluessel(os.path.dirname(quelle)) == ziel_schluessel:
+            continue
+        stamm, endung = os.path.splitext(os.path.basename(quelle))
+        ziel, n = os.path.join(ziel_ordner, stamm + endung), 1
+        while app_paths.existiert(ziel) or app_paths.pfad_schluessel(ziel) in belegt:
+            ziel = os.path.join(ziel_ordner, app_paths.kuerze_namen(stamm, f"_{n}{endung}"))
+            n += 1
+        belegt.add(app_paths.pfad_schluessel(ziel))
+        plan.append((quelle, ziel))
+    return plan
+
+
 class FileOperations:
     def __init__(self, app):
         """
@@ -98,6 +142,111 @@ class FileOperations:
             return
         rel_path = self.app.tree_files.item(nachbar, "values")[4]
         self.app.current_preview_path = os.path.join(self.app.master_folder, rel_path)
+
+    # ==========================================
+    # MEHRERE DOKUMENTE VERSCHIEBEN (Ziehen auf einen Ordner, Rechtsklick „Verschieben nach…“)
+    # ==========================================
+    def verschiebe_auswahl(self, ziel_ordner):
+        """
+        Verschiebt alle markierten Dokumente in `ziel_ordner` (Peter 08.12.2026: „nicht mehrere Dateien markieren …
+        und diese in einen Ordner verschieben“). Gleiche Namen bekommen „_1“ (plane_verschieben) statt der früheren
+        Frage „Überschreiben?“. Erfolg nur in der Leiste, ein Fenster nur, wenn etwas scheiterte.
+        """
+        tree = self.app.tree_files
+        items = list(tree.selection())
+        if not items or not ziel_ordner:
+            return
+        if app_paths.is_trash_path(ziel_ordner, self.app.master_folder):
+            messagebox.showwarning("Hinweis", "Bitte lösche Dateien über die 'Entf'-Taste oder das Rechtsklick-Menü.")
+            return
+        quelle_von = {os.path.join(self.app.master_folder, tree.item(i, "values")[4]): i for i in items}
+        plan = plane_verschieben(list(quelle_von), ziel_ordner)
+        if not plan:
+            return
+        import gc
+        gc.collect()      # alte PyMuPDF-Griffe freigeben (FALLSTRICKE #1)
+        time.sleep(0.1)
+        suche_aktiv = self.app.search_manager.is_search_active()
+        if not suche_aktiv:
+            self._merke_nachbar_als_naechste_auswahl([quelle_von[q] for q, _ in plan])
+        verschoben, fehler = [], []
+        self.app.is_moving = True
+        try:
+            for quelle, ziel in plan:
+                try:
+                    self._verschiebe_ohne_duplikat(quelle, ziel)
+                except OSError as e:
+                    fehler.append(os.path.basename(quelle))
+                    self.app.logger.error(f"Verschieben fehlgeschlagen: {quelle} -> {ziel}: {e}")
+                    continue
+                verschoben.append((quelle, ziel))
+                self.app.logger.info(f"Datei verschoben: {quelle} -> {ziel}")
+                self._notify_tools_moved(quelle, ziel)
+
+            # Ordnerbaum (Datei-Anzahl) neu aufbauen; die Selektion stellt der Aufrufer wieder her (FALLSTRICKE #31/#34)
+            current_sel = self.app.tree_folders.selection()
+            selected_path = self.app.tree_folders.item(current_sel[0], "values")[0] if current_sel else None
+            self.app.folder_manager.refresh_folder_tree()
+            if suche_aktiv:
+                # Aus der Trefferliste verschoben: die Suche bleibt stehen (Peter 25.10.2026), die Zeilen zeigen den
+                # neuen Ordner
+                if selected_path:
+                    self.app.folder_manager._select_and_open_path(selected_path, laden=False)
+                for quelle, ziel in verschoben:
+                    werte = list(tree.item(quelle_von[quelle], "values"))
+                    werte[4] = os.path.relpath(ziel, self.app.master_folder)
+                    tree.item(quelle_von[quelle], values=werte)
+                self.app.search_manager.apply_filters()
+            elif selected_path:
+                self.app.folder_manager._select_and_open_path(selected_path)
+            else:
+                self.app.folder_manager.on_folder_select(None)
+        finally:
+            self.app.is_moving = False
+        name = os.path.basename(os.path.normpath(ziel_ordner))
+        if fehler:
+            messagebox.showwarning("Verschieben", f"{len(verschoben)} Dokument(e) nach „{name}“ verschoben, "
+                                                  f"{len(fehler)} nicht (geöffnet oder gesperrt?):\n\n"
+                                                  + "\n".join(fehler[:10]))
+        elif verschoben:
+            aktivitaet.erledigt(f"{len(verschoben)} Dokument(e) nach „{name}“ verschoben" if len(verschoben) > 1
+                                else f"Dokument nach „{name}“ verschoben")
+
+    def verschieben_nach(self):
+        """Rechtsklick „Verschieben nach…“: Ordner mit Tippfilter wählen (dieselbe Auswahl wie in der Ablage-Vorschau
+        und bei „Zusammenführen mit…“), dann wie beim Ziehen. Ein getippter neuer Ordner entsteht nach Rückfrage."""
+        from tools.auto_filer import ZielordnerDialog   # Ordnerauswahl wohnt beim Vorschau-Tool (kein Ringschluss)
+        import auto_pilot
+        anzahl = len(self.app.tree_files.selection())
+        if not anzahl:
+            return
+        master = self.app.master_folder
+        ordnerliste = auto_pilot.sammle_ordnerliste(master)
+        dialog = ZielordnerDialog(self.app.root, ordnerliste, "", "", mit_reichweite=False,
+                                  ueberschrift=f"{anzahl} Dokument(e) verschieben nach:" if anzahl > 1
+                                  else "Dokument verschieben nach:", titel="Verschieben nach")
+        self.app.root.wait_window(dialog)
+        if not dialog.ergebnis:
+            return
+        ziel = app_paths.wirklicher_pfad(master, dialog.ergebnis)
+        if not os.path.isdir(ziel):
+            # Neuer Ordner nach kurzer Rückfrage (Peter 08.12.2026); die Frage nennt, wo er entsteht
+            rel = neuer_ordner_rel(dialog.ergebnis, ordnerliste)
+            if not rel:
+                return
+            ziel = app_paths.wirklicher_pfad(master, rel)
+            if not os.path.isdir(ziel):
+                if not messagebox.askyesno("Verschieben nach", f"Den Ordner „{rel}“ gibt es noch nicht.\n\n"
+                                           f"Anlegen und {anzahl} Dokument(e) dorthin verschieben?",
+                                           parent=self.app.root):
+                    return
+                try:
+                    os.makedirs(ziel, exist_ok=True)
+                except OSError as e:
+                    messagebox.showerror("Verschieben nach", f"Konnte den Ordner nicht anlegen:\n{e}")
+                    return
+                self.app.logger.info(f"Neuer Ordner erstellt (Verschieben nach): {ziel}")
+        self.verschiebe_auswahl(ziel)
 
     # ==========================================
     # VISUELLES FEEDBACK (DRAG & DROP)
@@ -168,8 +317,17 @@ class FileOperations:
             self.app.tree_files.selection_remove(*self.app.tree_files.selection())
             return
 
+        self._klick_in_auswahl = None
         if item:
-            self.app.tree_files.selection_set(item)
+            auswahl = self.app.tree_files.selection()
+            in_auswahl = item in auswahl and len(auswahl) > 1
+            if in_auswahl:
+                # Druck auf eine Zeile einer Mehrfachauswahl: die Auswahl bleibt (zum Ziehen aller, Peter 08.12.2026);
+                # ein reiner Klick markiert beim Loslassen nur diese Zeile (on_drag_stop) - wie im Explorer
+                self._klick_in_auswahl = item
+                self.app.tree_files.focus(item)
+            else:
+                self.app.tree_files.selection_set(item)
             # Erst ab hier ist es ein Drag: Der Druck lag auf einer Zeile. Druck auf
             # Kopfzeile oder Spalten-Trennlinie (Spaltenbreite ziehen!) setzt das Flag
             # nicht - das Loslassen darf dann weder verschieben noch Tags übertragen,
@@ -178,8 +336,9 @@ class FileOperations:
 
             # --- Visuelles Feedback: Schwebendes Label erstellen ---
             try:
-                file_name = self.app.tree_files.item(item, "values")[3]
-                
+                file_name = (f"{len(auswahl)} Dokumente" if in_auswahl
+                             else self.app.tree_files.item(item, "values")[3])
+
                 self.drag_window = tk.Toplevel(self.app.root)
                 self.drag_window.overrideredirect(True) # Entfernt den Windows-Rahmen
                 self.drag_window.attributes("-alpha", 0.85) # Leicht transparent
@@ -195,6 +354,9 @@ class FileOperations:
                 self.drag_window.geometry(f"+{x+15}+{y+15}")
             except Exception:
                 pass
+            if in_auswahl:
+                # Sonst setzt die Standard-Bindung des Treeview die Auswahl auf diese eine Zeile
+                return "break"
 
     def on_drag_motion(self, event):
         """Verarbeitet die visuelle Hervorhebung und bewegt das schwebende Fenster."""
@@ -273,6 +435,10 @@ class FileOperations:
             if move_x <= 2 and move_y <= 2:
                 self._clear_folder_drop_target()
                 self._clear_file_drop_target()
+                klick = getattr(self, "_klick_in_auswahl", None)
+                if klick and self.app.tree_files.exists(klick):
+                    # Klick ohne Ziehen in eine Mehrfachauswahl: jetzt nur diese Zeile (das Event lädt sie selbst)
+                    self.app.tree_files.selection_set(klick)
                 return  # Lautloser Abbruch: Es war nur ein Klick!
 
         x, y = self.app.root.winfo_pointerxy()
@@ -321,10 +487,19 @@ class FileOperations:
         self._clear_folder_drop_target()
         self._clear_file_drop_target()
         
+        if is_folder_drop:
+            # Alle markierten Dokumente in den Ordner (Peter 08.12.2026, vorher nur das erste)
+            target_item = self.app.tree_folders.identify_row(event.y)
+            if target_item:
+                self.verschiebe_auswahl(self.app.tree_folders.item(target_item, "values")[0])
+            return
+
         selection = self.app.tree_files.selection()
         if not selection: return
         
-        source_item = selection[0]
+        # Tags überträgt die gezogene Zeile, auch aus einer Mehrfachauswahl heraus
+        klick = getattr(self, "_klick_in_auswahl", None)
+        source_item = klick if klick in selection else selection[0]
         source_rel_path = self.app.tree_files.item(source_item, "values")[4]
         source_path = os.path.join(self.app.master_folder, source_rel_path)
         
@@ -344,109 +519,57 @@ class FileOperations:
         self.app.is_moving = True
 
         try:
-            if is_folder_drop:
-                # --- Fall 1: Datei in Ordner verschieben ---
-                target_item = self.app.tree_folders.identify_row(event.y)
-                if not target_item: return
-                
-                target_path = self.app.tree_folders.item(target_item, "values")[0]
-                if app_paths.is_trash_path(target_path, self.app.master_folder):
-                    import tkinter.messagebox as messagebox
-                    messagebox.showwarning("Hinweis", "Bitte lösche Dateien über die 'Entf'-Taste oder das Rechtsklick-Menü.")
-                    return
-                    
-                target_file_path = os.path.join(target_path, os.path.basename(source_path))
-                
-                if os.path.dirname(source_path) == target_path:
-                    return
+            # --- Fall 2: Datei auf Datei droppen (Direkter Tag-Transfer) ---
+            target_item = self.app.tree_files.identify_row(event.y)
+            if not target_item or target_item == source_item: return
+            if not tags_erlaubt:
+                self._hinweis_kurz(TAG_TRANSFER_HINWEIS)
+                return
+            
+            target_rel_path = self.app.tree_files.item(target_item, "values")[4]
+            target_abs = os.path.join(self.app.master_folder, target_rel_path)
+            
+            import tkinter.messagebox as messagebox
+            if not (source_path.lower().endswith(".pdf") and target_abs.lower().endswith(".pdf")):
+                messagebox.showerror("Fehler", "Tag-Transfer ist nur bei zwei PDF-Dateien möglich.")
+                return
 
-                if os.path.exists(target_file_path):
-                    import tkinter.messagebox as messagebox
-                    if not messagebox.askyesno("Überschreiben", "Eine Datei mit diesem Namen existiert dort bereits. Überschreiben?"):
-                        return
-                        
-                suche_aktiv = self.app.search_manager.is_search_active()
-                if not suche_aktiv:
-                    self._merke_nachbar_als_naechste_auswahl([source_item])
-                import shutil
-                shutil.move(source_path, target_file_path)
-                self.app.logger.info(f"Datei verschoben: {source_path} -> {target_file_path}")
-                self._notify_tools_moved(source_path, target_file_path)
+            # Nichts zu übertragen: kurzer Hinweis wie bei der gelungenen Übertragung, kein blockierendes Fenster
+            # (Peter 07.11.2026; im Release-Check blieb es unbemerkt offen und schluckte die nächsten Tasten)
+            if not source_tags:
+                self._hinweis_kurz("Keine Tags übertragen: Das gezogene Dokument hat keine Tags")
+                return
+            
+            target_meta = PDFHandler.get_metadata(target_abs)
+            target_tags = target_meta.get("keywords", "")
+            # Rückmeldung statt Stille (Peter 28.10.2026: „kann die Tags nicht übertragen“ -
+            # das Ziel hatte sie alle schon, der Drop schrieb unbemerkt dasselbe zurück)
+            hinzu = neue_tags(target_tags, source_tags)
+            if not hinzu:
+                self._hinweis_kurz("Keine Tags übertragen: Das Ziel hat sie schon alle "
+                                   f"({', '.join(vereinige_tags('', source_tags))})")
+                return
+
+            custom_dict = {"keywords": ", ".join(vereinige_tags(target_tags, source_tags))}
+            
+            if target_meta.get("KID_DokumentenDatum"):
+                custom_dict["KID_DokumentenDatum"] = target_meta["KID_DokumentenDatum"]
                 
-                # Ordnerbaum (Datei-Anzahl) neu aufbauen - der Aufklapp-Zustand bleibt seit
-                # FALLSTRICKE #34 zentral in refresh_folder_tree erhalten; nur die
-                # Selektion muss der Aufrufer wiederherstellen (siehe FALLSTRICKE #31).
-                current_sel = self.app.tree_folders.selection()
-                selected_path = self.app.tree_folders.item(current_sel[0], "values")[0] if current_sel else None
-                self.app.folder_manager.refresh_folder_tree()
-                if suche_aktiv:
-                    # Aus der Trefferliste verschoben: die Suche bleibt stehen (Peter 25.10.2026 -
-                    # vorher wechselte die Ansicht in den Ordner und die Suche war weg). Ordner nur
-                    # still wieder markieren, Treffer neu aufbauen; das verschobene Dokument bleibt
-                    # markiert, jetzt mit seinem neuen Ordner.
-                    if selected_path:
-                        self.app.folder_manager._select_and_open_path(selected_path, laden=False)
-                    werte = list(self.app.tree_files.item(source_item, "values"))
-                    werte[4] = os.path.relpath(target_file_path, self.app.master_folder)
-                    self.app.tree_files.item(source_item, values=werte)
-                    self.app.search_manager.apply_filters()
-                elif selected_path:
-                    self.app.folder_manager._select_and_open_path(selected_path)
-                else:
+            gc.collect()
+            time.sleep(0.1)
+            
+            if PDFHandler.write_custom_metadata(target_abs, custom_dict):
+                self.app.logger.info(f"Tags übertragen: {source_path} -> {target_abs} ({', '.join(hinzu)})")
+                self._hinweis_kurz(f"Tags übertragen: {', '.join(hinzu)}")
+                # Zielzeile direkt nachziehen: in einer Trefferliste baut on_folder_select nichts neu,
+                # die Zeile zeigte die alten Tags - und das Tags-Feld wird beim Anklicken AUS der Zeile
+                # gefüllt, Auto-Save hätte sie zurückgeschrieben (Peter 28.10.2026)
+                werte = list(self.app.tree_files.item(target_item, "values"))
+                werte[2] = custom_dict["keywords"] or "---"
+                self.app.tree_files.item(target_item, values=werte)
+                if not self.app.search_manager.is_search_active():
                     self.app.folder_manager.on_folder_select(None)
                 
-            else:
-                # --- Fall 2: Datei auf Datei droppen (Direkter Tag-Transfer) ---
-                target_item = self.app.tree_files.identify_row(event.y)
-                if not target_item or target_item == source_item: return
-                if not tags_erlaubt:
-                    self._hinweis_kurz(TAG_TRANSFER_HINWEIS)
-                    return
-                
-                target_rel_path = self.app.tree_files.item(target_item, "values")[4]
-                target_abs = os.path.join(self.app.master_folder, target_rel_path)
-                
-                import tkinter.messagebox as messagebox
-                if not (source_path.lower().endswith(".pdf") and target_abs.lower().endswith(".pdf")):
-                    messagebox.showerror("Fehler", "Tag-Transfer ist nur bei zwei PDF-Dateien möglich.")
-                    return
-
-                # Nichts zu übertragen: kurzer Hinweis wie bei der gelungenen Übertragung, kein blockierendes Fenster
-                # (Peter 07.11.2026; im Release-Check blieb es unbemerkt offen und schluckte die nächsten Tasten)
-                if not source_tags:
-                    self._hinweis_kurz("Keine Tags übertragen: Das gezogene Dokument hat keine Tags")
-                    return
-                
-                target_meta = PDFHandler.get_metadata(target_abs)
-                target_tags = target_meta.get("keywords", "")
-                # Rückmeldung statt Stille (Peter 28.10.2026: „kann die Tags nicht übertragen“ -
-                # das Ziel hatte sie alle schon, der Drop schrieb unbemerkt dasselbe zurück)
-                hinzu = neue_tags(target_tags, source_tags)
-                if not hinzu:
-                    self._hinweis_kurz("Keine Tags übertragen: Das Ziel hat sie schon alle "
-                                       f"({', '.join(vereinige_tags('', source_tags))})")
-                    return
-
-                custom_dict = {"keywords": ", ".join(vereinige_tags(target_tags, source_tags))}
-                
-                if target_meta.get("KID_DokumentenDatum"):
-                    custom_dict["KID_DokumentenDatum"] = target_meta["KID_DokumentenDatum"]
-                    
-                gc.collect()
-                time.sleep(0.1)
-                
-                if PDFHandler.write_custom_metadata(target_abs, custom_dict):
-                    self.app.logger.info(f"Tags übertragen: {source_path} -> {target_abs} ({', '.join(hinzu)})")
-                    self._hinweis_kurz(f"Tags übertragen: {', '.join(hinzu)}")
-                    # Zielzeile direkt nachziehen: in einer Trefferliste baut on_folder_select nichts neu,
-                    # die Zeile zeigte die alten Tags - und das Tags-Feld wird beim Anklicken AUS der Zeile
-                    # gefüllt, Auto-Save hätte sie zurückgeschrieben (Peter 28.10.2026)
-                    werte = list(self.app.tree_files.item(target_item, "values"))
-                    werte[2] = custom_dict["keywords"] or "---"
-                    self.app.tree_files.item(target_item, values=werte)
-                    if not self.app.search_manager.is_search_active():
-                        self.app.folder_manager.on_folder_select(None)
-                    
         except Exception as e:
             self.app.logger.error(f"Fehler bei Drag & Drop: {e}")
             import tkinter.messagebox as messagebox
@@ -750,6 +873,7 @@ class FileOperations:
 
             self.app.file_context_menu.entryconfig("Umbenennen (F2)", state=state_normal)
             self.app.file_context_menu.entryconfig("Löschen (Entf)", state=state_normal)
+            self.app.file_context_menu.entryconfig(MENUE_VERSCHIEBEN_NACH, state=state_normal)
             self.app.file_context_menu.entryconfig("Wiederherstellen...", state=state_trash)
             # Status der angeklickten Zeile (nicht der ganzen Markierung) - ohne Status ausgegraut
             self._menue_status = status_feld.status_der_zeile(self.app.tree_files, iid)

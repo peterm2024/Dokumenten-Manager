@@ -426,9 +426,9 @@ class PDFHandler:
         except Exception:
             meta = {}
         _datum, scan = PDFHandler.parse_kid_subject(meta.get("subject") or "")
-        if scan:
+        if scan and not scan_date.ist_zukunft(scan_date.aus_storage(scan)):
             return scan[:10]
-        dt = scan_date.resolve_scan_timestamp(meta.get("creationDate") or "", filepath)
+        dt = scan_date.resolve_scan_timestamp(meta.get("creationDate") or "", filepath, meta.get("modDate") or "")
         return dt.strftime("%Y-%m-%d") if dt else ""
 
     @staticmethod
@@ -1020,7 +1020,19 @@ class PDFHandler:
             with fitz.open(stream=pdf_bytes, filetype="pdf") as doc:
                 return doc.page_count
         except Exception:
-            return 1 
+            return 1
+
+    @staticmethod
+    def ist_lesbar(pdf_path):
+        """Lässt sich die Datei als PDF öffnen und hat sie mindestens eine Seite? Für die Rückspielprobe
+        (sicherung_pruefen.py, Etappe 17 Schritt 4) - anders als get_page_count kein Notwert 1 bei Fehlern."""
+        try:
+            with open(pdf_path, "rb") as f:
+                pdf_bytes = f.read()
+            with fitz.open(stream=pdf_bytes, filetype="pdf") as doc:
+                return doc.page_count > 0
+        except Exception:
+            return False
 
     @classmethod
     def _find_valid_date_in_text(cls, text_chunk, upper_bound_date):
@@ -1162,7 +1174,7 @@ class PDFHandler:
         new_date = custom_data_dict.get("KID_DokumentenDatum", existing_date)
         new_scan = existing_scan
         if not new_scan:
-            dt = scan_date.resolve_scan_timestamp(meta.get("creationDate", ""), pdf_path)
+            dt = scan_date.resolve_scan_timestamp(meta.get("creationDate", ""), pdf_path, meta.get("modDate", ""))
             if dt:
                 new_scan = scan_date.to_storage(dt)
         # Ursprünglicher Dateiname (Nutzerwunsch 11.09.2026, nachdem die Vollautomatik einen
@@ -1224,29 +1236,44 @@ class PDFHandler:
     @staticmethod
     def _write_metadata_incremental(pdf_path, custom_data_dict, still=False):
         """
-        Schreibweg für signierte PDFs: hängt die Änderung inkrementell an (doc.saveIncr()),
+        Schreibweg für signierte und (seit 08.12.2026, FALLSTRICKE #167) schreibgeschützte PDFs - bei diesen bleiben
+        Verschlüsselung und Rechte, die Originaldatei steht unverändert vor dem Anhang:
+        hängt die Änderung inkrementell an (doc.saveIncr()),
         statt die Datei neu aufzubauen - ein Neuaufbau würde die digitale Signatur
         unwiderruflich zerstören (KONZEPT_PDF_ARTEN.md 1.5). Viewer zeigen danach korrekt
         "signiert, aber nachträglich geändert"; die signierte Ursprungsversion bleibt prüfbar.
-        Öffnet bewusst per Pfad statt Memory-Stream: saveIncr() muss in die Originaldatei
-        schreiben (der kurze File-Lock während des Speicherns ist hier unvermeidbar).
+        Seit 08.12.2026 nicht mehr direkt in die Datei (Peter: „ja mach“ - ein Abbruch mitten im Anhängen ließ das Ende
+        der Datei kaputt): angehängt wird an eine Kopie daneben, die erst nach der Gegenprobe (alter Inhalt steht Byte
+        für Byte vorne, gleiche Seitenzahl) in einem Schritt das Original ersetzt (ersetze_datei) - wie der Neuaufbau.
         """
+        temp_path = app_paths.temp_neben(pdf_path)
         try:
-            doc = fitz.open(pdf_path)
+            with open(pdf_path, "rb") as f:
+                original = f.read()
+            with open(temp_path, "wb") as f:
+                f.write(original)
+            doc = fitz.open(temp_path)       # per Pfad: saveIncr() schreibt in genau diese Datei
             try:
+                seiten = doc.page_count
                 meta = PDFHandler._merge_kid_metadata(doc.metadata.copy(), custom_data_dict, pdf_path)
                 doc.set_metadata(meta)
                 doc.saveIncr()
             finally:
                 doc.close()
-            _log.debug("Signiertes PDF - Metadaten inkrementell angehängt (Signatur bleibt erhalten).")
+            with open(temp_path, "rb") as f:
+                if f.read(len(original)) != original:
+                    raise ValueError("Der Anhang hat den alten Inhalt verändert - Original bleibt unberührt.")
+            PDFHandler.ersetze_datei(temp_path, pdf_path, seiten)
+            _log.debug("Signiertes/geschütztes PDF - Metadaten inkrementell angehängt (Original bleibt vorne erhalten).")
             return True
         except Exception as e:
             _log.error(f"Inkrementelles Speichern von {os.path.basename(pdf_path)} fehlgeschlagen: {e}")
             if not still:
                 _melde("Speicher-Fehler",
-                             f"Das signierte PDF konnte nicht (inkrementell) gespeichert werden:\n{e}")
+                             f"Das geschützte PDF konnte nicht (inkrementell) gespeichert werden:\n{e}")
             return False
+        finally:
+            PDFHandler._entferne_leise(temp_path)
 
     @staticmethod
     def write_custom_metadata(pdf_path, custom_data_dict, still=False):
@@ -1275,12 +1302,15 @@ class PDFHandler:
             return False
 
         protection = PDFHandler.get_write_protection(pdf_path)
-        if protection in ("verschlüsselt", "schreibgeschützt"):
+        if protection == "verschlüsselt":
             if not still:
                 _melde("PDF ist geschützt",
                              f"Dieses PDF ist {protection} und wird nicht verändert:\n{os.path.basename(pdf_path)}")
             return False
-        if protection == "signiert":
+        if protection in ("signiert", "schreibgeschützt"):
+            # Schreibgeschützt (Rechte-Sperre des Erstellers, ohne Öffnen-Passwort) seit Peter 08.12.2026 wie signiert:
+            # „Wir ändern ja nicht das Dokument, sondern lediglich die Metainformationen“. Inkrementell angehängt bleibt
+            # die Originaldatei Byte für Byte vorne erhalten (abgeschnitten = Original), der Schutz bleibt (FALLSTRICKE #167).
             return PDFHandler._write_metadata_incremental(pdf_path, custom_data_dict, still)
 
         try:
