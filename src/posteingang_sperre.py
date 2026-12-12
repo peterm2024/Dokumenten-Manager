@@ -29,6 +29,7 @@ from datetime import datetime
 
 import app_paths
 import sicher_speichern
+from sprache import _
 
 LEBENSZEICHEN_S = 60
 VERWAIST_NACH_S = 600
@@ -139,4 +140,7 @@ def beschreibung(sperre):
         seit = datetime.strptime(seit, _ZEITFORMAT).strftime("%d.%m.%Y %H:%M")
     except ValueError:
         pass
-    return f"Rechner {sperre.get('rechner') or '?'}" + (f" (seit {seit})" if seit else "")
+    rechner = sperre.get("rechner") or "?"
+    if seit:
+        return _("Rechner {rechner} (seit {seit})").format(rechner=rechner, seit=seit)
+    return _("Rechner {rechner}").format(rechner=rechner)

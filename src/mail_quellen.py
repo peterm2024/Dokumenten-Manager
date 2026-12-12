@@ -22,6 +22,7 @@ import shutil
 import sys
 
 import mail_lesen
+from sprache import _, n_
 
 THUNDERBIRD, OUTLOOK = "Thunderbird", "Outlook"
 
@@ -44,13 +45,14 @@ class Gesperrt(OSError):
     """Eine Mail-Datei lässt sich nicht lesen, weil ihr Programm sie sperrt (E11)."""
 
     def __init__(self, programm):
-        super().__init__(f"{programm} sperrt seine Mail-Datei.")
+        super().__init__(_("{programm} sperrt seine Mail-Datei.").format(programm=programm))
         self.programm = programm
 
 
 class ZuWenigPlatz(OSError):
     def __init__(self, noetig, frei):
-        super().__init__(f"Für die Kopie werden {groesse_text(noetig)} gebraucht, frei sind {groesse_text(frei)}.")
+        super().__init__(_("Für die Kopie werden {noetig} gebraucht, frei sind {frei}.").format(
+            noetig=groesse_text(noetig), frei=groesse_text(frei)))
         self.noetig, self.frei = noetig, frei
 
 
@@ -76,12 +78,13 @@ class Programm:
     def text(self):
         """Eintrag der ComboBox: „Thunderbird (2 Konten, 1,2 GB)“."""
         if not self.quellen:
-            return f"{self.name} (nicht lesbar)"
-        art = "Datei" if self.name == OUTLOOK else "Konto"
-        mehrzahl = {"Datei": "Dateien", "Konto": "Konten"}[art]
+            return _("{name} (nicht lesbar)").format(name=self.name)
         anzahl = len(self.quellen)
-        return (f"{self.name} ({anzahl} {art if anzahl == 1 else mehrzahl}, "
-                f"{groesse_text(sum(q.groesse for q in self.quellen))})")
+        if self.name == OUTLOOK:
+            vorlage = n_("{name} ({n} Datei, {groesse})", "{name} ({n} Dateien, {groesse})", anzahl)
+        else:
+            vorlage = n_("{name} ({n} Konto, {groesse})", "{name} ({n} Konten, {groesse})", anzahl)
+        return vorlage.format(name=self.name, n=anzahl, groesse=groesse_text(sum(q.groesse for q in self.quellen)))
 
 
 def groesse_text(n):
@@ -130,7 +133,7 @@ def _thunderbird(env):
     if quellen:
         return [Programm(THUNDERBIRD, quellen)]
     if maildir:
-        return [Programm(THUNDERBIRD, erklaerung="Thunderbird speichert hier im Format Maildir, das KID nicht liest.")]
+        return [Programm(THUNDERBIRD, erklaerung=_("Thunderbird speichert hier im Format Maildir, das KID nicht liest."))]
     return []
 
 
@@ -236,14 +239,15 @@ def _nicht_lesbar(env):
     lokal, roaming = env.get("LOCALAPPDATA", ""), env.get("APPDATA", "")
     erkannt = []
     if lokal and os.path.isdir(os.path.join(lokal, "Microsoft", "Olk")):
-        erkannt.append(Programm("Neues Outlook", erklaerung="Das neue Outlook hält die Mails im Postfach beim Anbieter "
-                                                            "und hat keine lokale Mail-Datei, die KID lesen könnte."))
+        erkannt.append(Programm(_("Neues Outlook"), erklaerung=_("Das neue Outlook hält die Mails im Postfach beim "
+                                                                 "Anbieter und hat keine lokale Mail-Datei, die KID lesen "
+                                                                 "könnte.")))
     if lokal and os.path.isdir(os.path.join(lokal, "Packages", "microsoft.windowscommunicationsapps_8wekyb3d8bbwe")):
-        erkannt.append(Programm("Windows Mail", erklaerung="Windows Mail speichert in einem eigenen Format ohne "
-                                                           "lesbare Mail-Datei."))
+        erkannt.append(Programm("Windows Mail", erklaerung=_("Windows Mail speichert in einem eigenen Format ohne "
+                                                             "lesbare Mail-Datei.")))
     if roaming and os.path.isdir(os.path.join(roaming, "eM Client")):
-        erkannt.append(Programm("eM Client", erklaerung="eM Client speichert in einem eigenen Format. Über Export als "
-                                                        ".eml lässt sich der Ordner von Hand wählen."))
+        erkannt.append(Programm("eM Client", erklaerung=_("eM Client speichert in einem eigenen Format. Über Export "
+                                                          "als .eml lässt sich der Ordner von Hand wählen.")))
     return erkannt
 
 
@@ -336,7 +340,7 @@ def kopiere(quellen, ordner, abbrechen=None, fortschritt=None, frei=None):
     :raises Gesperrt, ZuWenigPlatz, OSError: Der Aufrufer meldet es, nichts wird erzwungen.
     """
     if os.path.isdir(ordner) and os.listdir(ordner) and not ist_kopie(ordner):
-        raise OSError("Der Ordner für die Kopie enthält fremde Dateien.")
+        raise OSError(_("Der Ordner für die Kopie enthält fremde Dateien."))
     gesamt = sum(q.groesse for q in quellen)
     os.makedirs(os.path.dirname(os.path.abspath(ordner)), exist_ok=True)
     verfuegbar = shutil.disk_usage(os.path.dirname(os.path.abspath(ordner))).free if frei is None else frei
@@ -372,7 +376,8 @@ def kopiere(quellen, ordner, abbrechen=None, fortschritt=None, frei=None):
                         break
                     erledigt[0] = stand_vorher              # geändert, während kopiert wurde: noch einmal
                 else:
-                    raise OSError(f"{q.programm} ändert eine Mail-Datei fortlaufend. Bitte das Programm schließen.")
+                    raise OSError(_("{programm} ändert eine Mail-Datei fortlaufend. Bitte das Programm "
+                                    "schließen.").format(programm=q.programm))
                 eintraege.append({"datei": name, "quelle": pfad, "konto": q.name, "ordner": ordnername,
                                   "groesse": stand[0], "zeit": stand[1]})
         tmp = marke + ".tmp"

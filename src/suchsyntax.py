@@ -92,6 +92,23 @@ def status_suchtext(status):
     return f'status:"{status}"' if " " in status else f"status:{status}"
 
 
+# Platzhalter-Datum im Suchfeld (Peter 08.12.2026, Suchhilfe mit ↓): alle Dokumente, deren Datum der eingestellte
+# Platzhalter ist - die orangen Zeilen, die nur noch ein echtes Datum brauchen
+PLATZHALTER_SUCHTEXT = "datum:platzhalter"
+_PLATZHALTER = re.compile(r"(?<!\S)datum:platzhalter(?!\S)", re.IGNORECASE)
+
+
+def trenne_platzhalter(search_text):
+    """Suchtext -> (übriger Text, nur Dokumente mit Platzhalter-Datum?). Wie trenne_status ein Filter, kein Begriff."""
+    rest, anzahl = _PLATZHALTER.subn(" ", search_text or "")
+    return " ".join(rest.split()), bool(anzahl)
+
+
+def ohne_filter(search_text):
+    """Der Suchtext ohne `status:` und `datum:platzhalter` - das, was als Begriff gesucht und markiert wird."""
+    return trenne_platzhalter(trenne_status(search_text)[0])[0]
+
+
 def datum_grenze(text, ende=False):
     """
     Eingabe eines Von-/Bis-Feldes → date, sonst None. Neben dem vollen Datum (TT.MM.JJJJ) auch gröbere

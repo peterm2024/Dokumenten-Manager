@@ -21,11 +21,14 @@ import dokumentstatus
 import ui_theme
 from pdf_handler import PDFHandler
 from ui_utils import Tooltip
+from sprache import _
 
 SPALTE = "status"         # Spalten-ID in der Dokumentenliste (layout_builder)
-KEIN_STATUS = "Kein Status"
+KEIN_STATUS = _("Kein Status")
+# Ohne Status grau im Feld - nur Anzeige (dokumentstatus: ins PDF kommt nie ein Platzhalter)
+LEER_IM_FELD = _("– kein Status –")
 # Rechtsklick in der Dokumentenliste und „Status ▼“: zeigt alle Dokumente mit dem Status (status:… im Suchfeld)
-MENUE_STATUS_SUCHEN = "Alle mit diesem Status zeigen"
+MENUE_STATUS_SUCHEN = _("Alle mit diesem Status zeigen")
 
 
 def status_der_zeile(tree, iid):
@@ -60,7 +63,7 @@ def zeile_aktualisieren(app, pfad, wert):
 
 
 # ---------- Viele Dokumente: Rechtsklick „Status setzen ▸“ (Bauschritt 4) ----------
-MENUE_STATUS_SETZEN = "Status setzen"
+MENUE_STATUS_SETZEN = _("Status setzen")
 
 
 def fuelle_status_menue(app, menu, bisher):
@@ -93,9 +96,9 @@ def setze_status_fuer(app, bisher, wert):
     geschrieben, fehlt, gescheitert = [], 0, 0
     app.is_saving = True                      # der Watchdog baut währenddessen nichts neu auf
     try:
-        with aktivitaet.phase(f"Setze Status bei {len(offen)} Dokumenten…") as phase:
+        with aktivitaet.phase(_("Setze Status bei {n} Dokumenten…").format(n=len(offen))) as phase:
             for n, pfad in enumerate(offen, 1):
-                phase.melde(f"Setze Status {n}/{len(offen)}…")
+                phase.melde(_("Setze Status {n}/{gesamt}…").format(n=n, gesamt=len(offen)))
                 aktivitaet.atme()
                 if not os.path.exists(pfad):
                     fehlt += 1
@@ -110,19 +113,20 @@ def setze_status_fuer(app, bisher, wert):
     feld = getattr(app, "status_feld", None)
     if feld is not None:
         feld.von_aussen_gesetzt(geschrieben, wert)
-    was = f"Status „{wert}“" if wert else "Status entfernt"
+    was = _("Status „{wert}“").format(wert=wert) if wert else _("Status entfernt")
     if not fehlt and not gescheitert:
-        aktivitaet.erledigt(f"{was}: {len(geschrieben)} Dokumente")
+        aktivitaet.erledigt(_("{was}: {n} Dokumente").format(was=was, n=len(geschrieben)))
     else:
         from tkinter import messagebox
-        zeilen = [f"{was}: {len(geschrieben)} von {len(offen)} Dokumenten."]
+        zeilen = [_("{was}: {n} von {gesamt} Dokumenten.").format(was=was, n=len(geschrieben), gesamt=len(offen))]
         if gescheitert:
-            zeilen.append(f"{gescheitert} ließen sich nicht schreiben (geschützt oder in einem anderen Programm "
-                          f"geöffnet).")
+            zeilen.append(_("{n} ließen sich nicht schreiben (geschützt oder in einem anderen Programm "
+                            "geöffnet).").format(n=gescheitert))
         if fehlt:
-            zeilen.append(f"{fehlt} gibt es an ihrem Ort nicht mehr.")
-        app.logger.warning(" ".join(zeilen))
-        messagebox.showwarning("Status setzen", "\n".join(zeilen), parent=app.root)
+            zeilen.append(_("{n} gibt es an ihrem Ort nicht mehr.").format(n=fehlt))
+        app.logger.warning(f"Status setzen: {len(geschrieben)} von {len(offen)} geschrieben, {gescheitert} gescheitert, "
+                           f"{fehlt} nicht mehr da")
+        messagebox.showwarning(MENUE_STATUS_SETZEN, "\n".join(zeilen), parent=app.root)
     return len(geschrieben)
 
 
@@ -142,11 +146,11 @@ class StatusFeld:
         self.entry.bind("<FocusIn>", self._fokus_rein, add="+")
         self.entry.bind("<FocusOut>", self._fokus_raus, add="+")
         self.entry.bind("<Alt-Down>", self.liste_aufklappen)
-        Tooltip(self.entry, "Bearbeitungsstand des Dokuments (Offen, Bezahlen, Erledigt …). Liste über „Status ▼“ "
-                            "oder Alt+↓; ein eigener Wert wird einfach eingetippt. Return oder Verlassen des Feldes "
-                            "speichert, Esc stellt den gespeicherten Wert wieder her. Alle Dokumente mit einem "
-                            "Status findet status:offen im Suchfeld (oder „Status ▼“ → „Alle mit diesem Status "
-                            "zeigen“).")
+        Tooltip(self.entry, _("Bearbeitungsstand des Dokuments (Offen, Bezahlen, Erledigt …). Liste über „Status ▼“ "
+                              "oder Alt+↓; ein eigener Wert wird einfach eingetippt. Return oder Verlassen des Feldes "
+                              "speichert, Esc stellt den gespeicherten Wert wieder her. Alle Dokumente mit einem "
+                              "Status findet status:offen im Suchfeld (oder „Status ▼“ → „Alle mit diesem Status "
+                              "zeigen“)."))
 
     # ---------- Werte ----------
     def werte(self):
@@ -172,7 +176,7 @@ class StatusFeld:
         if mit_platzhalter is None:
             mit_platzhalter = not self._hat_fokus()
         self._platzhalter = not text and self._pfad is not None and mit_platzhalter
-        self.entry.insert(0, dokumentstatus.LEER_IM_FELD if self._platzhalter else text)
+        self.entry.insert(0, LEER_IM_FELD if self._platzhalter else text)
         self.entry.config(foreground=ui_theme.FARBEN["leise"] if self._platzhalter else self._schrift_normal)
 
     def _hat_fokus(self):
@@ -251,7 +255,7 @@ class StatusFeld:
             return False
         self.app.is_saving = True
         try:
-            with aktivitaet.phase(f"Speichere Status {os.path.basename(pfad)}…"):
+            with aktivitaet.phase(_("Speichere Status {name}…").format(name=os.path.basename(pfad))):
                 erfolg = PDFHandler.write_custom_metadata(pfad, {"KID_Status": wert})
         finally:
             self.app.root.after(1500, lambda: setattr(self.app, "is_saving", False))
@@ -265,7 +269,8 @@ class StatusFeld:
             self.app.config.set(dokumentstatus.EINSTELLUNG_WERTE, neu)
         zeile_aktualisieren(self.app, pfad, wert)
         name = os.path.basename(pfad)
-        aktivitaet.erledigt(f"Status „{wert}“ gespeichert: {name}" if wert else f"Status entfernt: {name}")
+        aktivitaet.erledigt(_("Status „{wert}“ gespeichert: {name}").format(wert=wert, name=name) if wert
+                            else _("Status entfernt: {name}").format(name=name))
         return True
 
     def von_aussen_gesetzt(self, pfade, wert):

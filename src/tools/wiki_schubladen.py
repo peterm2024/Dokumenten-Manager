@@ -19,6 +19,7 @@ from tkinter import ttk
 
 import wissen
 from ui_utils import Tooltip, UIUtils
+from sprache import _, n_
 
 
 class SchubladenFenster(tk.Toplevel):
@@ -28,7 +29,7 @@ class SchubladenFenster(tk.Toplevel):
         UIUtils.werkzeugfenster(self, wiki)
         self.wiki = wiki
         self.wissen = wiki.wissen
-        self.title("Schubladen")
+        self.title(_("Schubladen"))
         self.arten = []                                   # wie wissen.arten(); Zeile i der Liste = arten[i]
         self._baue()
         self.protocol("WM_DELETE_WINDOW", self.destroy)
@@ -46,22 +47,22 @@ class SchubladenFenster(tk.Toplevel):
         rand = UIUtils.px(self, 10)
         unten = ttk.Frame(self)                           # Knopfleiste VOR dem dehnbaren Inhalt mit side=BOTTOM
         unten.pack(side=tk.BOTTOM, fill=tk.X, padx=rand, pady=(4, rand))
-        ttk.Button(unten, text="Schließen", command=self.destroy).pack(side=tk.RIGHT)
+        ttk.Button(unten, text=_("Schließen"), command=self.destroy).pack(side=tk.RIGHT)
         rechts = ttk.Frame(self)
         rechts.pack(side=tk.RIGHT, fill=tk.Y, padx=(0, rand), pady=(rand, 0))
-        ttk.Button(rechts, text="Neu…", command=self._neu).pack(fill=tk.X)
-        self.btn_name = ttk.Button(rechts, text="Umbenennen…", command=self._umbenennen)
+        ttk.Button(rechts, text=_("Neu…"), command=self._neu).pack(fill=tk.X)
+        self.btn_name = ttk.Button(rechts, text=_("Umbenennen…"), command=self._umbenennen)
         self.btn_name.pack(fill=tk.X, pady=(6, 0))
-        self.btn_legen = ttk.Button(rechts, text="Zusammenlegen mit…", command=self._zusammenlegen_menue)
+        self.btn_legen = ttk.Button(rechts, text=_("Zusammenlegen mit…"), command=self._zusammenlegen_menue)
         self.btn_legen.pack(fill=tk.X, pady=(6, 0))
-        Tooltip(self.btn_legen, "Alle Einträge dieser Schublade kommen in eine andere, diese Schublade verschwindet.")
-        self.btn_weg = ttk.Button(rechts, text="Löschen", command=self._loeschen)
+        Tooltip(self.btn_legen, _("Alle Einträge dieser Schublade kommen in eine andere, diese Schublade verschwindet."))
+        self.btn_weg = ttk.Button(rechts, text=_("Löschen"), command=self._loeschen)
         self.btn_weg.pack(fill=tk.X, pady=(6, 0))
-        Tooltip(self.btn_weg, "Nur eine leere Schublade lässt sich löschen. Einträge vorher verschieben: Zusammenlegen.")
+        Tooltip(self.btn_weg, _("Nur eine leere Schublade lässt sich löschen. Einträge vorher verschieben: Zusammenlegen."))
         self.menue = tk.Menu(self, tearoff=0)
         self.tree = ttk.Treeview(self, columns=("name", "anzahl"), show="headings", selectmode="browse")
-        self.tree.heading("name", text="Schublade", anchor="w")
-        self.tree.heading("anzahl", text="Einträge", anchor="e")
+        self.tree.heading("name", text=_("Schublade"), anchor="w")
+        self.tree.heading("anzahl", text=_("Einträge"), anchor="e")
         self.tree.column("name", width=UIUtils.px(self, 190), anchor="w")
         self.tree.column("anzahl", width=UIUtils.px(self, 70), anchor="e", stretch=False)
         self.tree.pack(fill=tk.BOTH, expand=True, padx=rand, pady=(rand, 0))
@@ -99,7 +100,7 @@ class SchubladenFenster(tk.Toplevel):
         try:
             ergebnis = arbeit()
         except wissen.Eingabefehler as e:
-            mb.showwarning("Schubladen", str(e), parent=self)
+            mb.showwarning(_("Schubladen"), str(e), parent=self)
             return None
         self._fuelle(waehle)
         self.wiki.schubladen_geaendert()
@@ -108,7 +109,8 @@ class SchubladenFenster(tk.Toplevel):
 
     def neu(self, name):
         if any(a["name"].casefold() == " ".join(name.split()).casefold() for a in self.arten):
-            mb.showwarning("Schubladen", f"Eine Schublade „{' '.join(name.split())}“ gibt es schon.", parent=self)
+            mb.showwarning(_("Schubladen"), _("Eine Schublade „{name}“ gibt es schon.").format(name=' '.join(name.split())),
+                           parent=self)
             return None
         return self._aendere(lambda: self.wissen.art_neu(name), " ".join(name.split()), lambda _e: "Schublade angelegt")
 
@@ -119,10 +121,14 @@ class SchubladenFenster(tk.Toplevel):
     def zusammenlegen(self, von, nach):
         """Alle Einträge von `von` nach `nach`, `von` verschwindet - nach Rückfrage (bewusst nicht abschaltbar)."""
         n = von["anzahl"]
-        was = "ist leer" if not n else ("enthält einen Eintrag, er kommt" if n == 1 else f"enthält {n} Einträge, sie kommen")
-        if not mb.askyesno("Schubladen", f"Die Schublade „{von['name']}“ {was}"
-                           + ("." if not n else f" nach „{nach['name']}“.")
-                           + f"\n\n„{von['name']}“ verschwindet. Zusammenlegen?", parent=self):
+        if not n:
+            frage = _("Die Schublade „{von}“ ist leer.\n\n„{von}“ verschwindet. Zusammenlegen?")
+        else:
+            frage = n_("Die Schublade „{von}“ enthält einen Eintrag, er kommt nach „{nach}“.\n\n„{von}“ verschwindet. "
+                       "Zusammenlegen?",
+                       "Die Schublade „{von}“ enthält {n} Einträge, sie kommen nach „{nach}“.\n\n„{von}“ verschwindet. "
+                       "Zusammenlegen?", n)
+        if not mb.askyesno(_("Schubladen"), frage.format(von=von['name'], nach=nach['name'], n=n), parent=self):
             return None
         return self._aendere(lambda: self.wissen.arten_zusammenlegen(self._id(von), self._id(nach)), nach["name"],
                              lambda zahl: f"Schubladen zusammengelegt ({zahl} Einträge verschoben)")
@@ -133,7 +139,7 @@ class SchubladenFenster(tk.Toplevel):
 
     # ---------------------------------------------------------------- Knöpfe
     def _neu(self):
-        name = simpledialog.askstring("Neue Schublade", "Name der Schublade:", parent=self)
+        name = simpledialog.askstring(_("Neue Schublade"), _("Name der Schublade:"), parent=self)
         if name and name.strip():
             self.neu(name)
 
@@ -141,7 +147,7 @@ class SchubladenFenster(tk.Toplevel):
         a = self._gewaehlt()
         if a is None:
             return
-        name = simpledialog.askstring("Schublade umbenennen", "Neuer Name:", initialvalue=a["name"], parent=self)
+        name = simpledialog.askstring(_("Schublade umbenennen"), _("Neuer Name:"), initialvalue=a["name"], parent=self)
         if name and name.strip() and " ".join(name.split()) != a["name"]:
             self.umbenennen(a, name)
 

@@ -5,6 +5,7 @@ from tkinter import ttk
 import versionspruefung
 from ui_utils import UIUtils, Tooltip
 import ui_theme
+from sprache import _
 
 # Pos1/Ende in Liste und Vorschau: so weit blättern, dass jedes Dokument an seinem Anfang/Ende landet
 SEITEN_BIS_ENDE = 100000
@@ -16,7 +17,9 @@ def passe_hoehe_an(textfeld, vorbild):
     if fehlt > 0:
         textfeld.configure(pady=int(textfeld.cget("pady")) + fehlt // 2)
 from tag_autocomplete import TagAutocomplete
-from suchfeld import SuchFeld
+from suchfeld import SuchFeld, suchhilfe_eintraege
+import dokumentstatus
+from titel_datum import EINSTELLUNG_PLATZHALTER
 from ki_status import KiLed
 from help_window import open_help
 from dokument_eigenschaften import EigenschaftenPanel
@@ -132,28 +135,28 @@ class LayoutBuilder:
         self.app.file_menu = tk.Menu(self.app.menu_bar, tearoff=0)
         # Bezeichnungen seit 07.09.2026 in Klartext (Nutzerwunsch: "ich tue mir mit den
         # Bedeutungen schwer") - der Hauptordner heißt in der Oberfläche "Sammlung".
-        self.app.file_menu.add_command(label="Sammlung öffnen (Hauptordner wählen)...", command=self.app.folder_manager.choose_master_folder)
-        self.app.file_menu.add_command(label="Standard-Ordnerstruktur in der Sammlung anlegen...", command=self.app.folder_manager.create_default_folders)
+        self.app.file_menu.add_command(label=_("Sammlung öffnen (Hauptordner wählen)..."), command=self.app.folder_manager.choose_master_folder)
+        self.app.file_menu.add_command(label=_("Standard-Ordnerstruktur in der Sammlung anlegen..."), command=self.app.folder_manager.create_default_folders)
         self.app.file_menu.add_separator()
-        self.app.file_menu.add_command(label="Einstellungen...", command=self.app.oeffne_einstellungen)
+        self.app.file_menu.add_command(label=_("Einstellungen..."), command=self.app.oeffne_einstellungen)
         self.app.file_menu.add_separator()
-        self.app.file_menu.add_command(label="Protokoll-Datei (Log) öffnen", command=self.app.open_log_file)
+        self.app.file_menu.add_command(label=_("Protokoll-Datei (Log) öffnen"), command=self.app.open_log_file)
         self.app.file_menu.add_separator()
-        self.app.file_menu.add_command(label="Beenden", command=self.app.on_closing)
-        self.app.menu_bar.add_cascade(label="Datei", menu=self.app.file_menu)
+        self.app.file_menu.add_command(label=_("Beenden"), command=self.app.on_closing)
+        self.app.menu_bar.add_cascade(label=_("Datei"), menu=self.app.file_menu)
 
         # Ansicht-Menü
         self.app.view_menu = tk.Menu(self.app.menu_bar, tearoff=0)
-        self.app.view_menu.add_command(label="Vorschau einpassen (Auto-Zoom, auch Doppelklick auf die Seite)", command=self.app.preview_manager.reset_zoom)
+        self.app.view_menu.add_command(label=_("Vorschau einpassen (Auto-Zoom, auch Doppelklick auf die Seite)"), command=self.app.preview_manager.reset_zoom)
         self.app.view_menu.add_separator()
-        self.app.view_menu.add_checkbutton(label="Papierkorb im Ordnerbaum anzeigen", variable=self.app.show_trash_var, command=self.app.folder_manager.toggle_show_trash)
-        self.app.view_menu.add_checkbutton(label="Mails ausblenden", variable=self.app.mails_ausblenden_var,
+        self.app.view_menu.add_checkbutton(label=_("Papierkorb im Ordnerbaum anzeigen"), variable=self.app.show_trash_var, command=self.app.folder_manager.toggle_show_trash)
+        self.app.view_menu.add_checkbutton(label=_("Mails ausblenden"), variable=self.app.mails_ausblenden_var,
                                            command=self.app.folder_manager.toggle_mails)
-        self.app.view_menu.add_checkbutton(label="Kurzbefehle anzeigen (F1)", variable=self.app.kurzbefehle.var,
+        self.app.view_menu.add_checkbutton(label=_("Kurzbefehle anzeigen (F1)"), variable=self.app.kurzbefehle.var,
                                            command=self.app.kurzbefehle.anwenden)
         self.app.view_menu.add_separator()
-        self.app.view_menu.add_command(label="Fensteraufteilung zurücksetzen (Standard-Layout)", command=self.app.reset_layout)
-        self.app.menu_bar.add_cascade(label="Ansicht", menu=self.app.view_menu)
+        self.app.view_menu.add_command(label=_("Fensteraufteilung zurücksetzen (Standard-Layout)"), command=self.app.reset_layout)
+        self.app.menu_bar.add_cascade(label=_("Ansicht"), menu=self.app.view_menu)
 
         # Das frühere "Einstellungen"-Menü wurde entfernt: Hauptordner und Standard-
         # Ordnerstruktur liegen im Datei-Menü, alle übrigen Einstellungen im Settings-
@@ -161,22 +164,22 @@ class LayoutBuilder:
 
         # Hilfe-Menü (das Tools-Menü fügt sich zur Laufzeit DAVOR ein, siehe ToolManager)
         self.app.help_menu = tk.Menu(self.app.menu_bar, tearoff=0)
-        self.app.help_menu.add_command(label="Schnellstart", command=lambda: open_help(self.app, 0))
-        self.app.help_menu.add_command(label="Funktionsumfang", command=lambda: open_help(self.app, 1))
-        self.app.help_menu.add_command(label="Tags: Sinn und Grenzen", command=lambda: open_help(self.app, 2))
-        self.app.help_menu.add_command(label="Menü-Übersicht (jeder Eintrag erklärt)", command=lambda: open_help(self.app, 3))
+        self.app.help_menu.add_command(label=_("Schnellstart"), command=lambda: open_help(self.app, 0))
+        self.app.help_menu.add_command(label=_("Funktionsumfang"), command=lambda: open_help(self.app, 1))
+        self.app.help_menu.add_command(label=_("Tags: Sinn und Grenzen"), command=lambda: open_help(self.app, 2))
+        self.app.help_menu.add_command(label=_("Menü-Übersicht (jeder Eintrag erklärt)"), command=lambda: open_help(self.app, 3))
         self.app.help_menu.add_separator()
         # Fernzugriff auf den KI-Server: Erklärung samt klickbarem Tailscale-Link steht
         # im Funktionsumfang (help_window, Abschnitt "KI-Server aus der Ferne").
-        self.app.help_menu.add_command(label="KI auf dem eigenen PC (Ollama lokal)",
+        self.app.help_menu.add_command(label=_("KI auf dem eigenen PC (Ollama lokal)"),
                                        command=lambda: open_help(self.app, 1, abschnitt="KI auf dem eigenen PC"))
-        self.app.help_menu.add_command(label="KI-Server aus der Ferne (Tailscale)",
+        self.app.help_menu.add_command(label=_("KI-Server aus der Ferne (Tailscale)"),
                                        command=lambda: open_help(self.app, 1, abschnitt="KI-Server aus der Ferne"))
         self.app.help_menu.add_separator()
-        self.app.help_menu.add_command(label="Auf neue Version prüfen...",
+        self.app.help_menu.add_command(label=_("Auf neue Version prüfen..."),
                                        command=lambda: versionspruefung.pruefe(self.app))
-        self.app.help_menu.add_command(label="Über...", command=lambda: open_help(self.app, 4))
-        self.app.menu_bar.add_cascade(label="Hilfe", menu=self.app.help_menu)
+        self.app.help_menu.add_command(label=_("Über..."), command=lambda: open_help(self.app, 4))
+        self.app.menu_bar.add_cascade(label=_("Hilfe"), menu=self.app.help_menu)
 
         # Aktivitätsanzeige: ausgegrauter Eintrag ganz rechts, zeigt die laufende Phase
         # in Klartext („Lese Ordner … 12/80", „Wartet auf deine Antwort: …"), siehe aktivitaet.py.
@@ -225,7 +228,7 @@ class LayoutBuilder:
         self.app.tree_folders = ttk.Treeview(frame_folders, selectmode="extended", columns=("path", "count"),
                                              displaycolumns=("count",), yscrollcommand=scroll_folders_y.set)
         scroll_folders_y.config(command=self.app.tree_folders.yview)
-        self.app.tree_folders.heading("#0", text="Ordner", anchor="w")
+        self.app.tree_folders.heading("#0", text=_("Ordner"), anchor="w")
         self.app.tree_folders.heading("count", text="📄")
         self.app.tree_folders.column("#0", width=UIUtils.px(self.app.root, 150), stretch=True)
         self.app.tree_folders.column("count", width=UIUtils.px(self.app.root, 35), stretch=False, anchor="center")
@@ -246,17 +249,17 @@ class LayoutBuilder:
         fm = self.app.folder_manager
         self.app.tree_folders.tag_configure("kontext_ziel", background=ui_theme.FARBEN["knopf_hover"])
         self.app.folder_context_menu = tk.Menu(self.root, tearoff=0)
-        self.app.folder_context_menu.add_command(label="Neuer Unterordner...", command=lambda: fm.create_new_folder(fm.kontext_pfad))
-        self.app.folder_context_menu.add_command(label="Umbenennen (F2)", command=lambda: fm.rename_folder(fm.kontext_pfad))
-        self.app.folder_context_menu.add_command(label="Zusammenführen mit…", command=lambda: fm.merge_folder(fm.kontext_pfad))
+        self.app.folder_context_menu.add_command(label=_("Neuer Unterordner..."), command=lambda: fm.create_new_folder(fm.kontext_pfad))
+        self.app.folder_context_menu.add_command(label=_("Umbenennen (F2)"), command=lambda: fm.rename_folder(fm.kontext_pfad))
+        self.app.folder_context_menu.add_command(label=_("Zusammenführen mit…"), command=lambda: fm.merge_folder(fm.kontext_pfad))
         self.app.folder_context_menu.add_command(label=MENUE_ORDNER_LOESCHEN, command=lambda: fm.loesche_leeren_ordner(fm.kontext_pfad))
         self.app.folder_context_menu.add_command(label=MENUE_ORDNER_TAGS, command=lambda: fm.ordner_tags_bearbeiten(fm.kontext_pfad))
         self.app.folder_context_menu.add_separator()
-        self.app.folder_context_menu.add_command(label="Im Explorer / Finder öffnen", command=lambda: fm.open_folder_in_explorer(fm.kontext_pfad))
+        self.app.folder_context_menu.add_command(label=_("Im Explorer / Finder öffnen"), command=lambda: fm.open_folder_in_explorer(fm.kontext_pfad))
         self.app.folder_context_menu.add_separator()
-        self.app.folder_context_menu.add_command(label="Alle Unterordner aufklappen", command=self.app.folder_manager.expand_all_folders)
-        self.app.folder_context_menu.add_command(label="Alle Unterordner zuklappen", command=self.app.folder_manager.collapse_all_folders)
-        self.app.folder_context_menu.add_command(label="Aktualisieren", command=self.app.folder_manager.refresh_folder_tree)
+        self.app.folder_context_menu.add_command(label=_("Alle Unterordner aufklappen"), command=self.app.folder_manager.expand_all_folders)
+        self.app.folder_context_menu.add_command(label=_("Alle Unterordner zuklappen"), command=self.app.folder_manager.collapse_all_folders)
+        self.app.folder_context_menu.add_command(label=_("Aktualisieren"), command=self.app.folder_manager.refresh_folder_tree)
 
         # Rechtsklick öffnet das Menü, F2 triggert die Umbenennen-Funktion direkt
         self.app.tree_folders.bind("<Button-3>", self.app.folder_manager.show_folder_context_menu)
@@ -270,8 +273,8 @@ class LayoutBuilder:
         mode_frame.pack(fill=tk.X, padx=ui_theme.BEREICH_PX, pady=(ui_theme.BEREICH_PX, 0))
         
         self.app.tag_mode_var = tk.StringVar(value="assign")
-        rb_assign = ttk.Radiobutton(mode_frame, text="🏷️ Zuweisen", variable=self.app.tag_mode_var, value="assign", command=self.app.tag_manager.on_tag_mode_change)
-        rb_filter = ttk.Radiobutton(mode_frame, text="🔍 Filtern", variable=self.app.tag_mode_var, value="filter", command=self.app.tag_manager.on_tag_mode_change)
+        rb_assign = ttk.Radiobutton(mode_frame, text=_("🏷️ Zuweisen"), variable=self.app.tag_mode_var, value="assign", command=self.app.tag_manager.on_tag_mode_change)
+        rb_filter = ttk.Radiobutton(mode_frame, text=_("🔍 Filtern"), variable=self.app.tag_mode_var, value="filter", command=self.app.tag_manager.on_tag_mode_change)
         rb_assign.pack(side=tk.LEFT, expand=True)
         rb_filter.pack(side=tk.LEFT, expand=True)
         
@@ -344,7 +347,7 @@ class LayoutBuilder:
         # bekannte Tags im Suchtext erscheinen blau-fett wie im Tag-Baum, und dieselbe
         # Autovervollständigung wie im Tags-Feld schlägt beim Tippen Tags vor.
         # Statt des Labels „Text:“ steht seit 15.11.2026 grau „Suche…“ im leeren Feld (Peter: Suchleiste kürzer).
-        self.app.entry_search = SuchFeld(search_inner, self.app.tag_manager.get_known_tags, platzhalter="Suche…",
+        self.app.entry_search = SuchFeld(search_inner, self.app.tag_manager.get_known_tags, platzhalter=_("Suche…"),
                                          width=15)
         self.app.entry_search.pack(side=tk.LEFT, fill=tk.X, expand=True, padx=(0, 2))
         # Reset direkt neben dem Suchfeld, klein und nur als „✖“ (Peter 15.11.2026). Gleich nach dem Suchfeld
@@ -353,7 +356,7 @@ class LayoutBuilder:
         btn_reset_search = ttk.Button(search_inner, text="✖", width=2, command=self.app.search_manager.reset_search,
                                       style="Danger.TButton")
         btn_reset_search.pack(side=tk.LEFT, padx=(0, 10))
-        Tooltip(btn_reset_search, "Reset")
+        Tooltip(btn_reset_search, _("Reset"))
         # Gesucht wird erst mit Return (Peter 01.11.2026) - Tippen sucht nicht, nur ein geleertes Feld
         # setzt die angezeigte Suche sofort zurück (search_manager.feld_geleert)
         self.app.entry_search.bind("<KeyRelease>", self.app.search_manager.feld_geleert, add="+")
@@ -364,6 +367,16 @@ class LayoutBuilder:
 
         self.app.such_autocomplete = TagAutocomplete(self.app, text=self.app.entry_search, trenner=None,
                                                      nach_uebernahme=nach_tag_uebernahme)
+
+        # ↓ ohne offene Tag-Vorschläge öffnet die Suchhilfe (Status, Platzhalter-Datum - Peter 08.12.2026). NACH der
+        # Autovervollständigung gebunden: Sind deren Vorschläge offen, blättert ↓ dort und stoppt per "break".
+        def suchhilfe(event):
+            return self.app.entry_search.oeffne_suchhilfe(
+                suchhilfe_eintraege(dokumentstatus.werte(self.app.config.get(dokumentstatus.EINSTELLUNG_WERTE, None)),
+                                    bool(self.app.config.get(EINSTELLUNG_PLATZHALTER, ""))),
+                nachher=self.app.search_manager.faerbe_suchfeld)
+
+        self.app.entry_search.bind("<Down>", suchhilfe, add="+")
 
         # Return im einzeiligen Feld: kein Zeilenumbruch, sondern sofort suchen. NACH der
         # Autovervollständigung binden - deren Return-Handler übernimmt zuerst einen
@@ -379,33 +392,33 @@ class LayoutBuilder:
         self.app.use_ocr_var = tk.BooleanVar(value=False)
         chk_ocr = ttk.Checkbutton(
             search_inner, 
-            text="Inhalt (OCR)", 
+            text=_("Inhalt (OCR)"), 
             variable=self.app.use_ocr_var,
             command=self.app.search_manager.trigger_search
         )
         chk_ocr.pack(side=tk.LEFT, padx=(0, 10))
         # -----------------------------------------------------------
 
-        tk.Label(search_inner, text="Von:").pack(side=tk.LEFT, padx=(0,5))
+        tk.Label(search_inner, text=_("Von:")).pack(side=tk.LEFT, padx=(0,5))
         self.app.entry_date_from = ttk.Entry(search_inner, width=11)
         self.app.entry_date_from.pack(side=tk.LEFT, padx=(0,10))
-        self.app.entry_date_from.insert(0, "TT.MM.JJJJ")
-        self.app.entry_date_from.bind("<FocusIn>", lambda e: UIUtils.clear_placeholder(self.app.entry_date_from, "TT.MM.JJJJ"))
-        self.app.entry_date_from.bind("<FocusOut>", lambda e: UIUtils.add_placeholder(self.app.entry_date_from, "TT.MM.JJJJ"))
+        self.app.entry_date_from.insert(0, UIUtils.DATUM_PLATZHALTER)
+        self.app.entry_date_from.bind("<FocusIn>", lambda e: UIUtils.clear_placeholder(self.app.entry_date_from, UIUtils.DATUM_PLATZHALTER))
+        self.app.entry_date_from.bind("<FocusOut>", lambda e: UIUtils.add_placeholder(self.app.entry_date_from, UIUtils.DATUM_PLATZHALTER))
         self.app.entry_date_from.bind("<KeyRelease>", self.app.search_manager.feld_geleert)
         self.app.entry_date_from.bind("<Return>", lambda e: self.app.search_manager.apply_filters())
         self.app.entry_date_from.bind("<KP_Enter>", lambda e: self.app.search_manager.apply_filters())
 
-        tk.Label(search_inner, text="Bis:").pack(side=tk.LEFT, padx=(0,5))
+        tk.Label(search_inner, text=_("Bis:")).pack(side=tk.LEFT, padx=(0,5))
         self.app.entry_date_to = ttk.Entry(search_inner, width=11)
         self.app.entry_date_to.pack(side=tk.LEFT, padx=(0,10))
         # Suchfeld so hoch wie die Datumsfelder: es ist ein tk.Text (20 px), die ttk-Felder sind 28 px hoch - es
         # saß niedriger mittig in der Zeile, die Abstände darüber/darunter wirkten größer als anderswo (Peter
         # 17.11.2026: Trennräume vereinheitlichen). Berechnet, damit es auch bei 125 % Textgröße passt.
         passe_hoehe_an(self.app.entry_search, self.app.entry_date_to)
-        self.app.entry_date_to.insert(0, "TT.MM.JJJJ")
-        self.app.entry_date_to.bind("<FocusIn>", lambda e: UIUtils.clear_placeholder(self.app.entry_date_to, "TT.MM.JJJJ"))
-        self.app.entry_date_to.bind("<FocusOut>", lambda e: UIUtils.add_placeholder(self.app.entry_date_to, "TT.MM.JJJJ"))
+        self.app.entry_date_to.insert(0, UIUtils.DATUM_PLATZHALTER)
+        self.app.entry_date_to.bind("<FocusIn>", lambda e: UIUtils.clear_placeholder(self.app.entry_date_to, UIUtils.DATUM_PLATZHALTER))
+        self.app.entry_date_to.bind("<FocusOut>", lambda e: UIUtils.add_placeholder(self.app.entry_date_to, UIUtils.DATUM_PLATZHALTER))
         self.app.entry_date_to.bind("<KeyRelease>", self.app.search_manager.feld_geleert)
         self.app.entry_date_to.bind("<Return>", lambda e: self.app.search_manager.apply_filters())
         self.app.entry_date_to.bind("<KP_Enter>", lambda e: self.app.search_manager.apply_filters())
@@ -413,19 +426,19 @@ class LayoutBuilder:
         # Hinweis auf die gröberen Eingaben (Nutzerwunsch 01.09.2026): "2020"/"2022" grenzt
         # auf ganze Jahre ein, "07.2020" auf einen Monat - im Bis-Feld jeweils bis zum Ende.
         # Seit 13.09.2026 als Tooltip statt Dauertext (Platz in der Suchleiste).
-        datums_hinweis = ('Tag.Monat.Jahr, oder gröber: "2020" = ganzes Jahr, "07.2020" = ganzer Monat '
-                          '- im Bis-Feld jeweils bis zum Ende.')
+        datums_hinweis = _('Tag.Monat.Jahr, oder gröber: "2020" = ganzes Jahr, "07.2020" = ganzer Monat '
+                           '- im Bis-Feld jeweils bis zum Ende.')
         Tooltip(self.app.entry_date_from, datums_hinweis)
         Tooltip(self.app.entry_date_to, datums_hinweis)
 
         # Feste Breite: die Suchleiste soll nicht springen, wenn die Zahl erscheint oder wächst
         self.app.lbl_treffer = tk.Label(search_inner, text="", width=13, anchor="w")
         self.app.lbl_treffer.pack(side=tk.LEFT, padx=(10, 0))
-        such_hinweis = ('Tippfehler werden verziehen. Mehrere Wörter müssen alle vorkommen.\n'
-                        '"Wort" in Anführungszeichen findet nur genau dieses Wort, "zwei Wörter" genau diese Folge.\n'
-                        '* und ? sind Platzhalter. Gesucht wird mit der Eingabetaste.\n'
-                        'status:offen zeigt alle Dokumente mit diesem Status (Wortanfang genügt, status:* = alle mit '
-                        'einem Status), auch zusammen mit Suchwörtern.')
+        such_hinweis = _('Tippfehler werden verziehen. Mehrere Wörter müssen alle vorkommen.\n'
+                         '"Wort" in Anführungszeichen findet nur genau dieses Wort, "zwei Wörter" genau diese Folge.\n'
+                         '* und ? sind Platzhalter. Gesucht wird mit der Eingabetaste.\n'
+                         'status:offen zeigt alle Dokumente mit diesem Status (Wortanfang genügt, status:* = alle mit '
+                         'einem Status), auch zusammen mit Suchwörtern.')
         Tooltip(self.app.entry_search, such_hinweis)
         Tooltip(self.app.entry_search.platzhalter, such_hinweis)   # liegt über dem leeren Feld
 
@@ -464,9 +477,13 @@ class LayoutBuilder:
         scroll_x.grid(row=1, column=0, sticky="ew", padx=(ui_theme.BEREICH_PX, 0), pady=(0, ui_theme.BEREICH_PX))
 
         # Headings & Spalteneinstellungen
-        headings = {"datum": "Datum", "titel": "Titel", "tags": "Tags", "name": "Dateiname", "path": "Pfad (relativ)", "ordner": "Ordner", "scan_zeit": "Scan-Zeitpunkt", "qualitaet": "Textqualität", "erfasst": "Erfasst", "status": "Status"}
+        headings = {"datum": _("Datum"), "titel": _("Titel"), "tags": _("Tags"), "name": _("Dateiname"),
+                    "path": _("Pfad (relativ)"), "ordner": _("Ordner"), "scan_zeit": _("Scan-Zeitpunkt"),
+                    "qualitaet": _("Textqualität"), "erfasst": _("Erfasst"), "status": _("Status")}
         for col, text in headings.items():
-            self.app.tree_files.heading(col, text=text, command=lambda _col=col: UIUtils.sort_treeview(self.app.tree_files, _col, False))
+            # die Wahl bleibt über den Neuaufbau der Liste hinaus (folder_manager.merke_sortierung)
+            self.app.tree_files.heading(col, text=text, command=lambda _col=col: UIUtils.sort_treeview(
+                self.app.tree_files, _col, False, lambda c, r: self.app.folder_manager.merke_sortierung(c, r)))
 
         # Minimale Spaltenbreiten: Defaults, überschreibbar per settings.json
         # (Key "column_min_widths", z.B. {"titel": 200})
@@ -515,8 +532,8 @@ class LayoutBuilder:
         # Hinweis: Der PDF-Inspektor hängt sich als Tool-Plugin selbst unten an
         # dieses Menü an (🛠-Einträge via ToolManager.populate_context_menu).
         self.app.file_context_menu = tk.Menu(self.root, tearoff=0)
-        self.app.file_context_menu.add_command(label="Öffnen (Enter / Doppelklick)", command=self.app.file_ops.open_file_native)
-        self.app.file_context_menu.add_command(label="Im Ordner anzeigen (Explore...)", command=self.app.file_ops.open_in_explorer)
+        self.app.file_context_menu.add_command(label=_("Öffnen (Enter / Doppelklick)"), command=self.app.file_ops.open_file_native)
+        self.app.file_context_menu.add_command(label=_("Im Ordner anzeigen (Explore...)"), command=self.app.file_ops.open_in_explorer)
         self.app.file_context_menu.add_command(label=MENUE_VERSCHIEBEN_NACH, command=self.app.file_ops.verschieben_nach)
         self.app.file_context_menu.add_separator()
         # „Status setzen ▸“ für die ganze Markierung - die Einträge füllt file_ops.show_context_menu bei jedem Öffnen
@@ -524,10 +541,10 @@ class LayoutBuilder:
         self.app.file_context_menu.add_cascade(label=MENUE_STATUS_SETZEN, menu=self.app.menu_status_setzen)
         self.app.file_context_menu.add_command(label=MENUE_STATUS_SUCHEN, command=self.app.file_ops.suche_status_der_zeile)
         self.app.file_context_menu.add_separator()
-        self.app.file_context_menu.add_command(label="Wiederherstellen...", command=self.app.file_ops.restore_file)
+        self.app.file_context_menu.add_command(label=_("Wiederherstellen..."), command=self.app.file_ops.restore_file)
         self.app.file_context_menu.add_separator()
-        self.app.file_context_menu.add_command(label="Umbenennen (F2)", command=self.app.file_ops.rename_file)
-        self.app.file_context_menu.add_command(label="Löschen (Entf)", command=self.app.file_ops.delete_file)
+        self.app.file_context_menu.add_command(label=_("Umbenennen (F2)"), command=self.app.file_ops.rename_file)
+        self.app.file_context_menu.add_command(label=_("Löschen (Entf)"), command=self.app.file_ops.delete_file)
 
         # Eigenschaften-Panel: seit 14.09.2026 EINE Tabelle mit Linien (dokument_eigenschaften.py).
         # Das Panel besitzt den Raster-Frame `tabelle`; Titel, Tags und Datum werden hier MIT
@@ -600,29 +617,29 @@ class LayoutBuilder:
         self.app.date_entry.bind("<FocusIn>", self.app.datum_feld_betreten, add="+")
         self.app.date_entry.bind("<Escape>", self.app.datum_vorschlag_zurueck)
         Tooltip(self.app.date_entry,
-                "Orange hinterlegt = aus dem Dokument gelesenes, vermutetes Datum - noch nicht gespeichert. "
-                "Zum Ändern einfach in der Dokumentenliste das richtige Datum tippen (Esc = zurück). "
-                "Return speichert; Speichern von Titel/Tags und mit Auto-Save das Weiterklicken auch.")
+                _("Orange hinterlegt = aus dem Dokument gelesenes, vermutetes Datum - noch nicht gespeichert. "
+                  "Zum Ändern einfach in der Dokumentenliste das richtige Datum tippen (Esc = zurück). "
+                  "Return speichert; Speichern von Titel/Tags und mit Auto-Save das Weiterklicken auch."))
 
         # Dokumentstatus (Etappe 17 Schritt 2): wie das Datum eine bearbeitbare Zelle im Raster, „Status ▼“ klappt
         # die Werteliste auf (status_feld.py)
         self.app.status_feld = StatusFeld(self.app, tabelle)
 
         self.app.eigenschaften_panel.setze_eingabefelder(
-            feste=[("Titel", self.app.entry_title), ("Tags", self.app.entry_tags)],
+            feste=[(_("Titel"), self.app.entry_title), (_("Tags"), self.app.entry_tags)],
             fluss={"datum": self.app.datum_zelle, "dokumentstatus": self.app.status_feld.zelle})
         self.app.eigenschaften_panel.beschriftung_klickbar(
             "dokumentstatus", self.app.status_feld.liste_aufklappen,
-            "Status-Liste aufklappen (auch Alt+↓ im Feld) - die Wahl wird sofort gespeichert")
+            _("Status-Liste aufklappen (auch Alt+↓ im Feld) - die Wahl wird sofort gespeichert"))
         self.app.btn_kalender = self.app.eigenschaften_panel.beschriftung_klickbar(
-            "datum", self.app.datum_kalender, "Kalender aufklappen (auch Alt+↓ im Feld) - ein Klick auf einen Tag "
-                                              "speichert ihn")
+            "datum", self.app.datum_kalender, _("Kalender aufklappen (auch Alt+↓ im Feld) - ein Klick auf einen "
+                                                "Tag speichert ihn"))
 
         # Knopfzeile unter der Tabelle: Speichern, Auto-Save, Details (klappt die Zone
         # „nur ausgeklappt“ der Tabelle ein/aus, siehe dokument_eigenschaften.py)
-        self.app.btn_save = ttk.Button(knopfzeile, text="Speichern", command=self.app.save_manager.save_selected, style="Accent.TButton")
+        self.app.btn_save = ttk.Button(knopfzeile, text=_("Speichern"), command=self.app.save_manager.save_selected, style="Accent.TButton")
         self.app.btn_save.pack(side=tk.LEFT)
-        self.app.chk_autosave = ttk.Checkbutton(knopfzeile, text="Auto-Save", variable=self.app.autosave_var, command=self.app.save_manager.toggle_autosave)
+        self.app.chk_autosave = ttk.Checkbutton(knopfzeile, text=_("Auto-Save"), variable=self.app.autosave_var, command=self.app.save_manager.toggle_autosave)
         self.app.chk_autosave.pack(side=tk.LEFT, padx=8)
         self.app.eigenschaften_panel.chk.pack(side=tk.LEFT)
         self.app.eigenschaften_panel.leiste_mail.pack(side=tk.LEFT, padx=(UIUtils.px(knopfzeile, 16), 0))

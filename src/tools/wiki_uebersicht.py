@@ -17,6 +17,7 @@ from tkinter import ttk
 
 import wissen
 from ui_utils import Tooltip, UIUtils
+from sprache import _, n_
 
 SPALTEN_START = 6                         # so viele Merkmale zeigt die Übersicht ohne eigene Wahl
 
@@ -57,7 +58,7 @@ class UebersichtFenster(tk.Toplevel):
         self.withdraw()                                   # erst aufbauen, dann zeigen (FALLSTRICKE #90)
         UIUtils.werkzeugfenster(self, wiki, maximierbar=True)
         self.wiki, self.app, self.wissen = wiki, wiki.app, wiki.wissen
-        self.title("Wiki - Übersicht")
+        self.title(_("Wiki - Übersicht"))
         self.arten, self.zeilen, self.merkmale = [], [], []
         self._haken = {}                                  # Schlüssel → BooleanVar des Spaltenmenüs
         self._baue()
@@ -75,23 +76,23 @@ class UebersichtFenster(tk.Toplevel):
         rand = UIUtils.px(self, 10)
         unten = ttk.Frame(self)                           # Knopfleiste VOR dem dehnbaren Inhalt mit side=BOTTOM
         unten.pack(side=tk.BOTTOM, fill=tk.X, padx=rand, pady=(4, rand))
-        ttk.Button(unten, text="Schließen", command=self.destroy).pack(side=tk.RIGHT)
+        ttk.Button(unten, text=_("Schließen"), command=self.destroy).pack(side=tk.RIGHT)
         self.lbl_stand = ttk.Label(unten, foreground="gray40")
         self.lbl_stand.pack(side=tk.LEFT)
 
         oben = ttk.Frame(self)
         oben.pack(fill=tk.X, padx=rand, pady=(rand, 4))
-        ttk.Label(oben, text="Schublade:").pack(side=tk.LEFT)
+        ttk.Label(oben, text=_("Schublade:")).pack(side=tk.LEFT)
         self.cmb_art = ttk.Combobox(oben, state="readonly", width=34)
         self.cmb_art.pack(side=tk.LEFT, padx=6)
         self.cmb_art.bind("<<ComboboxSelected>>", lambda _e: self._fuelle())
         self.cmb_art.bind("<MouseWheel>", lambda _e: "break")          # das Rad stellt nichts um (FALLSTRICKE #133)
-        self.btn_spalten = ttk.Menubutton(oben, text="Spalten")
+        self.btn_spalten = ttk.Menubutton(oben, text=_("Spalten"))
         self.btn_spalten.pack(side=tk.LEFT)
         self.menue_spalten = tk.Menu(self.btn_spalten, tearoff=0)
         self.btn_spalten.configure(menu=self.menue_spalten)
-        Tooltip(self.btn_spalten, "Welche Merkmale als Spalten gezeigt werden. Ohne Auswahl sind es die häufigsten; die "
-                                  "Zahl dahinter sagt, bei wie vielen Einträgen es das Merkmal gibt.")
+        Tooltip(self.btn_spalten, _("Welche Merkmale als Spalten gezeigt werden. Ohne Auswahl sind es die häufigsten; die "
+                                  "Zahl dahinter sagt, bei wie vielen Einträgen es das Merkmal gibt."))
 
         rahmen = ttk.Frame(self)
         rahmen.pack(fill=tk.BOTH, expand=True, padx=rand)
@@ -104,7 +105,7 @@ class UebersichtFenster(tk.Toplevel):
         self.tree.pack(fill=tk.BOTH, expand=True)
         self.tree.bind("<Double-1>", self._doppelklick)
         self.tree.bind("<Button-3>", self._menue)
-        Tooltip(self.tree, "Doppelklick auf einen Wert zeigt das Dokument, auf eine Bezeichnung den Eintrag")
+        Tooltip(self.tree, _("Doppelklick auf einen Wert zeigt das Dokument, auf eine Bezeichnung den Eintrag"))
 
     def _start_schublade(self):
         """Die Schublade des im Wiki gezeigten Eintrags, sonst die mit den meisten Einträgen (Id oder None)."""
@@ -154,7 +155,7 @@ class UebersichtFenster(tk.Toplevel):
             self.menue_spalten.add_checkbutton(label=f"{name} ({n})", variable=var, command=self._spalten_gewaehlt)
         if self.merkmale:
             self.menue_spalten.add_separator()
-            self.menue_spalten.add_command(label="Die häufigsten zeigen", command=self._spalten_zurueck)
+            self.menue_spalten.add_command(label=_("Die häufigsten zeigen"), command=self._spalten_zurueck)
         # die Spaltenwahl steht im Wiki: nur zum Lesen offen (Schritt 5b) bleibt sie, wie sie ist
         self.btn_spalten.configure(state=tk.NORMAL if self.merkmale and not self.wissen.nur_lesen else tk.DISABLED)
 
@@ -173,7 +174,7 @@ class UebersichtFenster(tk.Toplevel):
         namen = {s: name for s, name, _n in self.merkmale}
         gezeigt = self.spalten()
         self.tree.configure(columns=["bezeichnung"] + [f"m:{s}" for s in gezeigt])
-        for spalte, titel, breite in [("bezeichnung", "Eintrag", 230)] + [(f"m:{s}", namen[s], 140) for s in gezeigt]:
+        for spalte, titel, breite in [("bezeichnung", _("Eintrag"), 230)] + [(f"m:{s}", namen[s], 140) for s in gezeigt]:
             self.tree.heading(spalte, text=titel, anchor="w")
             self.tree.column(spalte, width=UIUtils.px(self, breite), minwidth=UIUtils.px(self, 60), anchor="w",
                              stretch=True)
@@ -183,8 +184,9 @@ class UebersichtFenster(tk.Toplevel):
         if markiert and self.tree.exists(markiert[0]):
             self.tree.selection_set(markiert[0])
         n, m = len(self.zeilen), len(self.merkmale)
-        self.lbl_stand.config(text=f"{n} Eintr{'ag' if n == 1 else 'äge'}, {len(gezeigt)} von {m} Merkmalen gezeigt" if n
-                              else "Noch keine Einträge im Wiki.")
+        self.lbl_stand.config(text=n_("{n} Eintrag, {gezeigt} von {m} Merkmalen gezeigt",
+                                      "{n} Einträge, {gezeigt} von {m} Merkmalen gezeigt", n).format(
+            n=n, gezeigt=len(gezeigt), m=m) if n else _("Noch keine Einträge im Wiki."))
 
     # ---------------------------------------------------------------- Zellen
     def _zelle(self, event):
@@ -219,7 +221,7 @@ class UebersichtFenster(tk.Toplevel):
         index, ordner = getattr(self.app, "index_manager", None), getattr(self.app, "folder_manager", None)
         rel = index.pfad_zur_kid_id(angabe["kid_id"]) if index else None
         if not rel or ordner is None or not ordner.zeige_dokument(os.path.join(self.app.master_folder, rel)):
-            mb.showinfo("Wiki", "Das Dokument ist in der Sammlung nicht (mehr) zu finden. Liegt es im Papierkorb?",
+            mb.showinfo(_("Wiki"), _("Das Dokument ist in der Sammlung nicht (mehr) zu finden. Liegt es im Papierkorb?"),
                         parent=self)
 
     def _kopiere(self, text):
@@ -230,10 +232,10 @@ class UebersichtFenster(tk.Toplevel):
         """Rechtsklick-Menü einer Zelle (zum Testen getrennt vom Aufklappen)."""
         angabe = self.angabe(eintrag_id, schluessel)
         menue = tk.Menu(self, tearoff=0)
-        menue.add_command(label="Eintrag zeigen", command=lambda: self.wiki.zeige_eintrag(eintrag_id))
-        menue.add_command(label="Dokument zeigen", command=lambda: self._zeige_dokument(angabe),
+        menue.add_command(label=_("Eintrag zeigen"), command=lambda: self.wiki.zeige_eintrag(eintrag_id))
+        menue.add_command(label=_("Dokument zeigen"), command=lambda: self._zeige_dokument(angabe),
                           state=tk.NORMAL if angabe and angabe["kid_id"] else tk.DISABLED)
-        menue.add_command(label="Wert kopieren", command=lambda: self._kopiere(angabe["wert"]),
+        menue.add_command(label=_("Wert kopieren"), command=lambda: self._kopiere(angabe["wert"]),
                           state=tk.NORMAL if angabe else tk.DISABLED)
         return menue
 

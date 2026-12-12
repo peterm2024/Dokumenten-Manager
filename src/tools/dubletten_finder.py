@@ -38,6 +38,7 @@ from pdf_handler import PDFHandler
 from tools.base_tool import BaseTool, ToolContext
 from ui_utils import UIUtils, ProgressDialog
 import ui_theme
+from sprache import _
 
 try:
     from PIL import Image, ImageTk
@@ -61,7 +62,7 @@ class DublettenFinderTool(BaseTool):
 
     @property
     def name(self) -> str:
-        return "Dubletten finden"
+        return _("Dubletten finden")
 
     @property
     def menu_group(self) -> str:
@@ -69,7 +70,7 @@ class DublettenFinderTool(BaseTool):
 
     @property
     def menu_label(self) -> str:
-        return "Dubletten finden…"
+        return _("Dubletten finden…")
 
     @property
     def absicht(self) -> str:

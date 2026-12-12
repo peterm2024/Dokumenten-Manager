@@ -45,7 +45,7 @@ from ordner_finden import (  # noqa: F401 - Weiterleitung, Aufrufer schreiben au
     _GATTUNGSWOERTER, _editierdistanz, _woerter_aehnlich, finde_aehnlichen_ordner, eigenstaendige_firma, nur_gattungswoerter,
     _NUR_ADRESSE,
     ordnername_aus_adresse, _vergleichsname, _HINWEIS_TRENNER, finde_ordner_ueber_hinweise, finde_posteingaenge,
-    finde_posteingang, sammle_posteingang_dokumente, sammle_ordnerliste)
+    finde_posteingang, sammle_posteingang_dokumente, sammle_ordnerliste, ruecksende_name)
 from tag_regeln import (  # noqa: F401 - Weiterleitung, Aufrufer schreiben auto_pilot.<name>
     KATEGORIE_PERSONEN, KATEGORIE_OBJEKTE, KATEGORIE_VARIANTEN, korrigiere_tag, tags_mit_empfaenger,
     ergaenze_oberkategorien, ersetze_synonyme, _OBJEKT_TRENNER, _NUR_PLZ, _PLZ_PRAEFIX, MIN_OBJEKTLAENGE,
@@ -93,7 +93,7 @@ def merke_orte(orte, gelesen):
 def baue_entscheidung(pdf_path, ki_antwort, vorhandene_ordner, schreibschutz=None, vocabulary=None, aliase=None,
                       known_tags=None, kategorien=None, ignorierte_tags=None, tag_eltern=None,
                       synonyme=None, gedaechtnis=None, orte=None, textdaten=None, textwoerter=None, arzt=None,
-                      art_hinweise=None, platzhalter=""):
+                      art_hinweise=None, platzhalter="", ruecksendezeile=""):
     """
     Verwandelt den KI-Vorschlag (ollama_client.suggest_filing) in eine geprüfte
     Ablage-Entscheidung - reine Funktion, kein Dateisystem-/Netzwerkzugriff.
@@ -123,6 +123,8 @@ def baue_entscheidung(pdf_path, ki_antwort, vorhandene_ordner, schreibschutz=Non
                          ki_antwort["art"] von Bedeutung (dokumentart_erfragen); None = keine Belege
     :param platzhalter: Platzhalter-Datum für „Datum unbekannt“ (Einstellung platzhalter_datum, "" = aus) - fehlt NUR
                         das Datum und steht der Ordner schon, wird mit ihm abgelegt (Schritt 1b Punkt 4)
+    :param ruecksendezeile: Absendername aus der Rücksendezeile (ordner_finden.ruecksende_name, von lies_dokument) -
+                        las die KI keinen Absender, gilt er als VORSCHLAG: Ordner vorgewählt, Dokument bleibt unsicher
     :return: Dict mit pdf_path, titel, titel_korrekturen, tags, tag_ersetzungen [(alt, neu)],
              neue_tags [(Tag, Kategorie)], tag_vorschlaege (Katalog-Tags der KI, nur zum Anklicken - B4a),
              datum, datum_stempel (das ersetzte Stempeldatum der KI oder ""),
@@ -131,6 +133,12 @@ def baue_entscheidung(pdf_path, ki_antwort, vorhandene_ordner, schreibschutz=Non
              ordner_hinweis ('Tag'/'Dateiname'/''), neuer_dateiname, sicher, probleme (Liste von Gründen),
              art (grobe Dokumentart oder ""), datum_herkunft ("Monat"/"Eingangsdatum"/"Platzhalter"/"").
     """
+    # DIN 5008 (Peter 09.12.2026: „Ok, als Vorschlag einbauen“): las die KI keinen Absender, schlägt die Rücksendezeile
+    # einen vor - nie für eine sichere Ablage (allein 72 % richtig, bei fehlendem KI-Absender im Korpus 3 von 6)
+    aus_ruecksendezeile = ""
+    if not (ki_antwort.get("absender") or "").strip() and (ruecksendezeile or "").strip():
+        aus_ruecksendezeile = ruecksendezeile.strip()
+        ki_antwort = dict(ki_antwort, absender=aus_ruecksendezeile, ordnername="")
     titel = (ki_antwort.get("title") or "").strip()
     titel, titel_korrekturen = korrigiere_titel(titel, vocabulary)
     # Objekt in den Titel (Nutzerwunsch 03.09.2026): macht Titel UND Dateinamen im
@@ -326,6 +334,9 @@ def baue_entscheidung(pdf_path, ki_antwort, vorhandene_ordner, schreibschutz=Non
     tag_vorschlaege = [t for t in tags if t.lower() in katalog]
     tags, tag_ersetzungen, tags_verworfen, neue_tags = [], [], [], []
 
+    if aus_ruecksendezeile and zielordner:
+        probleme.append(f"{_PROBLEM_RUECKSENDEZEILE} '{aus_ruecksendezeile}' - Zielordner anklicken und bestätigen")
+
     # Etappe 17 Schritt 1b Punkt 4 (Peter 04.12.2026): Fehlt NUR das Datum, mit dem Platzhalter-Datum ablegen - der
     # Mensch schätzt das Datum später an den Nachbarn im Ordner. Bis 08.12.2026 nur in vorhandene Ordner (gemessen kamen
     # die meisten Fehlablagen aus neuen: bestand 4 von 13 still falsch, nur vorhandene 1 von 10); Peter 08.12.2026: „bei
@@ -371,7 +382,9 @@ def baue_entscheidung(pdf_path, ki_antwort, vorhandene_ordner, schreibschutz=Non
 _PROBLEM_AEHNLICHER_ORDNER = "Ähnlicher Ordner vorhanden:"
 _PROBLEM_ZWEITMEINUNG = "Zweitmeinung zum Ordner:"
 _PROBLEM_STECKBRIEF = "Ordner-Steckbrief:"
-_ORDNER_PROBLEM_PRAEFIXE = ("Absendername zu kurz für einen Ordner", "kein Zielordner und kein Absender erkannt",
+_PROBLEM_RUECKSENDEZEILE = "Absender nur aus der Rücksendezeile:"
+_ORDNER_PROBLEM_PRAEFIXE = (_PROBLEM_RUECKSENDEZEILE, "Absendername zu kurz für einen Ordner",
+                            "kein Zielordner und kein Absender erkannt",
                             "Absender nur als Kürzel", _PROBLEM_AEHNLICHER_ORDNER, _PROBLEM_ZWEITMEINUNG,
                             _PROBLEM_STECKBRIEF)
 STECKBRIEF_HINWEIS = "Ordner-Steckbrief"
@@ -814,7 +827,8 @@ def lies_dokument(pdf_path, known_tags, base_url, model, kategorien=None):
     return {"pdf_path": pdf_path, "schreibschutz": schreibschutz, "png": png, "ki_antwort": ki_antwort,
             "merkmale": ordner_steckbrief.merkmale(volltext), "daten": eingangsstempel.textdaten(volltext),
             "woerter": ordnernamen.textwoerter(volltext), "arzt": ordnernamen.arzt_im_text(volltext),
-            "vorgelesen": lesung, "art_hinweise": art_hinweise(pdf_path, ki_antwort, volltext)}
+            "vorgelesen": lesung, "art_hinweise": art_hinweise(pdf_path, ki_antwort, volltext),
+            "ruecksendezeile": ruecksende_name(PDFHandler.zeilen_mit_lage(pdf_path))}
 
 
 def mit_mailkopf(ki_antwort, meta):
@@ -937,7 +951,7 @@ def entscheide_gelesen(gelesen, vorhandene_ordner, base_url, vocabulary=None, al
                                      tag_eltern=tag_eltern, synonyme=synonyme, gedaechtnis=gedaechtnis, orte=orte,
                                      textdaten=gelesen.get("daten"), textwoerter=gelesen.get("woerter"),
                                      arzt=gelesen.get("arzt"), art_hinweise=gelesen.get("art_hinweise"),
-                                     platzhalter=platzhalter)
+                                     platzhalter=platzhalter, ruecksendezeile=gelesen.get("ruecksendezeile", ""))
     if entscheidungsmodell and braucht_zweitmeinung(entscheidung):
         try:
             if rangliste is None:

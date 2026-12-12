@@ -24,8 +24,9 @@ from tkinter import ttk
 import wissen_ki
 from ordner_finden import UNSICHER_ORDNER
 from ui_utils import Tooltip, UIUtils
+from sprache import _, n_
 
-ALLE = "Ganze Sammlung"
+ALLE = _("Ganze Sammlung")
 
 
 def ordner_gehoert_dazu(ordner):
@@ -81,7 +82,7 @@ class LesenFenster(tk.Toplevel):
         self.withdraw()                                   # erst aufbauen, dann zeigen (FALLSTRICKE #90)
         UIUtils.werkzeugfenster(self, wiki, maximierbar=True)
         self.wiki, self.app, self.wissen = wiki, wiki.app, wiki.wissen
-        self.title("Wiki - Dokumente lesen")
+        self.title(_("Wiki - Dokumente lesen"))
         self.dokumente, self.gelesen, self.stand = None, set(), {}   # None: der Stand wird noch geholt
         self._vorwahl = ""                                # diesen Ordner markieren, sobald der Stand da ist
         self._postfach, self._after = queue.Queue(), None
@@ -98,24 +99,24 @@ class LesenFenster(tk.Toplevel):
         rand = UIUtils.px(self, 10)
         unten = ttk.Frame(self)                           # Knopfleiste VOR dem dehnbaren Inhalt mit side=BOTTOM
         unten.pack(side=tk.BOTTOM, fill=tk.X, padx=rand, pady=(4, rand))
-        ttk.Button(unten, text="Schließen", command=self.destroy).pack(side=tk.RIGHT)
-        self.btn_weiter = ttk.Button(unten, text="Weiterlesen", command=self.weiterlesen, state=tk.DISABLED)
+        ttk.Button(unten, text=_("Schließen"), command=self.destroy).pack(side=tk.RIGHT)
+        self.btn_weiter = ttk.Button(unten, text=_("Weiterlesen"), command=self.weiterlesen, state=tk.DISABLED)
         self.btn_weiter.pack(side=tk.RIGHT, padx=6)
-        Tooltip(self.btn_weiter, f"Die nächsten offenen Dokumente des markierten Ordners von der KI lesen lassen, die "
-                                 f"neuesten zuerst, höchstens {wissen_ki.HOECHSTENS} auf einmal.")
+        Tooltip(self.btn_weiter, _("Die nächsten offenen Dokumente des markierten Ordners von der KI lesen lassen, die "
+                                   "neuesten zuerst, höchstens {n} auf einmal.").format(n=wissen_ki.HOECHSTENS))
         self.var_mails = tk.BooleanVar(value=False)
-        chk = ttk.Checkbutton(unten, text="Mails einbeziehen", variable=self.var_mails, command=self._fuelle)
+        chk = ttk.Checkbutton(unten, text=_("Mails einbeziehen"), variable=self.var_mails, command=self._fuelle)
         chk.pack(side=tk.LEFT)
-        Tooltip(chk, "Auch importierte Mails mitzählen und lesen. Ihre Anhänge zählen immer als Dokumente.")
+        Tooltip(chk, _("Auch importierte Mails mitzählen und lesen. Ihre Anhänge zählen immer als Dokumente."))
         self.lbl_stand = ttk.Label(self, foreground="gray40")
         self.lbl_stand.pack(fill=tk.X, padx=rand, pady=(rand, 4))
         rahmen = ttk.Frame(self)
         rahmen.pack(fill=tk.BOTH, expand=True, padx=rand)
         self.tree = ttk.Treeview(rahmen, columns=("dokumente", "gelesen", "offen", "ohne_text"), selectmode="browse")
-        self.tree.heading("#0", text="Ordner", anchor="w")
+        self.tree.heading("#0", text=_("Ordner"), anchor="w")
         self.tree.column("#0", width=UIUtils.px(self, 340), anchor="w")
-        for spalte, text in (("dokumente", "Dokumente"), ("gelesen", "gelesen"), ("offen", "offen"),
-                             ("ohne_text", "ohne Text")):
+        for spalte, text in (("dokumente", _("Dokumente")), ("gelesen", _("gelesen")), ("offen", _("offen")),
+                             ("ohne_text", _("ohne Text"))):
             self.tree.heading(spalte, text=text, anchor="e")
             self.tree.column(spalte, width=UIUtils.px(self, 85), anchor="e", stretch=False)
         self.tree.tag_configure("fertig", foreground="gray55")
@@ -128,7 +129,7 @@ class LesenFenster(tk.Toplevel):
     # ---------------------------------------------------------------- Stand holen
     def aktualisiere(self):
         """Den Stand im Hintergrund neu holen (die Sammlung wird dabei mit dem Index abgeglichen)."""
-        self.lbl_stand.config(text="Die Dokumente der Sammlung werden gezählt…")
+        self.lbl_stand.config(text=_("Die Dokumente der Sammlung werden gezählt…"))
         index, postfach = getattr(self.app, "index_manager", None), self._postfach    # kein self im Thread: Schlösse der
         # Nutzer das Fenster vorher, stürben seine Tk-Objekte dort (FALLSTRICKE #95)
 
@@ -151,7 +152,7 @@ class LesenFenster(tk.Toplevel):
             self._after = self.after(100, self._hole)
             return
         if was == "fehler":
-            self.lbl_stand.config(text=f"Der Index der Sammlung ist gerade nicht lesbar ({inhalt}).")
+            self.lbl_stand.config(text=_("Der Index der Sammlung ist gerade nicht lesbar ({fehler}).").format(fehler=inhalt))
             return
         self.dokumente = inhalt
         self._fuelle()
@@ -191,14 +192,18 @@ class LesenFenster(tk.Toplevel):
                              open=not ordner or ordner in offen, tags=() if z["offen"] else ("fertig",),
                              values=[z[s] or "–" for s in ("dokumente", "gelesen", "offen", "ohne_text")])
         z = self.stand.get("")
-        text = ("Hier gibt es noch keine Dokumente zum Lesen." if z is None else
-                f"{z['gelesen']} von {z['dokumente']} Dokumenten gelesen, {z['offen']} offen"
-                + (f", {z['ohne_text']} ohne erkannten Text" if z["ohne_text"] else "") + ".")
+        if z is None:
+            text = _("Hier gibt es noch keine Dokumente zum Lesen.")
+        else:
+            text = n_("{gelesen} von {n} Dokument gelesen, {offen} offen", "{gelesen} von {n} Dokumenten gelesen, {offen} offen",
+                      z['dokumente']).format(gelesen=z['gelesen'], n=z['dokumente'], offen=z['offen'])
+            text += (", " + _("{n} ohne erkannten Text").format(n=z['ohne_text']) if z["ohne_text"] else "") + "."
         if markiert in self.stand:
             self.tree.see(f"o:{markiert}")
             self.tree.selection_set(f"o:{markiert}")
         elif markiert:                                    # nichts anderes markieren: „Weiterlesen“ läse sonst woanders
-            text += f" Im Ordner „{os.path.basename(markiert)}“ gibt es nichts zu lesen (Mails nur mit dem Haken unten)."
+            text += " " + _("Im Ordner „{ordner}“ gibt es nichts zu lesen (Mails nur mit dem Haken unten).").format(
+                ordner=os.path.basename(markiert))
         self.lbl_stand.config(text=text)
         self._knopf()
 
@@ -218,8 +223,8 @@ class LesenFenster(tk.Toplevel):
     def _knopf(self):
         n = self.stand[self.ordner()]["offen"] if self.ordner() in self.stand else 0
         lauf = min(n, wissen_ki.HOECHSTENS)
-        self.btn_weiter.config(text="Weiterlesen" if not n else f"Weiterlesen ({n})" if n == lauf else
-                               f"Weiterlesen ({lauf} von {n})", state=tk.NORMAL if n else tk.DISABLED,
+        self.btn_weiter.config(text=_("Weiterlesen") if not n else _("Weiterlesen ({n})").format(n=n) if n == lauf else
+                               _("Weiterlesen ({lauf} von {n})").format(lauf=lauf, n=n), state=tk.NORMAL if n else tk.DISABLED,
                                style="Accent.TButton" if n else "TButton")
 
     def weiterlesen(self):

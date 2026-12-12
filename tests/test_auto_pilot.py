@@ -871,8 +871,10 @@ class TestFuehreEntscheidungAus(unittest.TestCase):
         self.assertEqual(ergebnis["neuer_pfad"], erwartet)
         self.assertTrue(os.path.exists(erwartet))
         meta = PDFHandler.get_metadata(erwartet)
-        # Peter 04.11.2026: der KI-Titel kommt mit (man sieht, worum es geht), Tags und Datum warten auf die Prüfung
-        self.assertEqual((meta["title"], meta["keywords"], meta["KID_DokumentenDatum"]), (entscheidung["titel"], "", ""))
+        # Peter 04.11.2026: der KI-Titel kommt mit (man sieht, worum es geht), Tags warten auf die Prüfung; seit 08.12.2026
+        # auch das Datum, wenn es kein Problem ist - hier fehlt nur der Absender
+        self.assertEqual((meta["title"], meta["keywords"], meta["KID_DokumentenDatum"]),
+                         (entscheidung["titel"], "", "2026-06-18"))
 
     def test_ki_tags_kommen_nicht_ins_pdf_vorhandene_bleiben(self):
         """Etappe 6 (Peter 07.11.2026 beim Betatest: „fast alle von der KI generierten Tags nicht brauchbar“, FALLSTRICKE
@@ -939,12 +941,13 @@ class TestFuehreEntscheidungAus(unittest.TestCase):
         self.assertEqual(PDFHandler.get_metadata(ergebnis["neuer_pfad"])["keywords"], "Von Hand")
 
     def test_unsicher_merkt_den_grund_im_pdf_sicher_loescht_ihn(self):
-        """Hinweis-Zeile der Eigenschaften (bis 05.12.2026 „Status“) (Peter 28.10.2026): warum vorgelegt - Grund und KI-Titel, keine Tags/Datum."""
+        """Hinweis-Zeile der Eigenschaften (bis 05.12.2026 „Status“) (Peter 28.10.2026): warum vorgelegt - Grund und KI-Titel,
+        keine Tags; das Datum seit 08.12.2026, wenn es kein Problem ist (ablage_ausfuehren.datum_fuer_unsicher)."""
         entscheidung = auto_pilot.baue_entscheidung(self.pdf_path, _ki_antwort(absender=""), VORHANDENE_ORDNER)
         ergebnis = auto_pilot.fuehre_entscheidung_aus(entscheidung, self.master, self._verschieben)
         meta = PDFHandler.get_metadata(ergebnis["neuer_pfad"])
         self.assertEqual(meta["KID_Grund"], "; ".join(entscheidung["probleme"]))
-        self.assertEqual((meta["keywords"], meta["KID_DokumentenDatum"]), ("", ""))
+        self.assertEqual((meta["keywords"], meta["KID_DokumentenDatum"]), ("", "2026-06-18"))
 
         sicher = auto_pilot.baue_entscheidung(ergebnis["neuer_pfad"], _ki_antwort(absender="Gentilia Deutschland Versicherung AG"),
                                               VORHANDENE_ORDNER)
@@ -1706,10 +1709,12 @@ class TestAdresszeileAlsAbsender(unittest.TestCase):
         self.assertEqual(auto_pilot.trenne_adresszeile(None), ("", False))
 
     def test_absender_ist_kuerzel(self):
-        for ja in ("Bay. LfSt", "Bay. LfSt.", "BayLfSt"):
+        for ja in ("Bay. LfSt", "Bay. LfSt.", "BayLfSt", "LfSt"):
             self.assertTrue(auto_pilot.absender_ist_kuerzel(ja), ja)
         for nein in ("ADAC", "HKV", "Stadtwerke Musterstadt", "St. Josef Krankenhaus", "Dr. Emil Carius",
-                     "Bayerisches Landesamt für Steuern", "Finanzamt Musterstadt", ""):
+                     "Bayerisches Landesamt für Steuern", "Finanzamt Musterstadt", "",
+                     # Peter 09.12.2026: Markennamen in Binnenschreibung und „GmbH“ (b-H) sind keine Kürzel
+                     "MusterDirekt", "MusterDirekt.de", "PayPal", "eBay", "XYZ GmbH", "Muster GmbH & Co. KG"):
             self.assertFalse(auto_pilot.absender_ist_kuerzel(nein), nein)
 
     def test_kuerzel_aus_adresszeile_wird_kein_neuer_ordner(self):

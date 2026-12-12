@@ -23,6 +23,7 @@ except ImportError:                    # nur unter Windows vorhanden
 
 SCHALTER = "--dienst"
 NEUSTART = "--neustart"                # nach „Jetzt im Dienstmodus starten“: das alte KID beendet sich gerade noch
+VOM_DIENST = "--vom-dienst"            # Oberfläche aus dem Dienst heraus (Etappe 18): danach wieder in den Dienst
 NAME = "KID Dienstmodus"
 RUN = r"Software\Microsoft\Windows\CurrentVersion\Run"
 FREIGABE = r"Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run"
@@ -93,8 +94,18 @@ def setze(an):
 
 def starte_dienst():
     """Dieses KID als neuen Prozess im Dienstmodus starten. Der wartet, bis das alte die Sammlung freigibt (einzelstart)."""
+    _starte(SCHALTER, NEUSTART)
+
+
+def starte_oberflaeche():
+    """„Zur Standardansicht wechseln“ im Dienst (Etappe 18): KID mit Oberfläche als neuen Prozess starten. Er wartet, bis der
+    Dienst die Sammlung freigibt, und startet beim Schließen wieder den Dienst."""
+    _starte(VOM_DIENST)
+
+
+def _starte(*schalter):
     umgebung = dict(os.environ)
     if getattr(sys, "frozen", False):
         # Sonst hielte die neue EXE sich für einen Teil der alten und benutzte deren Entpack-Ordner, der gleich verschwindet
         umgebung["PYINSTALLER_RESET_ENVIRONMENT"] = "1"
-    subprocess.Popen([*programm(), SCHALTER, NEUSTART], cwd=app_paths.app_dir(), env=umgebung)
+    subprocess.Popen([*programm(), *schalter], cwd=app_paths.app_dir(), env=umgebung)

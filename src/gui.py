@@ -39,6 +39,7 @@ import ollama_client
 from help_window import open_help, fenstertitel
 from ui_utils import UIUtils
 import ui_theme
+from sprache import _
 
 # Fehler beim Schreiben von PDFs als Meldungsfenster (pdf_handler selbst kennt kein tkinter)
 pdf_handler.melde_fehler = lambda titel, text: messagebox.showerror(titel, text)
@@ -321,11 +322,11 @@ class DokumentenVerwaltung:
         for name in namen:
             self.logger.warning(f"Beschädigte Datei beiseitegelegt: {name}")
         messagebox.showwarning(
-            "Beschädigte Dateien",
-            "Diese Dateien waren beschädigt und wurden nicht überschrieben, sondern beiseitegelegt:\n\n"
-            + "\n".join(namen)
-            + "\n\nKID arbeitet ohne sie weiter. Fehlt danach die Sammlung, lässt sie sich unter Datei → Sammlung öffnen… neu wählen. "
-              "Der Tag-Katalog wird, wenn möglich, aus seiner Sicherung wiederhergestellt.")
+            _("Beschädigte Dateien"),
+            _("Diese Dateien waren beschädigt und wurden nicht überschrieben, sondern beiseitegelegt:\n\n{namen}\n\n"
+              "KID arbeitet ohne sie weiter. Fehlt danach die Sammlung, lässt sie sich unter Datei → Sammlung öffnen… "
+              "neu wählen. Der Tag-Katalog wird, wenn möglich, aus seiner Sicherung wiederhergestellt.").format(
+                namen="\n".join(namen)))
 
     def update_log_location(self):
         """Setzt den Speicherort der Logdatei in den KID-Daten-Ordner der aktuellen Sammlung."""
@@ -419,13 +420,13 @@ class DokumentenVerwaltung:
         """Datei -> Einstellungen...: startet das Einstellungs-Tool (tools/settings_editor.py)."""
         tool = self.tool_manager.finde_tool("SettingsEditorTool") if hasattr(self, "tool_manager") else None
         if tool is None:
-            messagebox.showwarning("Einstellungen", "Das Einstellungs-Tool wurde nicht geladen (siehe Log-Datei).")
+            messagebox.showwarning(_("Einstellungen"), _("Das Einstellungs-Tool wurde nicht geladen (siehe Log-Datei)."))
             return
         self.tool_manager.execute_tool(tool)
 
     def reset_layout(self):
         """Setzt alle Fenstergrößen und Spaltenbreiten auf Standardwerte zurück."""
-        if bestaetigung.frage("Layout zurücksetzen", "Möchtest du das Layout auf den Standard zurücksetzen?"):
+        if bestaetigung.frage(_("Layout zurücksetzen"), _("Möchtest du das Layout auf den Standard zurücksetzen?")):
             self.config.set("window_geometry", "1400x900")
             self.config.set("window_maximized", False)
             try:
@@ -461,7 +462,7 @@ class DokumentenVerwaltung:
             
             # Alles oben wirkt sofort - der frühere Satz „bitte die App neu starten“ war veraltet (T0.10)
             # Erfolg ohne Meldungsfenster: Leiste + Log (Fenster-Durchsicht A2, Peter 21.11.2026)
-            aktivitaet.erledigt("Fensteraufteilung zurückgesetzt")
+            aktivitaet.erledigt(_("Fensteraufteilung zurückgesetzt"))
             self.preview_manager.update_preview()
 
     def on_file_select(self, event):
@@ -579,7 +580,7 @@ class DokumentenVerwaltung:
         if os.path.exists(self.logger.log_file): 
             os.startfile(self.logger.log_file) 
         else: 
-            messagebox.showinfo("Info", "Die Log-Datei wurde noch nicht erstellt.")
+            messagebox.showinfo(_("Info"), _("Die Log-Datei wurde noch nicht erstellt."))
     
     # ==========================================
     # DATUMSFELD: vermutet / normal (FALLSTRICKE #86)

@@ -3,6 +3,7 @@ import tkinter as tk
 from tkinter import ttk
 from tools.base_tool import BaseTool, ToolContext
 from ui_utils import UIUtils
+from sprache import _
 
 try:
     import fitz  # PyMuPDF
@@ -18,7 +19,7 @@ class PDFInspectorTool(BaseTool):
         self.inspector_window = None 
 
     @property
-    def name(self) -> str: return "PDF-Inspektor"
+    def name(self) -> str: return _("PDF-Inspektor")
 
     @property
     def menu_group(self) -> str:
@@ -26,7 +27,7 @@ class PDFInspectorTool(BaseTool):
 
     @property
     def menu_label(self) -> str:
-        return "PDF-Inspektor (Metadaten, Struktur, Text)…"
+        return _("PDF-Inspektor (Metadaten, Struktur, Text)…")
 
     @property
     def absicht(self) -> str:

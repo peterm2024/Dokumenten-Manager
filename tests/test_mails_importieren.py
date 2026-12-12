@@ -143,7 +143,7 @@ class TestHelfer(unittest.TestCase):
                          "Erst 65 % der Mailtexte sind durchsucht - weitere Treffer können dazukommen.")
         # F7: Ordner mit vielen Mail-Dateien
         text = mi.fehlende_text([f"{j}.pst" for j in range(2000, 2012)])
-        self.assertTrue(text.startswith("12 Datei(en) ließen sich nicht lesen"))
+        self.assertTrue(text.startswith("12 Dateien ließen sich nicht lesen"))
         self.assertIn("• 2009.pst", text)
         self.assertNotIn("2010.pst", text)
         self.assertIn("… und 2 weitere", text)

@@ -16,6 +16,7 @@ import auto_pilot
 from pdf_handler import PDFHandler
 from tools.base_tool import BaseTool, ToolContext
 from ui_utils import ProgressDialog
+from sprache import _
 
 # Protokollzeile der Vollautomatik (auto_pilot_service._verarbeite):
 # "2026-10-28 15:34  unsicher  name.pdf  ->  0_Unsicher\name.pdf  (Grund: ...)"
@@ -66,7 +67,7 @@ class GruendeNachtragenTool(BaseTool):
 
     @property
     def name(self) -> str:
-        return "Gründe nachtragen"
+        return _("Gründe nachtragen")
 
     @property
     def menu_group(self) -> str:
@@ -74,7 +75,7 @@ class GruendeNachtragenTool(BaseTool):
 
     @property
     def menu_label(self) -> str:
-        return "Gründe in 0_Unsicher nachtragen (aus dem Protokoll)…"
+        return _("Gründe in 0_Unsicher nachtragen (aus dem Protokoll)…")
 
     @property
     def absicht(self) -> str:

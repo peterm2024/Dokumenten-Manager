@@ -17,6 +17,7 @@ import app_paths
 from pdf_handler import PDFHandler
 from tools.base_tool import BaseTool, ToolContext
 from ui_utils import ProgressDialog
+from sprache import _
 
 
 def plane_id_vergabe(dokumente, erstellt):
@@ -66,7 +67,7 @@ class DokumentIdsTool(BaseTool):
 
     @property
     def name(self) -> str:
-        return "Dokument-IDs vergeben"
+        return _("Dokument-IDs vergeben")
 
     @property
     def menu_group(self) -> str:
@@ -74,7 +75,7 @@ class DokumentIdsTool(BaseTool):
 
     @property
     def menu_label(self) -> str:
-        return "Dokument-IDs vergeben…"
+        return _("Dokument-IDs vergeben…")
 
     @property
     def absicht(self) -> str:

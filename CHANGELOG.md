@@ -2,6 +2,15 @@
 
 Kurzfassung je Version, neueste zuerst. Die vollständigen Release-Texte (samt EXE-Download) stehen bei den [GitHub-Releases](https://github.com/peterm2024/Dokumenten-Manager/releases); Angaben wie „FALLSTRICKE #69“ verweisen auf die interne Entwickler-Dokumentation.
 
+## v0.9.41 — 2026-12-12
+
+- Dienstmodus: Ein Doppelklick auf die KID-Verknüpfung, während der Dienst läuft, öffnet nach einem kurzen Hinweis das gewohnte Fenster - der Dienst beendet sich dafür von selbst. Nach dem Schließen legt wieder der Dienst im Hintergrund ab. Im Statusfenster des Dienstes wechselt der neue Knopf „Zur Standardansicht wechseln“ ebenso ins gewohnte Fenster und danach zurück.
+- Englische Oberfläche als Vorschau: Einstellungen → Allgemein → „Sprache / Language“, gilt nach einem Neustart. Übersetzt sind Hauptfenster, Meldungen, Einstellungen, Mails importieren und das Wiki; Ablage-Werkzeuge, Hilfe und Gründe folgen. Dokumente, KI und Protokolle bleiben deutsch.
+- Begleitet erfassen auch per Rechtsklick auf Posteingang, 0_Unsicher oder einen ihrer Unterordner. Hauptfenster und Dokumentenliste folgen dem Prüfplatz; weicht das Dokument im Hauptfenster ab, warnt der Prüfplatz und legt nicht ab. Die Dokumentenliste merkt sich ihre Sortierung.
+- Absender sicherer: Abkürzungen gelten nur noch als Kürzel, wenn sie danach aussehen; Kontoauszüge lernen keine fremden Gläubiger-IDs mehr in den Ordner-Steckbrief. Fehlt der Absender, schlägt KID den Namen aus der kleinen Rücksendezeile über dem Anschriftfeld vor - nie für eine automatische Ablage.
+- Ablage-Vorschau: Ein von Hand gewählter neuer Zielordner wird angelegt (in seiner Buchstabengruppe). Unsicher Abgelegtes bekommt das gelesene Datum, wenn das Datum nicht das Problem ist. „Zielordner wählen“: Vorschläge oben, „Gilt für“ verständlicher.
+- Suchfeld: ↓ öffnet eine Suchhilfe (Status, Platzhalter-Datum). Löschen aus der Trefferliste lässt die Suche stehen.
+
 ## v0.9.40 — 2026-12-08
 
 - 0_Unsicher ist nach Befund unterteilt: Die Automatik legt Unsicheres in `Absender`, `Ordner`, `Datum` oder `Sonstiges`. Eine gelbe Zeile der Ablage-Vorschau bleibt in ihrem Unterordner und wechselt ihn nur, wenn sich der Befund ändert. Das Feld „Hinweis“ nennt kurz den Grund, die volle Erklärung steht im Tooltip.

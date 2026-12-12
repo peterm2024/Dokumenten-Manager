@@ -149,6 +149,7 @@ class TestDienstStart(_Sammlung):
                 patch.object(dienstmodus, "AppLogger"), patch.object(dienstmodus, "Fehlerfaenger"), \
                 patch.object(dienstmodus, "ui_theme"), patch.object(dienstmodus, "UIUtils"), \
                 patch.object(dienstmodus.posteingang_sperre, "fremd_aktiv", return_value=dict(PANEL, seit="")), \
+                patch.object(dienstmodus.einzelstart, "dienst_signal_anlegen", return_value=False), \
                 patch.object(dienstmodus.messagebox, "showinfo") as meldung, \
                 patch.object(dienstmodus, "AutoPilotService") as dienst:
             app = dienstmodus.DienstApp(root)

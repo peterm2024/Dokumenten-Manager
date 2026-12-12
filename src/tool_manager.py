@@ -4,12 +4,17 @@ import importlib.util
 import inspect
 import tkinter as tk
 import tkinter.messagebox as mb
+from sprache import _
 
 # Importiert unsere Schnittstellen-Vorlagen
 from tools.base_tool import BaseTool, ToolContext
 
 # Reihenfolge der Untermenüs im Tools-Menü (Tools nennen ihre Gruppe in menu_group)
 GRUPPEN_REIHENFOLGE = ("Vollautomatik", "KI-Helfer", "Aufräumen", "PDF-Werkzeuge")
+# Die Gruppe ist ein fester Schlüssel (`menu_group` der Tools, menue_hilfe); gezeigt wird sie übersetzt
+GRUPPEN_TEXTE = {"Vollautomatik": _("Vollautomatik"), "KI-Helfer": _("KI-Helfer"), "Aufräumen": _("Aufräumen"),
+                 "PDF-Werkzeuge": _("PDF-Werkzeuge")}
+MENUE_TOOLS = _("Tools")
 
 
 def gruppiere_tools(tools):
@@ -82,27 +87,31 @@ class ToolManager:
             # Zweite Sperre neben dem ausgegrauten Menü (Tastatur, Kontextmenü, Skripte)
             url = self.app.config.get("ollama_url", "") if hasattr(self.app, "config") else ""
             mb.showwarning(
-                "KI-Server nicht erreichbar",
-                f"„{tool.name}“ braucht den KI-Server, der unter {url} zurzeit nicht antwortet.\n\n"
-                "Server einschalten oder die Adresse unter Datei → Einstellungen → KI-Server prüfen. "
-                "Sobald er antwortet, wird die LED in der Suchleiste grün und die KI-Werkzeuge sind wieder frei.")
+                _("KI-Server nicht erreichbar"),
+                _("„{werkzeug}“ braucht den KI-Server, der unter {url} zurzeit nicht antwortet.\n\n"
+                  "Server einschalten oder die Adresse unter Datei → Einstellungen → KI-Server prüfen. "
+                  "Sobald er antwortet, wird die LED in der Suchleiste grün und die KI-Werkzeuge sind wieder "
+                  "frei.").format(werkzeug=tool.name, url=url))
             return False
         context = self.kontext()
         selected_files = context.selected_files
                 
         # --- SICHERHEITS-VALIDIERUNG ---
         if tool.required_input == "single_file" and len(selected_files) != 1:
-            mb.showinfo("Hinweis", f"Das Tool '{tool.name}' erfordert exakt EINE ausgewählte Datei.")
+            mb.showinfo(_("Hinweis"), _("Das Tool „{werkzeug}“ erfordert genau EINE ausgewählte Datei.").format(
+                werkzeug=tool.name))
             return
         elif tool.required_input == "multiple_files" and len(selected_files) < 1:
-            mb.showinfo("Hinweis", f"Das Tool '{tool.name}' erfordert mindestens eine ausgewählte Datei.")
+            mb.showinfo(_("Hinweis"), _("Das Tool „{werkzeug}“ erfordert mindestens eine ausgewählte Datei.").format(
+                werkzeug=tool.name))
             return
             
         # Tool ausführen!
         try:
             tool.execute(context)
         except Exception as e:
-            mb.showerror("Tool-Fehler", f"Das Tool '{tool.name}' hat einen Fehler verursacht:\n{e}")
+            mb.showerror(_("Tool-Fehler"), _("Das Tool „{werkzeug}“ hat einen Fehler verursacht:\n{fehler}").format(
+                werkzeug=tool.name, fehler=e))
 
     def kontext(self):
         """Der „Koffer“ für ein Tool: die in der Dateiliste markierten Dateien (absolute Pfade) und die App."""
@@ -133,11 +142,11 @@ class ToolManager:
             if callable(getattr(tool, "fuelle_kontextmenue", None)):
                 unter = tk.Menu(context_menu, tearoff=0)
                 unter.configure(postcommand=lambda t=tool, m=unter: self.fuelle_untermenue(t, m))
-                context_menu.add_cascade(label=f"🛠 {tool.name}", menu=unter)
+                context_menu.add_cascade(label="🛠 " + tool.name, menu=unter)
             else:
                 # Lambda-Trickserei für Tkinter, damit der Button weiß, welches Tool er ist
                 context_menu.add_command(
-                    label=f"🛠 {tool.name}",
+                    label="🛠 " + tool.name,
                     command=lambda t=tool: self.execute_tool(t)
                 )
             self._merke_eintrag(tool, context_menu)
@@ -151,7 +160,7 @@ class ToolManager:
         folder_menu.add_separator()
         eintraege = []
         for tool in tools:
-            folder_menu.add_command(label=f"🛠 {tool.ordner_label}", command=lambda t=tool: self.oeffne_ordner(t))
+            folder_menu.add_command(label="🛠 " + tool.ordner_label, command=lambda t=tool: self.oeffne_ordner(t))
             eintraege.append((tool, folder_menu.index("end")))
         folder_menu.configure(postcommand=lambda: self._pruefe_ordner(folder_menu, eintraege))
 
@@ -176,7 +185,8 @@ class ToolManager:
         try:
             tool.oeffne_ordner(self.app, ordner)
         except Exception as e:
-            mb.showerror("Tool-Fehler", f"Das Tool '{tool.name}' hat einen Fehler verursacht:\n{e}")
+            mb.showerror(_("Tool-Fehler"), _("Das Tool „{werkzeug}“ hat einen Fehler verursacht:\n{fehler}").format(
+                werkzeug=tool.name, fehler=e))
 
     def fuelle_untermenue(self, tool, menu):
         """Das Untermenü eines Tools leeren (samt seinen Unter-Untermenüs) und vom Tool neu füllen lassen. Ein Fehler
@@ -191,7 +201,7 @@ class ToolManager:
             for kind in menu.winfo_children():
                 kind.destroy()
             menu.delete(0, "end")
-            menu.add_command(label="(gerade nicht verfügbar, siehe Protokoll)", state=tk.DISABLED)
+            menu.add_command(label=_("(gerade nicht verfügbar, siehe Protokoll)"), state=tk.DISABLED)
 
     def _merke_eintrag(self, tool, menu):
         """Den zuletzt in `menu` angefügten Eintrag diesem Tool zuordnen (für setze_ki_verfuegbar)."""
@@ -246,9 +256,9 @@ class ToolManager:
             for tool in tools:
                 untermenu.add_command(label=tool.menu_label, command=lambda t=tool: self.execute_tool(t))
                 self._merke_eintrag(tool, untermenu)
-            tools_menu.add_cascade(label=gruppe, menu=untermenu)
+            tools_menu.add_cascade(label=GRUPPEN_TEXTE.get(gruppe, gruppe), menu=untermenu)
         ohne_gruppe = next((tools for gruppe, tools in gruppen if not gruppe), [])
-        if ohne_gruppe and any(gruppe for gruppe, _ in gruppen):
+        if ohne_gruppe and any(gruppe for gruppe, _tools in gruppen):
             tools_menu.add_separator()
         for tool in ohne_gruppe:
             tools_menu.add_command(label=tool.menu_label, command=lambda t=tool: self.execute_tool(t))
@@ -259,12 +269,12 @@ class ToolManager:
         try:
             last_index = menubar.index("end")
             for i in range((last_index or -1) + 1):
-                if menubar.type(i) == "cascade" and menubar.entrycget(i, "label") == "Hilfe":
-                    menubar.insert_cascade(i, label="Tools", menu=tools_menu)
+                if menubar.type(i) == "cascade" and menubar.entrycget(i, "label") == _("Hilfe"):
+                    menubar.insert_cascade(i, label=MENUE_TOOLS, menu=tools_menu)
                     return
         except tk.TclError:
             pass
-        menubar.add_cascade(label="Tools", menu=tools_menu)
+        menubar.add_cascade(label=MENUE_TOOLS, menu=tools_menu)
 
     def notify_file_moved(self, old_path, new_path):
         """Informiert alle Tools, dass eine Datei verschoben/umbenannt wurde (z.B. damit ein offener Editor seinen Speicherpfad nachzieht)."""

@@ -32,6 +32,7 @@ import mail_pst
 import mail_quellen
 import scan_date
 from pdf_handler import MailZuLang, PDFHandler
+from sprache import _, n_
 
 JOURNAL = "mail_import.json"
 
@@ -52,7 +53,7 @@ def _lade_json(pfad, leer):
         return leer
     except (OSError, ValueError) as e:
         # eine kaputte Datei wird nie still überschrieben - sie trägt Entscheidungen von Hand
-        raise OSError(f"{os.path.basename(pfad)} ist nicht lesbar: {e}") from e
+        raise OSError(_("{datei} ist nicht lesbar:").format(datei=os.path.basename(pfad)) + f" {e}") from e
 
 
 def _schreibe_json(pfad, daten):
@@ -315,7 +316,7 @@ def _roh_mails(quelle, zahlen=None, stand=None, fehler=None, lage=None, nur_kopf
         else:
             dateien = mail_dateien(quelle)
             zeiten = {}
-        groessen, vorher = _groessen([p for p, _ in dateien]), 0
+        groessen, vorher = _groessen([p for p, _ordner in dateien]), 0
         for nr, (pfad, ordner) in enumerate(dateien, 1):
             lage.update(nr=nr, gesamt=len(dateien))
             name = os.path.basename(pfad) if art == "kopie" else os.path.relpath(pfad, quelle)
@@ -356,8 +357,8 @@ def _roh_mails(quelle, zahlen=None, stand=None, fehler=None, lage=None, nur_kopf
         lage["teil"] = 1.0
         yield quelle, "", _kopf_oder_ganz(daten, nur_kopf)
     else:
-        raise ValueError("Unbekannte Quelle - erwartet wird eine .pst/.ost, eine mbox-Datei, eine .eml oder ein "
-                         "Ordner mit Mail-Dateien.")
+        raise ValueError(_("Unbekannte Quelle - erwartet wird eine .pst/.ost, eine mbox-Datei, eine .eml oder ein "
+                           "Ordner mit Mail-Dateien."))
 
 
 DATEI_NICHT_LESBAR = "Datei nicht lesbar"
@@ -367,8 +368,8 @@ def ordner_hinweis(ordner):
     """Warum aus einem Ordner keine Mail kam. Der Aufrufer fragt das erst, wenn nichts gelesen wurde (T20.4: sonst
     steht nur „0 Mails gelesen“ da)."""
     if not mail_dateien(ordner):
-        return "In diesem Ordner liegen keine Mail-Dateien (.eml, .pst, .ost, mbox)."
-    return "Die Mail-Dateien in diesem Ordner enthalten keine lesbaren Mails."
+        return _("In diesem Ordner liegen keine Mail-Dateien (.eml, .pst, .ost, mbox).")
+    return _("Die Mail-Dateien in diesem Ordner enthalten keine lesbaren Mails.")
 
 
 class QuelleVeraendert(Exception):
@@ -376,9 +377,11 @@ class QuelleVeraendert(Exception):
 
     def __init__(self, dateien):
         self.dateien = dateien
-        super().__init__("Die Mail-Datei(en) " + ", ".join(dateien[:5]) + (" …" if len(dateien) > 5 else "")
-                         + " haben sich seit dem Einlesen verändert. Es wurde nichts übernommen - bitte neu einlesen "
-                         "(die Häkchen bleiben).")
+        namen = ", ".join(dateien[:5]) + (" …" if len(dateien) > 5 else "")
+        super().__init__(n_("Die Mail-Datei {namen} hat sich seit dem Einlesen verändert. Es wurde nichts übernommen - "
+                            "bitte neu einlesen (die Häkchen bleiben).",
+                            "Die Mail-Dateien {namen} haben sich seit dem Einlesen verändert. Es wurde nichts "
+                            "übernommen - bitte neu einlesen (die Häkchen bleiben).", len(dateien)).format(namen=namen))
 
 
 def veraenderte_dateien(bestand):
@@ -432,7 +435,7 @@ class geoeffnet:
             _Offen.wechselnd = True
         return self
 
-    def __exit__(self, *_):
+    def __exit__(self, *_ausnahme):
         if self.selbst:
             datei, _Offen.datei, _Offen.pfad, _Offen.wechselnd = _Offen.datei, None, None, False
             if datei is not None:
@@ -500,7 +503,7 @@ def text_felder(mail, personen, mit_text=True):
     Anhänge ohne ihren Inhalt. Ändert nichts und darf darum im Hintergrund laufen (Phase 2). Phase 1 und 2 liefern
     zusammen genau dasselbe wie das Einlesen in einem Zug - derselbe Code. :return: dict für `Eintrag.setze_text`"""
     if mit_text:
-        art, text, _, anhaenge, _ = mail.koerper()
+        art, text, _bilder, anhaenge, _probleme = mail.koerper()
         if art == "html":
             text = mail_lesen.html_zu_suchtext(text)
     else:
@@ -799,7 +802,7 @@ class Suchergebnis:
 
     @property
     def schon_drin(self):
-        return sum(1 for e, _ in self.treffer if e.ergebnis == "importiert")
+        return sum(1 for e, _unscharf in self.treffer if e.ergebnis == "importiert")
 
 
 def zerlege_suche(text, zeitraum_frei=True):

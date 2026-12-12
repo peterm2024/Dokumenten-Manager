@@ -164,6 +164,7 @@ class TestPapierkorb(unittest.TestCase):
 
     def test_loeschen_von_hand_ueberschreibt_den_papierkorb_nicht(self):
         # Wer nacheinander zwei gleichnamige Dateien löschte, verlor die erste still
+        self.app.search_manager.is_search_active.return_value = False
         for pfad in (self.a, self.b):
             self.app.tree_files.selection.return_value = ("zeile",)
             self.app.tree_files.item.return_value = ("", "", "", "", os.path.relpath(pfad, self.master))

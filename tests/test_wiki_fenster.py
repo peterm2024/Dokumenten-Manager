@@ -298,7 +298,7 @@ class TestWikiFenster(unittest.TestCase):
         f._neu_laden()
         with patch("tools.wiki.mb.askyesno", return_value=False) as frage:
             f._loeschen()
-        self.assertIn("mit 1 anderen Einträgen verbunden", frage.call_args[0][1])
+        self.assertIn("mit 1 anderen Eintrag verbunden; die Verbindung entfällt", frage.call_args[0][1])
         self.assertEqual(self.w.anzahl(), 2)
         with patch("tools.wiki.mb.askyesno", return_value=True):
             f._loeschen()

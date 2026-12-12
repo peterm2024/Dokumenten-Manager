@@ -21,6 +21,7 @@ import ollama_client
 from pdf_handler import PDFHandler
 from tools.base_tool import BaseTool, ToolContext
 from ui_utils import ProgressDialog
+from sprache import _
 
 # Gemessene Lesezeit je Dokument mit qwen3.5:9b auf der 5060 Ti (Prüfstand 27.10.2026) - nur für die Vorab-Frage
 SEKUNDEN_JE_DOKUMENT = 5
@@ -42,7 +43,7 @@ def plane_nachlesen(dokumente, ablageziele):
 
 def absender_aus_antwort(ki_antwort):
     """Der Absender, wie ihn auch baue_entscheidung verwendet (Rücksendezeile auf den Namen gekürzt)."""
-    absender, _ = auto_pilot.trenne_adresszeile((ki_antwort or {}).get("absender"))
+    absender, _adresse = auto_pilot.trenne_adresszeile((ki_antwort or {}).get("absender"))
     return absender
 
 
@@ -71,7 +72,7 @@ class AbsenderNachlesenTool(BaseTool):
 
     @property
     def name(self) -> str:
-        return "Absender nachlesen"
+        return _("Absender nachlesen")
 
     @property
     def menu_group(self) -> str:
@@ -79,7 +80,7 @@ class AbsenderNachlesenTool(BaseTool):
 
     @property
     def menu_label(self) -> str:
-        return "Absender nachlesen (Ablage-Gedächtnis)…"
+        return _("Absender nachlesen (Ablage-Gedächtnis)…")
 
     @property
     def absicht(self) -> str:

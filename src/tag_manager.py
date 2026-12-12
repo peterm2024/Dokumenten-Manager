@@ -4,6 +4,7 @@ from ui_utils import UIUtils
 import dubletten
 import tag_katalog
 import zuletzt_benutzt
+from sprache import _
 
 class TagManager:
     # --- Konstanten für die Tag-Zustände (verhindert Tippfehler) ---
@@ -21,7 +22,7 @@ class TagManager:
     # Platzhaltertext des Suchfelds über dem Tag-Baum (siehe layout_builder.py) -
     # ein echtes ttk.Entry statt eines gebastelten Headers, damit der Fokus-Rahmen
     # automatisch vom Theme kommt (wie bei entry_search der Volltextsuche).
-    TAG_SEARCH_PLACEHOLDER = "🔎 Tag suchen…"
+    TAG_SEARCH_PLACEHOLDER = _("🔎 Tag suchen…")
 
     def __init__(self, app):
         """Initialisiert den Manager für die Verschlagwortung und den Tag-Baum."""

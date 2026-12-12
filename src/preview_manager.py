@@ -10,6 +10,7 @@ from dokument_eigenschaften import EINSTELLUNG_PLATZHALTER, ist_platzhalter_datu
 from pdf_handler import PDFHandler
 from search_manager import SearchManager
 from ui_utils import UIUtils
+from sprache import _
 
 # Hintergrund des Datumsfelds, solange dort nur ein vermutetes Datum steht (noch nicht im PDF):
 # orange wie „unberührt“ in der Liste, weiße Schrift - wirkt wie vorausgewählt (Peter 28.10.2026)
@@ -323,7 +324,7 @@ class PreviewManager:
 
         treffer_boxen = []
         merkmal_boxen = []
-        with aktivitaet.phase(f"Vorschau wird gezeichnet: {os.path.basename(current_path)}…"):
+        with aktivitaet.phase(_("Vorschau wird gezeichnet: {name}…").format(name=os.path.basename(current_path))):
             result = PDFHandler.get_preview_image(
                 current_path,
                 display_width,
@@ -374,7 +375,8 @@ class PreviewManager:
                 c.xview_moveto(0)
             
             filename = os.path.basename(current_path)
-            title_text = f"{filename} (Seite {self.current_page + 1} von {self.total_pages}) - {zoom_pct}%"
+            title_text = _("{name} (Seite {seite} von {seiten}) - {zoom}%").format(
+                name=filename, seite=self.current_page + 1, seiten=self.total_pages, zoom=zoom_pct)
             title_text += self.treffer_hinweis(suchbegriffe, len(treffer_boxen),
                                                getattr(self, '_treffer_seite', None))
             title_text += self.merkmal_hinweis(merkmal, len(merkmal_boxen), getattr(self, '_merkmal_seite', None))
@@ -389,7 +391,7 @@ class PreviewManager:
             c = self.app.canvas_preview
             c.delete("all")
             c.config(scrollregion=(0, 0, 0, 0))
-            self.setze_vorschau_info(f"{os.path.basename(current_path)} - Keine Vorschau verfügbar")
+            self.setze_vorschau_info(_("{name} - Keine Vorschau verfügbar").format(name=os.path.basename(current_path)))
 
     # ==========================================
     # STECKBRIEF-MERKMAL MARKIEREN (Wiki „Ablageordner“, Einschub B)
@@ -430,10 +432,10 @@ class PreviewManager:
         if not merkmal:
             return ""
         if anzahl_auf_seite:
-            return f" - Merkmal „{merkmal[1]}\" markiert"
+            return _(" - Merkmal „{merkmal}\" markiert").format(merkmal=merkmal[1])
         if merkmal_seite is not None:
-            return f" - Merkmal „{merkmal[1]}\" auf Seite {merkmal_seite + 1}"
-        return f" - Merkmal „{merkmal[1]}\" nicht im Seitentext gefunden"
+            return _(" - Merkmal „{merkmal}\" auf Seite {seite}").format(merkmal=merkmal[1], seite=merkmal_seite + 1)
+        return _(" - Merkmal „{merkmal}\" nicht im Seitentext gefunden").format(merkmal=merkmal[1])
 
     def _aktive_suchbegriffe(self):
         sm = getattr(self.app, 'search_manager', None)
@@ -453,10 +455,11 @@ class PreviewManager:
             return ""
         begriffe = " ".join(b.strip('"') for b in suchbegriffe)
         if anzahl_auf_seite:
-            return f" - {anzahl_auf_seite} Treffer für „{begriffe}\" markiert"
+            return _(" - {n} Treffer für „{begriffe}\" markiert").format(n=anzahl_auf_seite, begriffe=begriffe)
         if treffer_seite is not None:
-            return f" - Treffer für „{begriffe}\" auf Seite {treffer_seite + 1}"
-        return f" - „{begriffe}\" nicht im Seitentext (Treffer in Name/Titel/Tags/Dokument-ID oder nur im Suchindex)"
+            return _(" - Treffer für „{begriffe}\" auf Seite {seite}").format(begriffe=begriffe, seite=treffer_seite + 1)
+        return _(" - „{begriffe}\" nicht im Seitentext (Treffer in Name/Titel/Tags/Dokument-ID oder nur im "
+                 "Suchindex)").format(begriffe=begriffe)
 
     # ==========================================
     # SEITENBLÄTTERN & ANIMATION
@@ -913,7 +916,7 @@ class PreviewManager:
         c = self.app.canvas_preview
         if self._seitenschild is None or not self._seitenschild.winfo_exists():
             self._seitenschild = tk.Label(c, bg="#fffbe6", fg="#333333", relief="solid", bd=1, padx=6, pady=2)
-        self._seitenschild.configure(text=f"Seite {seite + 1} von {seiten}")
+        self._seitenschild.configure(text=_("Seite {seite} von {seiten}").format(seite=seite + 1, seiten=seiten))
         self._seitenschild.place(in_=c, relx=1.0, x=-8, rely=min(max(anteil, 0.03), 0.97), anchor="e")
         if self._schild_timer:
             self.app.root.after_cancel(self._schild_timer)

@@ -11,6 +11,8 @@ import bestaetigung
 import dokumentstatus
 import ollama_client
 import server_wecken
+import sprache
+from sprache import _, n_
 import versionspruefung
 import vollautomatik_fenster
 import dokument_eigenschaften as de
@@ -36,7 +38,7 @@ def modelle_beschriftet(namen, standard, zuletzt):
     statt einer Modellliste je Grafikkarte, gemessen war auf allen Karten dasselbe Modell das beste)."""
     liste = []
     for name in namen:
-        marken = [text for text, trifft in (("empfohlen", name == standard), ("zuletzt verwendet", name == zuletzt))
+        marken = [text for text, trifft in ((_("empfohlen"), name == standard), (_("zuletzt verwendet"), name == zuletzt))
                   if trifft]
         liste.append(name + _MARKE + ", ".join(marken) if marken else name)
     return liste
@@ -55,14 +57,14 @@ def fehlende_modelle_text(namen, lesen, zweit):
     """
     zeilen = []
     if not ollama_client.hat_modell(namen, lesen):
-        zeilen.append(f"Das eingestellte Modell „{lesen}“ ist auf dem Server nicht vorhanden. Laden mit:\n"
-                      f"ollama pull {lesen}")
+        zeilen.append(_("Das eingestellte Modell „{modell}“ ist auf dem Server nicht vorhanden. Laden mit:").format(
+            modell=lesen) + f"\nollama pull {lesen}")
     if zweit and not ollama_client.hat_modell(namen, zweit):
-        zeilen.append(f"Das Modell „{zweit}“ für die Zweitmeinung zur Ordnerwahl ist auf dem Server nicht vorhanden. "
-                      "Ohne Zweitmeinung legt die Vollautomatik öfter falsch ab. Laden mit:\n"
-                      f"ollama pull {zweit}")
+        zeilen.append(_("Das Modell „{modell}“ für die Zweitmeinung zur Ordnerwahl ist auf dem Server nicht vorhanden. "
+                        "Ohne Zweitmeinung legt die Vollautomatik öfter falsch ab. Laden mit:").format(modell=zweit)
+                      + f"\nollama pull {zweit}")
     if zeilen:
-        zeilen.append("Den Befehl auf dem Rechner eingeben, auf dem Ollama läuft (einmalig, mehrere GB).")
+        zeilen.append(_("Den Befehl auf dem Rechner eingeben, auf dem Ollama läuft (einmalig, mehrere GB)."))
     return "\n\n".join(zeilen)
 
 
@@ -98,7 +100,7 @@ class SettingsEditorTool(BaseTool):
         self.editor_window = None
 
     @property
-    def name(self) -> str: return "Einstellungen..."
+    def name(self) -> str: return _("Einstellungen...")
 
     @property
     def absicht(self) -> str:
@@ -139,9 +141,9 @@ class SettingsEditorWindow(tk.Toplevel):
                     vollautomatik_fenster.EINSTELLUNG_DAUER, vollautomatik_fenster.EINSTELLUNG_DAUER_DIENST,
                     vollautomatik_fenster.EINSTELLUNG_FAKTOR, dokumentstatus.EINSTELLUNG_WERTE)
 
-    COLUMN_LABELS = {"datum": "Datum", "titel": "Titel", "tags": "Tags",
-                     "name": "Dateiname", "path": "Pfad", "ordner": "Ordner", "scan_zeit": "Scan-Zeitpunkt",
-                     "qualitaet": "Textqualität", "erfasst": "Erfasst", "status": "Status"}
+    COLUMN_LABELS = {"datum": _("Datum"), "titel": _("Titel"), "tags": _("Tags"),
+                     "name": _("Dateiname"), "path": _("Pfad"), "ordner": _("Ordner"), "scan_zeit": _("Scan-Zeitpunkt"),
+                     "qualitaet": _("Textqualität"), "erfasst": _("Erfasst"), "status": _("Status")}
 
     def __init__(self, parent, app):
         super().__init__(parent)
@@ -149,7 +151,7 @@ class SettingsEditorWindow(tk.Toplevel):
 
         breite, hoehe = UIUtils.position_near_mouse(self, UIUtils.px(self, 730), UIUtils.px(self, 620))  # 8 Reiter
         self.transient(parent)
-        self.title("⚙️ Einstellungen")
+        self.title(_("⚙️ Einstellungen"))
         self.protocol("WM_DELETE_WINDOW", self.destroy)
 
         self._setup_ui()
@@ -244,79 +246,99 @@ class SettingsEditorWindow(tk.Toplevel):
         # Fußzeile samt „Schließen" einfach weg (Tester-PC, 125 % Textgröße, FALLSTRICKE #69).
         fuss = ttk.Frame(self, padding=(8, 4, 8, 8))
         fuss.pack(side=tk.BOTTOM, fill=tk.X)
-        ttk.Label(fuss, text="Änderungen gelten sofort und werden in settings.json gespeichert.",
+        ttk.Label(fuss, text=_("Änderungen gelten sofort und werden in settings.json gespeichert."),
                   foreground="gray40").pack(side=tk.LEFT)
-        ttk.Button(fuss, text="Schließen", command=self.destroy).pack(side=tk.RIGHT)
+        ttk.Button(fuss, text=_("Schließen"), command=self.destroy).pack(side=tk.RIGHT)
 
         self.notebook = ttk.Notebook(self)
         self.notebook.pack(fill=tk.BOTH, expand=True, padx=8, pady=(8, 0))
 
-        self._reiter_allgemein(self._reiter("Allgemein"))
-        self._reiter_liste(self._reiter("Dokumentenliste"))
-        self._reiter_eigenschaften(self._reiter("Eigenschaften"))
-        self._reiter_status(self._reiter("Status"))
-        self._reiter_vorschau(self._reiter("Vorschau"))
-        self._reiter_suche(self._reiter("Suche & Volltext"))
-        self._reiter_ki(self._reiter("KI-Server"))
-        self._reiter_automatik(self._reiter("Vollautomatik"))
-        self._reiter_experten(self._reiter("Experten"))
+        self._reiter_allgemein(self._reiter(_("Allgemein")))
+        self._reiter_liste(self._reiter(_("Dokumentenliste")))
+        self._reiter_eigenschaften(self._reiter(_("Eigenschaften")))
+        self._reiter_status(self._reiter(_("Status")))
+        self._reiter_vorschau(self._reiter(_("Vorschau")))
+        self._reiter_suche(self._reiter(_("Suche & Volltext")))
+        self._reiter_ki(self._reiter(_("KI-Server")))
+        self._reiter_automatik(self._reiter(_("Vollautomatik")))
+        self._reiter_experten(self._reiter(_("Experten")))
 
     # ---------- Reiter: Allgemein ----------
     def _reiter_allgemein(self, tab):
+        # Sprache der Oberfläche (Englische Version E1, Peter 10.12.2026) - wirkt nach einem Neustart (sprache.py)
+        zeile = ttk.Frame(tab)
+        zeile.pack(fill=tk.X, padx=8, pady=(0, 2))
+        ttk.Label(zeile, text=_("Sprache / Language:")).pack(side=tk.LEFT)
+        gespeichert = self.app.config.get(sprache.EINSTELLUNG) or sprache.aktive()
+        self.var_sprache = tk.StringVar(value=sprache.SPRACHEN.get(gespeichert, sprache.SPRACHEN[sprache.STANDARD]))
+        auswahl = ttk.Combobox(zeile, textvariable=self.var_sprache, values=list(sprache.SPRACHEN.values()),
+                               state="readonly", width=12)
+        auswahl.pack(side=tk.LEFT, padx=8)
+        auswahl.bind("<<ComboboxSelected>>", lambda _e: self._apply_sprache())
+        self._hinweis(tab, _("Gilt nach einem Neustart von KID. Die Dokumente und die KI bleiben deutsch."), einzug=8)
+
         row = ttk.Frame(tab)
         row.pack(fill=tk.X, padx=8, pady=(0, 2))
-        ttk.Label(row, text="Sammlung (Hauptordner):").pack(side=tk.LEFT)
+        ttk.Label(row, text=_("Sammlung (Hauptordner):")).pack(side=tk.LEFT)
         # Knopf VOR dem Pfad packen: ein langer Pfad drängte ihn sonst aus dem Fenster
-        ttk.Button(row, text="Ändern...", command=self._change_master_folder).pack(side=tk.RIGHT)
-        self.lbl_master = ttk.Label(row, text=self.app.config.get("master_folder", "(nicht gesetzt)"), foreground="#555555")
+        ttk.Button(row, text=_("Ändern..."), command=self._change_master_folder).pack(side=tk.RIGHT)
+        self.lbl_master = ttk.Label(row, text=self.app.config.get("master_folder", _("(nicht gesetzt)")), foreground="#555555")
         self.lbl_master.pack(side=tk.LEFT, padx=8, fill=tk.X)
-        self._hinweis(tab, "Der Ordner mit allen Dokumenten. Daneben liegt der Daten-Ordner "
-                           "'<Name>-Daten' mit Papierkorb, Tag-Katalog, Suchindex und Protokollen.", einzug=8)
+        self._hinweis(tab, _("Der Ordner mit allen Dokumenten. Daneben liegt der Daten-Ordner "
+                           "'<Name>-Daten' mit Papierkorb, Tag-Katalog, Suchindex und Protokollen."), einzug=8)
 
         self.var_autosave = tk.BooleanVar(value=bool(self.app.config.get("autosave", False)))
-        self._schalter(tab, "Auto-Save: Titel, Tags und Datum automatisch ins PDF speichern",
+        self._schalter(tab, _("Auto-Save: Titel, Tags und Datum automatisch ins PDF speichern"),
                        self.var_autosave, self._apply_autosave)
-        self._hinweis(tab, "Gespeichert wird beim Verlassen des Feldes, bei Enter oder beim Wechsel zum "
-                           "nächsten Dokument - der Knopf 'Speichern' ist dann überflüssig.")
+        self._hinweis(tab, _("Gespeichert wird beim Verlassen des Feldes, bei Enter oder beim Wechsel zum "
+                           "nächsten Dokument - der Knopf 'Speichern' ist dann überflüssig."))
 
         self.var_auto_fill = tk.BooleanVar(value=bool(self.app.config.get("auto_fill_on_click", False)))
-        self._schalter(tab, "Unbearbeitete Dokumente beim Anklicken automatisch vorbelegen",
+        self._schalter(tab, _("Unbearbeitete Dokumente beim Anklicken automatisch vorbelegen"),
                        self.var_auto_fill, lambda: self.app.config.set("auto_fill_on_click", self.var_auto_fill.get()))
-        self._hinweis(tab, "Dateiname wird als Titel und das erkannte Datum als Dokumentdatum übernommen - "
+        self._hinweis(tab, _("Dateiname wird als Titel und das erkannte Datum als Dokumentdatum übernommen - "
                            "das verändert das PDF schon beim bloßen Anklicken (nur mit Auto-Save wirksam). "
-                           "Orange Einträge in der Liste sind solche noch unberührten Dokumente.")
+                           "Orange Einträge in der Liste sind solche noch unberührten Dokumente."))
 
         self.var_bestaetigungen = tk.BooleanVar(value=bestaetigung.aktiv())
-        self._schalter(tab, "Sicherheitsabfragen anzeigen (Rückfrage vor Papierkorb, Einsortieren, Tag löschen ...)",
+        self._schalter(tab, _("Sicherheitsabfragen anzeigen (Rückfrage vor Papierkorb, Einsortieren, Tag löschen ...)"),
                        self.var_bestaetigungen, self._apply_bestaetigungen)
-        self._hinweis(tab, "Ausgeschaltet laufen Routine-Aktionen ohne Ja/Nein-Dialog durch. Unumkehrbares fragt "
+        self._hinweis(tab, _("Ausgeschaltet laufen Routine-Aktionen ohne Ja/Nein-Dialog durch. Unumkehrbares fragt "
                            "trotzdem immer: endgültiges Löschen aus dem Papierkorb, Überschreiben einer Datei, Löschen "
-                           "einer Tag-Kategorie oder eines Tags mit Unter-Tags.")
+                           "einer Tag-Kategorie oder eines Tags mit Unter-Tags."))
 
         self.var_help_start = tk.BooleanVar(value=bool(self.app.config.get("show_help_on_start", True)))
-        self._schalter(tab, "Schnellstart-Hilfe beim Programmstart anzeigen",
+        self._schalter(tab, _("Schnellstart-Hilfe beim Programmstart anzeigen"),
                        self.var_help_start, lambda: self.app.config.set("show_help_on_start", self.var_help_start.get()))
 
         self.var_menue_erklaerungen = tk.BooleanVar(value=bool(self.app.config.get("menue_erklaerungen", True)))
-        self._schalter(tab, "Erklärung beim Verweilen auf einem Menüeintrag anzeigen",
+        self._schalter(tab, _("Erklärung beim Verweilen auf einem Menüeintrag anzeigen"),
                        self.var_menue_erklaerungen,
                        lambda: self.app.config.set("menue_erklaerungen", self.var_menue_erklaerungen.get()))
-        self._hinweis(tab, "Bleibt der Mauszeiger gut eine Sekunde auf einem Menüeintrag, erscheint daneben, was der "
-                           "Eintrag tut und wofür er gedacht ist. Dieselben Texte stehen unter Hilfe → Menü-Übersicht.")
+        self._hinweis(tab, _("Bleibt der Mauszeiger gut eine Sekunde auf einem Menüeintrag, erscheint daneben, was der "
+                           "Eintrag tut und wofür er gedacht ist. Dieselben Texte stehen unter Hilfe → Menü-Übersicht."))
 
         self.var_versionspruefung = tk.BooleanVar(value=bool(self.app.config.get(versionspruefung.EINSTELLUNG, True)))
-        self._schalter(tab, "Beim Programmstart auf eine neue Version prüfen",
+        self._schalter(tab, _("Beim Programmstart auf eine neue Version prüfen"),
                        self.var_versionspruefung,
                        lambda: self.app.config.set(versionspruefung.EINSTELLUNG, self.var_versionspruefung.get()))
-        self._hinweis(tab, "Fragt kurz nach dem Start die Releases-Seite auf github.com ab und meldet sich nur, wenn "
+        self._hinweis(tab, _("Fragt kurz nach dem Start die Releases-Seite auf github.com ab und meldet sich nur, wenn "
                            "eine neuere Version bereitliegt (keine Meldung bei „aktuell“ oder ohne Internet). Es werden "
                            "keine Angaben über dich oder deine Dokumente übertragen. Jederzeit von Hand: "
-                           "Hilfe → Auf neue Version prüfen…")
+                           "Hilfe → Auf neue Version prüfen…"))
+
+    def _apply_sprache(self):
+        """Sprache speichern; sie gilt nach dem nächsten Start (Menütexte entstehen beim Laden der Module)."""
+        gewaehlt = next((k for k, v in sprache.SPRACHEN.items() if v == self.var_sprache.get()), sprache.STANDARD)
+        if gewaehlt == self.app.config.get(sprache.EINSTELLUNG):
+            return
+        self.app.config.set(sprache.EINSTELLUNG, gewaehlt)
+        aktivitaet.erledigt(_("Sprache gespeichert - gilt nach einem Neustart von KID"))
 
     # ---------- Reiter: Dokumentenliste ----------
     def _reiter_liste(self, tab):
-        ttk.Label(tab, text="Sichtbare Spalten:").pack(anchor="w", padx=8, pady=(0, 2))
-        self._hinweis(tab, "Geht auch per Rechtsklick auf die Spaltenköpfe der Dokumentenliste.", einzug=8, pady=(0, 4))
+        ttk.Label(tab, text=_("Sichtbare Spalten:")).pack(anchor="w", padx=8, pady=(0, 2))
+        self._hinweis(tab, _("Geht auch per Rechtsklick auf die Spaltenköpfe der Dokumentenliste."), einzug=8, pady=(0, 4))
         cols_frame = ttk.Frame(tab)
         cols_frame.pack(fill=tk.X, padx=8)
         visible = list(self.app.tree_files["displaycolumns"])
@@ -327,9 +349,9 @@ class SettingsEditorWindow(tk.Toplevel):
             ttk.Checkbutton(cols_frame, text=label, variable=var,
                             command=self._apply_visible_columns).grid(row=i // 3, column=i % 3, sticky="w", padx=4, pady=2)
 
-        ttk.Label(tab, text="Mindestbreite je Spalte (Pixel):").pack(anchor="w", padx=8, pady=(14, 2))
-        self._hinweis(tab, "Schmaler als das lässt sich eine Spalte nicht ziehen - schützt z.B. das Datum vor "
-                           "dem Abschneiden.", einzug=8, pady=(0, 4))
+        ttk.Label(tab, text=_("Mindestbreite je Spalte (Pixel):")).pack(anchor="w", padx=8, pady=(14, 2))
+        self._hinweis(tab, _("Schmaler als das lässt sich eine Spalte nicht ziehen - schützt z.B. das Datum vor "
+                           "dem Abschneiden."), einzug=8, pady=(0, 4))
         min_frame = ttk.Frame(tab)
         min_frame.pack(fill=tk.X, padx=8, pady=(0, 6))
         defaults = {"datum": 85, "titel": 150, "tags": 180, "name": 100, "path": 80, "ordner": 80, "scan_zeit": 85, "erfasst": 110, "status": 60}
@@ -353,12 +375,12 @@ class SettingsEditorWindow(tk.Toplevel):
         self.var_zoom_mode = tk.StringVar(value="fest" if zoom else "auto")
         self.var_zoom_pct = tk.IntVar(value=int(float(zoom) * 100) if zoom else 100)
 
-        ttk.Label(tab, text="Zoom der PDF-Vorschau:").pack(anchor="w", padx=8, pady=(0, 4))
-        ttk.Radiobutton(tab, text="Automatisch: Seite an die Fensterbreite anpassen", value="auto",
+        ttk.Label(tab, text=_("Zoom der PDF-Vorschau:")).pack(anchor="w", padx=8, pady=(0, 4))
+        ttk.Radiobutton(tab, text=_("Automatisch: Seite an die Fensterbreite anpassen"), value="auto",
                         variable=self.var_zoom_mode, command=self._apply_zoom).pack(anchor="w", padx=8)
         fest = ttk.Frame(tab)
         fest.pack(anchor="w", padx=8, pady=(4, 0))
-        ttk.Radiobutton(fest, text="Fester Zoom:", value="fest",
+        ttk.Radiobutton(fest, text=_("Fester Zoom:"), value="fest",
                         variable=self.var_zoom_mode, command=self._apply_zoom).pack(side=tk.LEFT)
         spin_zoom = ttk.Spinbox(fest, from_=10, to=500, increment=25, width=5,
                                 textvariable=self.var_zoom_pct, command=self._apply_zoom)
@@ -366,54 +388,54 @@ class SettingsEditorWindow(tk.Toplevel):
         spin_zoom.bind("<Return>", lambda e: self._apply_zoom())
         spin_zoom.bind("<FocusOut>", lambda e: self._apply_zoom())
         ttk.Label(fest, text="%").pack(side=tk.LEFT)
-        self._hinweis(tab, "Höchstens 500 % (Schutz vor Speicherüberlauf). Strg+Mausrad zoomt in der Vorschau, "
-                           "ein Doppelklick auf die Seite passt sie wieder ein.", einzug=8, pady=(4, 8))
+        self._hinweis(tab, _("Höchstens 500 % (Schutz vor Speicherüberlauf). Strg+Mausrad zoomt in der Vorschau, "
+                           "ein Doppelklick auf die Seite passt sie wieder ein."), einzug=8, pady=(4, 8))
 
         self.var_nachlauf = tk.BooleanVar(value=bool(self.app.config.get(EINSTELLUNG_NACHLAUF, True)))
-        self._schalter(tab, "Nach dem Blättern mit dem Mausrad kurz innehalten",
+        self._schalter(tab, _("Nach dem Blättern mit dem Mausrad kurz innehalten"),
                        self.var_nachlauf, lambda: self.app.config.set(EINSTELLUNG_NACHLAUF, self.var_nachlauf.get()))
-        self._hinweis(tab, "Dreht man das Mausrad über das Seitenende hinaus, beginnt die nächste Seite oben (rückwärts "
+        self._hinweis(tab, _("Dreht man das Mausrad über das Seitenende hinaus, beginnt die nächste Seite oben (rückwärts "
                            "die vorige an ihrem Ende): Weitere Rasten werden 0,3 Sekunden lang nicht beachtet. Aus = das "
-                           "Rad scrollt nach dem Seitenwechsel sofort weiter.")
+                           "Rad scrollt nach dem Seitenwechsel sofort weiter."))
 
     # ---------- Reiter: Eigenschaften (Tabelle unter der Dokumentenliste, 15.09.2026) ----------
     def _reiter_eigenschaften(self, tab):
         self.var_details = tk.BooleanVar(value=bool(self.app.config.get(EINSTELLUNG_DETAILS, True)))
-        self._schalter(tab, "Details anzeigen (die Felder unter dem ersten Trenner)", self.var_details,
+        self._schalter(tab, _("Details anzeigen (die Felder unter dem ersten Trenner)"), self.var_details,
                        self._apply_details, pady=(0, 0))
-        self._hinweis(tab, "Graue, schreibgeschützte Zellen zum Markieren und Kopieren (Rechtsklick: Kopieren / "
-                           "Alles kopieren). Dieselbe Checkbox „Details“ sitzt im Hauptfenster unter der Tabelle.")
+        self._hinweis(tab, _("Graue, schreibgeschützte Zellen zum Markieren und Kopieren (Rechtsklick: Kopieren / "
+                           "Alles kopieren). Dieselbe Checkbox „Details“ sitzt im Hauptfenster unter der Tabelle."))
 
         # Platzhalter-Datum für „Datum unbekannt“ (Peter 04.12.2026) - persönlicher Wert, nur in settings.json
         zeile = ttk.Frame(tab)
         zeile.pack(fill=tk.X, padx=8, pady=(6, 0))
-        ttk.Label(zeile, text="Platzhalter-Datum für „Datum unbekannt“:").pack(side=tk.LEFT)
+        ttk.Label(zeile, text=_("Platzhalter-Datum für „Datum unbekannt“:")).pack(side=tk.LEFT)
         self.var_platzhalter = tk.StringVar(value=self.app.config.get(EINSTELLUNG_PLATZHALTER, ""))
         self.feld_platzhalter = ttk.Entry(zeile, textvariable=self.var_platzhalter, width=12)
         self.feld_platzhalter.pack(side=tk.LEFT, padx=(8, 0), fill=tk.X, expand=True)
         self.feld_platzhalter.bind("<Return>", lambda e: self._platzhalter_uebernehmen())
         self.feld_platzhalter.bind("<FocusOut>", lambda e: self._platzhalter_uebernehmen())
         self.lbl_platzhalter = self._hinweis(
-            tab, "Ein Dokument mit genau diesem Datum gilt als „Datum unbekannt“: Das Datumsfeld bleibt orange "
+            tab, _("Ein Dokument mit genau diesem Datum gilt als „Datum unbekannt“: Das Datumsfeld bleibt orange "
                  "hinterlegt und der Hinweis in den Details sagt es, bis ein echtes Datum eingetragen ist. Gedacht für "
                  "ein Datum, das bei echten Dokumenten nicht vorkommt, z. B. das eigene Geburtsdatum - früher kann "
-                 "kaum ein eigenes Dokument sein. Leer = aus.", einzug=8)
+                 "kaum ein eigenes Dokument sein. Leer = aus."), einzug=8)
 
-        ttk.Label(tab, text="Felder der Eigenschaften-Tabelle - Reihenfolge, Sichtbarkeit und Breite:").pack(anchor="w", padx=8, pady=(6, 2))
-        self._hinweis(tab, "Über dem ersten Trenner: immer sichtbar. Dazwischen: nur mit „Details“. Unter dem zweiten: "
+        ttk.Label(tab, text=_("Felder der Eigenschaften-Tabelle - Reihenfolge, Sichtbarkeit und Breite:")).pack(anchor="w", padx=8, pady=(6, 2))
+        self._hinweis(tab, _("Über dem ersten Trenner: immer sichtbar. Dazwischen: nur mit „Details“. Unter dem zweiten: "
                            "nie. Feld markieren und mit den Knöpfen oder Alt+Hoch/Runter verschieben, mit + und - die "
                            "Breite ändern (⅛, ¼, ½, ¾ oder ganze Zeile) - die Tabelle folgt sofort. Titel und Tags stehen fest "
-                           "oben; „Datum“ lässt sich im oberen Block verschieben, aber nicht darunter.",
+                           "oben; „Datum“ lässt sich im oberen Block verschieben, aber nicht darunter."),
                       einzug=8, pady=(0, 4))
         rahmen = ttk.Frame(tab)
         rahmen.pack(fill=tk.BOTH, expand=True, padx=8, pady=(0, 4))
         knoepfe = ttk.Frame(rahmen)
         knoepfe.pack(side=tk.RIGHT, fill=tk.Y, padx=(8, 0))
-        ttk.Button(knoepfe, text="▲ Nach oben", command=lambda: self._felder_verschieben(-1)).pack(fill=tk.X)
-        ttk.Button(knoepfe, text="▼ Nach unten", command=lambda: self._felder_verschieben(1)).pack(fill=tk.X, pady=(4, 0))
-        ttk.Button(knoepfe, text="+ Breiter", command=lambda: self._felder_breite(1)).pack(fill=tk.X, pady=(12, 0))
-        ttk.Button(knoepfe, text="− Schmaler", command=lambda: self._felder_breite(-1)).pack(fill=tk.X, pady=(4, 0))
-        ttk.Button(knoepfe, text="Standard", command=self._felder_standard).pack(fill=tk.X, pady=(16, 0))
+        ttk.Button(knoepfe, text=_("▲ Nach oben"), command=lambda: self._felder_verschieben(-1)).pack(fill=tk.X)
+        ttk.Button(knoepfe, text=_("▼ Nach unten"), command=lambda: self._felder_verschieben(1)).pack(fill=tk.X, pady=(4, 0))
+        ttk.Button(knoepfe, text=_("+ Breiter"), command=lambda: self._felder_breite(1)).pack(fill=tk.X, pady=(12, 0))
+        ttk.Button(knoepfe, text=_("− Schmaler"), command=lambda: self._felder_breite(-1)).pack(fill=tk.X, pady=(4, 0))
+        ttk.Button(knoepfe, text=_("Standard"), command=self._felder_standard).pack(fill=tk.X, pady=(16, 0))
         scroll = ttk.Scrollbar(rahmen, orient="vertical")
         scroll.pack(side=tk.RIGHT, fill=tk.Y)
         self.liste_felder = tk.Listbox(rahmen, exportselection=False, activestyle="none",
@@ -505,21 +527,21 @@ class SettingsEditorWindow(tk.Toplevel):
 
     # ---------- Reiter: Status (Dokumentstatus, KONZEPT_DOKUMENTSTATUS Bauschritt 5) ----------
     def _reiter_status(self, tab):
-        ttk.Label(tab, text="Werte für den Status eines Dokuments (Feld „Status“, Rechtsklick „Status setzen“):").pack(
+        ttk.Label(tab, text=_("Werte für den Status eines Dokuments (Feld „Status“, Rechtsklick „Status setzen“):")).pack(
             anchor="w", padx=8, pady=(0, 2))
-        self._hinweis(tab, "Reihenfolge wie in den Auswahllisten. Umbenennen und Löschen ändern nur diese Liste, keine "
+        self._hinweis(tab, _("Reihenfolge wie in den Auswahllisten. Umbenennen und Löschen ändern nur diese Liste, keine "
                            "Dokumente: Wer schon einen alten Wert trägt, behält ihn und bleibt über status: im Suchfeld "
-                           "findbar. Einen neuen Wert kann man auch einfach ins Feld „Status“ tippen.",
+                           "findbar. Einen neuen Wert kann man auch einfach ins Feld „Status“ tippen."),
                       einzug=8, pady=(0, 4))
         unten = ttk.Frame(tab)
         unten.pack(side=tk.BOTTOM, fill=tk.X, padx=8, pady=(4, 0))
-        ttk.Label(unten, text="Wert:").pack(side=tk.LEFT)
+        ttk.Label(unten, text=_("Wert:")).pack(side=tk.LEFT)
         self.var_status_wert = tk.StringVar()
         feld = ttk.Entry(unten, textvariable=self.var_status_wert)
         feld.pack(side=tk.LEFT, fill=tk.X, expand=True, padx=(8, 8))
         feld.bind("<Return>", lambda e: self._status_hinzufuegen())
-        ttk.Button(unten, text="Hinzufügen", command=self._status_hinzufuegen).pack(side=tk.LEFT)
-        ttk.Button(unten, text="Umbenennen", command=self._status_umbenennen).pack(side=tk.LEFT, padx=(4, 0))
+        ttk.Button(unten, text=_("Hinzufügen"), command=self._status_hinzufuegen).pack(side=tk.LEFT)
+        ttk.Button(unten, text=_("Umbenennen"), command=self._status_umbenennen).pack(side=tk.LEFT, padx=(4, 0))
         self.lbl_status = self._hinweis(tab, "", einzug=8, pady=(2, 0))
         self.lbl_status.pack_configure(side=tk.BOTTOM)
 
@@ -527,11 +549,12 @@ class SettingsEditorWindow(tk.Toplevel):
         rahmen.pack(fill=tk.BOTH, expand=True, padx=8, pady=(0, 4))
         knoepfe = ttk.Frame(rahmen)
         knoepfe.pack(side=tk.RIGHT, fill=tk.Y, padx=(8, 0))
-        ttk.Button(knoepfe, text="▲ Nach oben", command=lambda: self._status_verschieben(-1)).pack(fill=tk.X)
-        ttk.Button(knoepfe, text="▼ Nach unten", command=lambda: self._status_verschieben(1)).pack(fill=tk.X, pady=(4, 0))
-        ttk.Button(knoepfe, text="Löschen", command=self._status_loeschen).pack(fill=tk.X, pady=(12, 0))
-        ttk.Button(knoepfe, text="Startliste", command=self._status_startliste).pack(fill=tk.X, pady=(16, 0))
-        Tooltip(knoepfe.winfo_children()[-1], "Die mitgelieferten Werte: " + ", ".join(dokumentstatus.STARTLISTE))
+        ttk.Button(knoepfe, text=_("▲ Nach oben"), command=lambda: self._status_verschieben(-1)).pack(fill=tk.X)
+        ttk.Button(knoepfe, text=_("▼ Nach unten"), command=lambda: self._status_verschieben(1)).pack(fill=tk.X, pady=(4, 0))
+        ttk.Button(knoepfe, text=_("Löschen"), command=self._status_loeschen).pack(fill=tk.X, pady=(12, 0))
+        ttk.Button(knoepfe, text=_("Startliste"), command=self._status_startliste).pack(fill=tk.X, pady=(16, 0))
+        Tooltip(knoepfe.winfo_children()[-1], _("Die mitgelieferten Werte: {werte}").format(
+            werte=", ".join(dokumentstatus.STARTLISTE)))
         scroll = ttk.Scrollbar(rahmen, orient="vertical")
         scroll.pack(side=tk.RIGHT, fill=tk.Y)
         self.liste_status = tk.Listbox(rahmen, exportselection=False, activestyle="none", yscrollcommand=scroll.set)
@@ -579,22 +602,23 @@ class SettingsEditorWindow(tk.Toplevel):
         wert = dokumentstatus.bereinige(self.var_status_wert.get())
         neu = dokumentstatus.mit_neuem_wert(werte, wert)
         if neu is None:
-            self._status_fehler("Bitte einen neuen Wert eintragen." if not wert else f"„{wert}“ steht schon in der Liste.")
+            self._status_fehler(_("Bitte einen neuen Wert eintragen.") if not wert
+                                else _("„{wert}“ steht schon in der Liste.").format(wert=wert))
             return
-        self._status_speichern(neu, len(neu) - 1, f"„{wert}“ hinzugefügt.")
+        self._status_speichern(neu, len(neu) - 1, _("„{wert}“ hinzugefügt.").format(wert=wert))
 
     def _status_umbenennen(self):
         i = self._status_markiert()
         if i is None:
-            self._status_fehler("Erst einen Wert in der Liste markieren, dann den neuen Namen eintragen.")
+            self._status_fehler(_("Erst einen Wert in der Liste markieren, dann den neuen Namen eintragen."))
             return
         werte = self._status_werte()
         neu = dokumentstatus.umbenannt(werte, i, self.var_status_wert.get())
         if neu is None:
-            self._status_fehler("Den Namen gibt es schon - oder das Feld ist leer.")
+            self._status_fehler(_("Den Namen gibt es schon - oder das Feld ist leer."))
             return
-        self._status_speichern(neu, i, f"„{werte[i]}“ heißt jetzt „{neu[i]}“ - Dokumente mit „{werte[i]}“ behalten "
-                                       f"den alten Wert.")
+        self._status_speichern(neu, i, _("„{alt}“ heißt jetzt „{neu}“ - Dokumente mit „{alt}“ behalten den alten "
+                                         "Wert.").format(alt=werte[i], neu=neu[i]))
 
     def _status_loeschen(self):
         i = self._status_markiert()
@@ -602,7 +626,8 @@ class SettingsEditorWindow(tk.Toplevel):
             return
         werte = self._status_werte()
         self._status_speichern(dokumentstatus.ohne(werte, i), i,
-                               f"„{werte[i]}“ entfernt - Dokumente damit behalten ihn und bleiben findbar.")
+                               _("„{wert}“ entfernt - Dokumente damit behalten ihn und bleiben findbar.").format(
+                                   wert=werte[i]))
 
     def _status_verschieben(self, richtung):
         i = self._status_markiert()
@@ -612,16 +637,16 @@ class SettingsEditorWindow(tk.Toplevel):
         self._status_speichern(neu, j)
 
     def _status_startliste(self):
-        self._status_speichern(list(dokumentstatus.STARTLISTE), None, "Startliste wiederhergestellt.")
+        self._status_speichern(list(dokumentstatus.STARTLISTE), None, _("Startliste wiederhergestellt."))
 
     # ---------- Reiter: Suche & Volltext ----------
     def _reiter_suche(self, tab):
         self.var_use_index = tk.BooleanVar(value=bool(self.app.config.get("use_index", True)))
-        self._schalter(tab, "Suchindex verwenden (empfohlen)",
+        self._schalter(tab, _("Suchindex verwenden (empfohlen)"),
                        self.var_use_index, lambda: self.app.config.set("use_index", self.var_use_index.get()), pady=(0, 0))
-        self._hinweis(tab, "Kleine Datenbank im Daten-Ordner, die Titel, Tags und Text der Dokumente vorhält - "
+        self._hinweis(tab, _("Kleine Datenbank im Daten-Ordner, die Titel, Tags und Text der Dokumente vorhält - "
                            "dadurch antwortet die Suche sofort statt jedes PDF neu zu öffnen. Ohne Index wird "
-                           "live gelesen (langsam, aber immer aktuell).")
+                           "live gelesen (langsam, aber immer aktuell)."))
 
         # Qualitätsstufen des Volltext-Index (Phase 2): alle vier Stufen sind umgesetzt.
         # Der eigentliche Batch-Lauf hängt NICHT am Radiobutton-Klick (das würde bedeuten:
@@ -629,19 +654,21 @@ class SettingsEditorWindow(tk.Toplevel):
         # Laufs - unintuitiv, niemand klickt eine schon aktive Auswahl nochmal an), sondern
         # an einem eigenen "Altbestand nachziehen"-Button je Stufe (funktioniert für Erstlauf
         # UND Fortsetzen gleichermaßen).
-        ttk.Label(tab, text="Textqualität für die Inhaltssuche ('Inhalt (OCR)' in der Suchleiste):").pack(anchor="w", padx=8, pady=(6, 0))
-        self._hinweis(tab, "Jede Stufe ergänzt die vorherige - der ursprüngliche Text bleibt immer erhalten. "
+        ttk.Label(tab, text=_("Textqualität für die Inhaltssuche ('Inhalt (OCR)' in der Suchleiste):")).pack(anchor="w", padx=8, pady=(6, 0))
+        self._hinweis(tab, _("Jede Stufe ergänzt die vorherige - der ursprüngliche Text bleibt immer erhalten. "
                            "Neue Dokumente bekommen die gewählte Stufe automatisch; 'Altbestand nachziehen' "
-                           "holt die schon vorhandenen Dokumente nach (lässt sich abbrechen und fortsetzen).",
+                           "holt die schon vorhandenen Dokumente nach (lässt sich abbrechen und fortsetzen)."),
                       einzug=8, pady=(0, 4))
         self.var_index_mode = tk.StringVar(value=self.app.config.get("index_text_mode", "standard"))
         mode_frame = ttk.Frame(tab)
         mode_frame.pack(fill=tk.X, padx=8, pady=(0, 4))
         modes = [
-            ("standard", "Standard - Text so, wie er im PDF steht", None),
-            ("erweitert", "Erweitert - plus Rechtschreibkorrektur aus dem Wortschatz der Sammlung (ohne KI)", self._run_erweitert_upgrade_now),
-            ("fortgeschritten", "Fortgeschritten - plus erneutes Lesen der Seitenbilder (Tesseract-OCR)", self._run_ocr_upgrade_now),
-            ("meister", "Meister - plus Prüfung des gelesenen Texts durch den KI-Server", self._run_meister_upgrade_now),
+            ("standard", _("Standard - Text so, wie er im PDF steht"), None),
+            ("erweitert", _("Erweitert - plus Rechtschreibkorrektur aus dem Wortschatz der Sammlung (ohne KI)"),
+             self._run_erweitert_upgrade_now),
+            ("fortgeschritten", _("Fortgeschritten - plus erneutes Lesen der Seitenbilder (Tesseract-OCR)"),
+             self._run_ocr_upgrade_now),
+            ("meister", _("Meister - plus Prüfung des gelesenen Texts durch den KI-Server"), self._run_meister_upgrade_now),
         ]
         for value, label, run_cmd in modes:
             mode_row = ttk.Frame(mode_frame)
@@ -649,19 +676,19 @@ class SettingsEditorWindow(tk.Toplevel):
             if run_cmd:
                 # Knopf VOR dem langen Beschriftungstext packen, sonst quetscht ihn der Text
                 # auf „Altbestand na…" zusammen (bei 125 % Textgröße erst recht, FALLSTRICKE #69)
-                ttk.Button(mode_row, text="Altbestand nachziehen", command=run_cmd).pack(side=tk.RIGHT, padx=(4, 0))
+                ttk.Button(mode_row, text=_("Altbestand nachziehen"), command=run_cmd).pack(side=tk.RIGHT, padx=(4, 0))
             ttk.Radiobutton(mode_row, text=label, value=value,
                             variable=self.var_index_mode, command=self._on_index_mode_changed).pack(side=tk.LEFT, padx=12)
 
     # ---------- Reiter: KI-Server ----------
     def _reiter_ki(self, tab):
-        self._hinweis(tab, "Ein Ollama-Server im Heimnetz (oder per Tailscale aus der Ferne) mit einem Bild-Modell "
+        self._hinweis(tab, _("Ein Ollama-Server im Heimnetz (oder per Tailscale aus der Ferne) mit einem Bild-Modell "
                            "wie qwen3.5:9b. Wird von allen KI-Funktionen benutzt: Titel vorschlagen, "
-                           "Vollautomatik und die Meister-Stufe der Suche.",
+                           "Vollautomatik und die Meister-Stufe der Suche."),
                       einzug=8, pady=(0, 8))
         row_url = ttk.Frame(tab)
         row_url.pack(fill=tk.X, padx=8, pady=(4, 2))
-        ttk.Label(row_url, text="Server-Adresse:", width=16).pack(side=tk.LEFT)
+        ttk.Label(row_url, text=_("Server-Adresse:"), width=16).pack(side=tk.LEFT)
         self.var_ollama_url = tk.StringVar(value=self.app.config.get("ollama_url", ollama_client.DEFAULT_URL))
         entry_url = ttk.Entry(row_url, textvariable=self.var_ollama_url)
         entry_url.pack(side=tk.LEFT, fill=tk.X, expand=True)
@@ -675,11 +702,12 @@ class SettingsEditorWindow(tk.Toplevel):
 
         entry_url.bind("<FocusOut>", url_uebernehmen)
         entry_url.bind("<Return>", url_uebernehmen)
-        self._hinweis(tab, f"z.B. {ollama_client.DEFAULT_URL} oder http://ki-server:11434", einzug=8 + 16 * 7, pady=(0, 4))
+        self._hinweis(tab, _("z.B. {url} oder http://ki-server:11434").format(url=ollama_client.DEFAULT_URL),
+                      einzug=8 + 16 * 7, pady=(0, 4))
 
         row_model = ttk.Frame(tab)
         row_model.pack(fill=tk.X, padx=8, pady=(2, 4))
-        ttk.Label(row_model, text="Modell:", width=16).pack(side=tk.LEFT)
+        ttk.Label(row_model, text=_("Modell:"), width=16).pack(side=tk.LEFT)
         self.var_ollama_model = tk.StringVar(value=ollama_client.eingestelltes_modell(self.app.config))
         # Seit 19.11.2026 Auswahlliste mit den Modellen des Servers (Etappe 13 Schritt 1); bleibt beschreibbar, damit
         # man auch ohne erreichbaren Server ein Modell eintragen kann.
@@ -691,7 +719,7 @@ class SettingsEditorWindow(tk.Toplevel):
         # bewertet jeden vorhandenen Ordner - leer = aus (auto_pilot.wende_zweitmeinung_an).
         row_wahl = ttk.Frame(tab)
         row_wahl.pack(fill=tk.X, padx=8, pady=(2, 0))
-        ttk.Label(row_wahl, text="Ordnerwahl:", width=16).pack(side=tk.LEFT)
+        ttk.Label(row_wahl, text=_("Ordnerwahl:"), width=16).pack(side=tk.LEFT)
         # Seit 15.11.2026 standardmäßig an (auto_pilot.wirksames_entscheidungsmodell): ohne Eintrag steht das Standard-
         # modell im Feld, gespeichert wird nur eine echte Änderung - sonst schriebe schon das Durchklicken den Wert fest
         # und das Modell gälte auch auf einem Server, der es nicht hat.
@@ -707,18 +735,18 @@ class SettingsEditorWindow(tk.Toplevel):
             feld.configure(postcommand=lambda f=feld: None if f.cget("values") else self._modelle_holen())
         self._modellnamen = ([], [])
         self._modelle_holen()
-        self._hinweis(tab, "Voreingestellt clef-flash:9b (gilt nur, wenn der KI-Server es hat): ein Entscheidungsmodell "
+        self._hinweis(tab, _("Voreingestellt clef-flash:9b (gilt nur, wenn der KI-Server es hat): ein Entscheidungsmodell "
                            "prüft bei der Vollautomatik den "
                            "Zielordner nach. Widerspricht es deutlich, bleibt das Dokument zur Prüfung liegen; ist es "
                            "sich sehr sicher, darf es einen unklaren Fall entscheiden. Die Liste zeigt nur "
                            "Entscheidungsmodelle; gewöhnliche Modelle können das nicht. Leer = aus. Kostet je Dokument "
-                           "einige Sekunden (Modellwechsel auf dem Server).", einzug=8 + 16 * 7, pady=(0, 4), breite=540)
+                           "einige Sekunden (Modellwechsel auf dem Server)."), einzug=8 + 16 * 7, pady=(0, 4), breite=540)
 
         # Wecken per Netzwerk (01.11.2026, ki_status.py / server_wecken.py): Doppelklick auf die rote
         # KI-Anzeige schickt ein Wake-on-LAN-Paket an diese MAC.
         row_mac = ttk.Frame(tab)
         row_mac.pack(fill=tk.X, padx=8, pady=(2, 0))
-        ttk.Label(row_mac, text="Wecken (MAC):", width=16).pack(side=tk.LEFT)
+        ttk.Label(row_mac, text=_("Wecken (MAC):"), width=16).pack(side=tk.LEFT)
         self.var_wol_mac = tk.StringVar(value=self.app.config.get("ki_wol_mac", ""))
         entry_mac = ttk.Entry(row_mac, textvariable=self.var_wol_mac, width=20)
         entry_mac.pack(side=tk.LEFT)
@@ -741,29 +769,29 @@ class SettingsEditorWindow(tk.Toplevel):
             mac = server_wecken.mac_normalisieren(roh)
             if roh and not mac:
                 if abschliessen:
-                    mac_meldung("keine gültige MAC-Adresse - nicht gespeichert", "#c0392b")
+                    mac_meldung(_("keine gültige MAC-Adresse - nicht gespeichert"), "#c0392b")
                 else:
-                    mac_meldung("noch keine gültige MAC-Adresse")
+                    mac_meldung(_("noch keine gültige MAC-Adresse"))
                 return
             if abschliessen and self.var_wol_mac.get() != (mac or ""):
                 self.var_wol_mac.set(mac or "")          # löst mac_pruefen erneut aus, harmlos
             if self.app.config.get("ki_wol_mac", "") != (mac or ""):
                 self.app.config.set("ki_wol_mac", mac or "")
             if mac and server_wecken.ist_virtuelle_mac(mac):
-                mac_meldung("Achtung: Das ist die Karte einer virtuellen Maschine, die lässt sich nicht "
-                            "wecken - die MAC des Server-PCs selbst nehmen.", "#c0392b")
+                mac_meldung(_("Achtung: Das ist die Karte einer virtuellen Maschine, die lässt sich nicht "
+                            "wecken - die MAC des Server-PCs selbst nehmen."), "#c0392b")
             else:
-                mac_meldung("gespeichert" if mac else "")
+                mac_meldung(_("gespeichert") if mac else "")
 
         self.var_wol_mac.trace_add("write", mac_pruefen)
         for ereignis in ("<FocusOut>", "<Return>"):
             entry_mac.bind(ereignis, lambda e: mac_pruefen(abschliessen=True))
-        hinweis_mac = self._hinweis(tab, "Optional, z.B. AA:BB:CC:11:22:33: die MAC-Adresse der Netzwerkkarte des Server-PCs. "
+        hinweis_mac = self._hinweis(tab, _("Optional, z.B. AA:BB:CC:11:22:33: die MAC-Adresse der Netzwerkkarte des Server-PCs. "
                                   "Dann weckt ein Doppelklick auf die rote KI-Anzeige (Punkt rechts in der Suchleiste) den "
                                   "Server per Wake-on-LAN; bis er antwortet, leuchtet sie orange. Geht nur im selben "
                                   "Heimnetz (nicht über Tailscale), und der Server-PC muss Wake-on-LAN erlauben "
                                   "(BIOS/Netzwerkkarte). Die MAC steht z.B. in der FRITZ!Box unter Heimnetz → Netzwerk. Im "
-                                  "Dienstmodus weckt KID den Server damit auch selbst, sobald Post im Posteingang liegt.",
+                                  "Dienstmodus weckt KID den Server damit auch selbst, sobald Post im Posteingang liegt."),
                              einzug=8 + 16 * 7, pady=(0, 4), breite=540)
 
         # KI ohne Grafikkarte (Beta-Vorbereitung 13.09.2026): Ollama auf einem PC ohne
@@ -776,86 +804,89 @@ class SettingsEditorWindow(tk.Toplevel):
             self.app.config.set("ki_cpu_erlauben", self.var_ki_cpu.get())
             ollama_client.setze_langsamen_modus(self.var_ki_cpu.get())
 
-        self._schalter(tab, "KI ohne Grafikkarte zulassen (Ollama rechnet auf dem Prozessor - langsam)",
+        self._schalter(tab, _("KI ohne Grafikkarte zulassen (Ollama rechnet auf dem Prozessor - langsam)"),
                        self.var_ki_cpu, cpu_uebernehmen, pady=(10, 0))
-        self._hinweis(tab, "Für Ollama auf diesem oder einem anderen PC ohne passende Grafikkarte. Antworten dauern "
-                           f"dann Minuten statt Sekunden; die Wartezeit je Anfrage wird auf das {ollama_client.LANGSAM_FAKTOR}-fache "
-                           "verlängert. Ohne dieses Häkchen pausiert die Vollautomatik, sobald das Modell nicht im "
-                           "Grafikspeicher liegt, und die Ablage-Vorschau fragt nach - denn bei einem Server mit "
-                           "Grafikkarte ist CPU-Betrieb ein Defekt. Siehe Hilfe → \"KI auf dem eigenen PC\".")
+        self._hinweis(tab, _("Für Ollama auf diesem oder einem anderen PC ohne passende Grafikkarte. Antworten dauern "
+                             "dann Minuten statt Sekunden; die Wartezeit je Anfrage wird auf das {faktor}-fache "
+                             "verlängert. Ohne dieses Häkchen pausiert die Vollautomatik, sobald das Modell nicht im "
+                             "Grafikspeicher liegt, und die Ablage-Vorschau fragt nach - denn bei einem Server mit "
+                             "Grafikkarte ist CPU-Betrieb ein Defekt. Siehe Hilfe → \"KI auf dem eigenen PC\".").format(
+            faktor=ollama_client.LANGSAM_FAKTOR))
 
-        ttk.Button(tab, text="Verbindung testen", command=self._test_ollama_connection).pack(anchor="e", padx=8, pady=(8, 6))
+        ttk.Button(tab, text=_("Verbindung testen"), command=self._test_ollama_connection).pack(anchor="e", padx=8, pady=(8, 6))
 
     # ---------- Reiter: Vollautomatik ----------
     def _reiter_automatik(self, tab):
         self.var_auto_pilot = tk.BooleanVar(value=bool(self.app.config.get("auto_pilot_enabled", False)))
-        self._schalter(tab, "Hintergrund-Automatik: neue PDFs im Posteingang ohne Knopfdruck ablegen",
+        self._schalter(tab, _("Hintergrund-Automatik: neue PDFs im Posteingang ohne Knopfdruck ablegen"),
                        self.var_auto_pilot, self._apply_auto_pilot, pady=(0, 0))
-        self._hinweis(tab, "Der Ordner-Wächter meldet neue PDFs im Posteingang; nach kurzer Ruhezeit werden sie "
+        self._hinweis(tab, _("Der Ordner-Wächter meldet neue PDFs im Posteingang; nach kurzer Ruhezeit werden sie "
                            "per KI analysiert und wie bei 'Posteingang verarbeiten' abgelegt - Unsicheres wandert "
                            "unverändert nach 0_Unsicher. Jede Ablage steht im Vollautomatik-Protokoll im Daten-Ordner "
                            "(Tools -> Vollautomatik -> Protokoll anzeigen). Solange ein Vorschaufenster der "
                            "Vollautomatik offen ist, pausiert der Dienst. Das Statusfenster mit dem drehenden Ring "
-                           "zeigt, dass die Automatik läuft - es zu schließen schaltet sie aus.")
+                           "zeigt, dass die Automatik läuft - es zu schließen schaltet sie aus."))
 
         self.var_umbenennen = tk.BooleanVar(value=bool(self.app.config.get("auto_pilot_umbenennen", True)))
-        self._schalter(tab, "Dateien beim Ablegen umbenennen (JJJJMMTT_Titel.pdf)", self.var_umbenennen,
+        self._schalter(tab, _("Dateien beim Ablegen umbenennen (JJJJMMTT_Titel.pdf)"), self.var_umbenennen,
                        lambda: self.app.config.set("auto_pilot_umbenennen", bool(self.var_umbenennen.get())))
-        self._hinweis(tab, "An = Scanner-Namen wie 'Scan_0001.pdf' werden aus Datum und Titel neu gebildet; der "
+        self._hinweis(tab, _("An = Scanner-Namen wie 'Scan_0001.pdf' werden aus Datum und Titel neu gebildet; der "
                            "bisherige Name wird beim ersten Umbenennen in die PDF-Metadaten eingebrannt (Details-Block: "
                            "'Originalname') und geht nie verloren. Aus = die Datei behält ihren Namen, "
-                           "Titel, Datum und Zielordner kommen trotzdem - für Sammlungen mit gepflegten Dateinamen.")
+                           "Titel, Datum und Zielordner kommen trotzdem - für Sammlungen mit gepflegten Dateinamen."))
 
         # Dokumente im Statusfenster nur kurz zeigen (Etappe 10, KONZEPT_DIENSTMODUS F1-F3)
-        ttk.Label(tab, text="Statusfenster:").pack(anchor="w", padx=8, pady=(10, 0))
-        self._auswahl(tab, "Dokumente ausblenden nach", vollautomatik_fenster.DAUER_WAHL,
+        ttk.Label(tab, text=_("Statusfenster:")).pack(anchor="w", padx=8, pady=(10, 0))
+        self._auswahl(tab, _("Dokumente ausblenden nach"), vollautomatik_fenster.DAUER_WAHL,
                       vollautomatik_fenster.anzeigedauer(self.app.config, dienst=False),
                       vollautomatik_fenster.EINSTELLUNG_DAUER)
-        self._hinweis(tab, "Vorschaubild, Dateiname, Zielordner und Grund eines Dokuments sind im Statusfenster nur so "
+        self._hinweis(tab, _("Vorschaubild, Dateiname, Zielordner und Grund eines Dokuments sind im Statusfenster nur so "
                            "lange zu sehen, danach steht dort nur noch „abgelegt“ bzw. „unsicher“. Zustand und Tageszähler "
-                           "bleiben sichtbar. Gilt für das nächste Öffnen des Statusfensters.", pady=(2, 0))
+                           "bleiben sichtbar. Gilt für das nächste Öffnen des Statusfensters."), pady=(2, 0))
 
         # Dienstmodus (Etappe 10, KONZEPT_DIENSTMODUS); Häkchen und Knopf seit 25.11.2026 (autostart.py)
-        ttk.Label(tab, text="Dienstmodus (ohne Hauptfenster, nur das Statusfenster):").pack(anchor="w", padx=8, pady=(10, 0))
+        ttk.Label(tab, text=_("Dienstmodus (ohne Hauptfenster, nur das Statusfenster):")).pack(anchor="w", padx=8, pady=(10, 0))
         if autostart.moeglich():
             self.var_autostart = tk.BooleanVar()
-            self._schalter(tab, "Nach der Windows-Anmeldung im Dienstmodus starten", self.var_autostart,
+            self._schalter(tab, _("Nach der Windows-Anmeldung im Dienstmodus starten"), self.var_autostart,
                            self._apply_autostart, pady=(2, 0))
             self.lbl_autostart = self._hinweis(tab, "", pady=0)
             Tooltip(self.lbl_autostart, autostart.eingetragen)     # die Befehlszeile, die Windows startet
             self._zeige_autostart()
-        self._auswahl(tab, "Im Dienstmodus ausblenden nach", vollautomatik_fenster.DAUER_WAHL,
+        self._auswahl(tab, _("Im Dienstmodus ausblenden nach"), vollautomatik_fenster.DAUER_WAHL,
                       vollautomatik_fenster.anzeigedauer(self.app.config, dienst=True),
                       vollautomatik_fenster.EINSTELLUNG_DAUER_DIENST)
-        self._auswahl(tab, "Fenstergröße im Dienstmodus", vollautomatik_fenster.FAKTOR_WAHL,
+        self._auswahl(tab, _("Fenstergröße im Dienstmodus"), vollautomatik_fenster.FAKTOR_WAHL,
                       vollautomatik_fenster.fenster_faktor(self.app.config), vollautomatik_fenster.EINSTELLUNG_FAKTOR)
-        self._hinweis(tab, "Für einen Rechner, an dem niemand sitzt: KID legt ab, was in den Posteingang kommt, Dokumente "
-                           "sind kaum zu sehen. Zurück zur Oberfläche: „Dienst beenden“, dann KID normal starten.",
+        self._hinweis(tab, _("Für einen Rechner, an dem niemand sitzt: KID legt ab, was in den Posteingang kommt, Dokumente "
+                           "sind kaum zu sehen. Zurück zur Oberfläche: „Dienst beenden“, dann KID normal starten."),
                       pady=(4, 0))
-        ttk.Button(tab, text="Jetzt im Dienstmodus starten…", command=self._dienst_jetzt).pack(anchor="e", padx=8, pady=(4, 0))
+        ttk.Button(tab, text=_("Jetzt im Dienstmodus starten…"), command=self._dienst_jetzt).pack(anchor="e", padx=8, pady=(4, 0))
 
     def _zeige_autostart(self):
         """Häkchen und Zeile darunter auf das, was Windows wirklich eingetragen hat."""
         zustand = autostart.zustand()
         self.var_autostart.set(zustand == autostart.AN)
         self.lbl_autostart.config(text={
-            autostart.ABGESCHALTET: "Im Task-Manager unter „Autostart-Apps“ abgeschaltet - das Häkchen schaltet es wieder ein.",
-            autostart.ANDERES: "Eingetragen ist ein anderes KID - das Häkchen ersetzt es.",
-        }.get(zustand, "Für dieses Windows-Konto; im Task-Manager unter „Autostart-Apps“ zu sehen (KID Dienstmodus)."))
+            autostart.ABGESCHALTET: _("Im Task-Manager unter „Autostart-Apps“ abgeschaltet - das Häkchen schaltet es "
+                                      "wieder ein."),
+            autostart.ANDERES: _("Eingetragen ist ein anderes KID - das Häkchen ersetzt es."),
+        }.get(zustand, _("Für dieses Windows-Konto; im Task-Manager unter „Autostart-Apps“ zu sehen (KID Dienstmodus).")))
 
     def _apply_autostart(self):
         try:
             autostart.setze(bool(self.var_autostart.get()))
         except OSError as e:
-            messagebox.showerror("Autostart", f"Windows lässt den Eintrag nicht zu:\n{e}", parent=self)
+            messagebox.showerror(_("Autostart"), _("Windows lässt den Eintrag nicht zu:") + f"\n{e}", parent=self)
         self._zeige_autostart()
 
     def _dienst_jetzt(self):
         """KID ordentlich schließen und im Dienstmodus neu starten (main.py startet ihn nach dem Ende der Oberfläche)."""
-        if messagebox.askyesno("Dienstmodus starten",
-                               "KID schließt sich und startet ohne Hauptfenster neu. Alle PDFs im Posteingang dieser "
-                               f"Sammlung werden dann von der KI abgelegt:\n{self.app.config.get('master_folder', '')}\n\n"
-                               "Zurück zur Oberfläche: „Dienst beenden“, dann KID normal starten.\n\nJetzt starten?",
+        if messagebox.askyesno(_("Dienstmodus starten"),
+                               _("KID schließt sich und startet ohne Hauptfenster neu. Alle PDFs im Posteingang dieser "
+                                 "Sammlung werden dann von der KI abgelegt:\n{sammlung}\n\nZurück zur Oberfläche: "
+                                 "„Dienst beenden“, dann KID normal starten.\n\nJetzt starten?").format(
+                                   sammlung=self.app.config.get('master_folder', '')),
                                parent=self, default="no"):
             self.app.dienst_danach = True
             self.app.on_closing()
@@ -865,7 +896,7 @@ class SettingsEditorWindow(tk.Toplevel):
         zeile = ttk.Frame(parent)
         zeile.pack(fill=tk.X, padx=8, pady=(4, 0))
         ttk.Label(zeile, text=text + ":").pack(side=tk.LEFT, padx=(20, 6))
-        texte = [t for t, _ in wahl]
+        texte = [t for t, _wert in wahl]
         var = tk.StringVar(value=next((t for t, w in wahl if w == aktuell), texte[0]))
         feld = auswahlfeld(zeile, var, lambda: self.app.config.set(schluessel, dict(wahl).get(var.get())),
                            ereignisse=("<<ComboboxSelected>>",), values=texte, state="readonly", width=18)
@@ -875,8 +906,8 @@ class SettingsEditorWindow(tk.Toplevel):
 
     # ---------- Reiter: Experten ----------
     def _reiter_experten(self, tab):
-        self._hinweis(tab, "Alle übrigen Einstellungen der settings.json als Roh-JSON (Fenstergeometrie, "
-                           "Spaltenbreiten, zuletzt benutzte Tags ...). Nur bei Bedarf anfassen.",
+        self._hinweis(tab, _("Alle übrigen Einstellungen der settings.json als Roh-JSON (Fenstergeometrie, "
+                           "Spaltenbreiten, zuletzt benutzte Tags ...). Nur bei Bedarf anfassen."),
                       einzug=8, pady=(0, 6))
         self.txt_expert = tk.Text(tab, height=10, font=("Consolas", 9))
         self.txt_expert.pack(fill=tk.BOTH, expand=True, padx=8, pady=(0, 2))
@@ -884,8 +915,8 @@ class SettingsEditorWindow(tk.Toplevel):
 
         exp_btns = ttk.Frame(tab)
         exp_btns.pack(fill=tk.X, padx=8, pady=(0, 6))
-        ttk.Button(exp_btns, text="Neu laden", command=self._load_expert_json).pack(side=tk.LEFT)
-        ttk.Button(exp_btns, text="Übernehmen", command=self._apply_expert_json).pack(side=tk.RIGHT)
+        ttk.Button(exp_btns, text=_("Neu laden"), command=self._load_expert_json).pack(side=tk.LEFT)
+        ttk.Button(exp_btns, text=_("Übernehmen"), command=self._apply_expert_json).pack(side=tk.RIGHT)
 
     # ==========================================
     # LIVE-ÜBERNAHME DER KURATIERTEN EINSTELLUNGEN
@@ -893,7 +924,7 @@ class SettingsEditorWindow(tk.Toplevel):
     def _change_master_folder(self):
         """Nutzt den bestehenden Auswahl-Dialog des FolderManagers (inkl. Watchdog-/Log-Umzug)."""
         self.app.folder_manager.choose_master_folder()
-        self.lbl_master.config(text=self.app.config.get("master_folder", "(nicht gesetzt)"))
+        self.lbl_master.config(text=self.app.config.get("master_folder", _("(nicht gesetzt)")))
 
     def _apply_autosave(self):
         self.app.autosave_var.set(self.var_autosave.get())
@@ -1005,19 +1036,19 @@ class SettingsEditorWindow(tk.Toplevel):
             return
 
         if not bestaetigung.frage(
-                "Erweitert-Stufe: Altbestand nachziehen",
-                "Neue oder geänderte Dokumente bekommen die lokale Rechtschreibkorrektur "
+                _("Erweitert-Stufe: Altbestand nachziehen"),
+                _("Neue oder geänderte Dokumente bekommen die lokale Rechtschreibkorrektur "
                 "ab jetzt automatisch beim Scannen - dieser Lauf zieht nur den bestehenden "
                 "Altbestand nach (Dokumente, die schon vor der Auswahl im Cache standen). "
                 "Korrigiert wird auf Basis des Wortschatzes der eigenen Sammlung, OHNE die "
                 "Seitenbilder neu zu lesen (der Original-Text bleibt zusätzlich erhalten). "
                 "Bei stark beschädigtem Original-Text bleibt das Ergebnis Raterei; für "
-                "sichere Treffer eignet sich eher 'Fortgeschritten'. Jetzt starten?",
+                "sichere Treffer eignet sich eher 'Fortgeschritten'. Jetzt starten?"),
                 parent=self):
             self._revert_index_mode()
             return
 
-        dialog = ProgressDialog(self, "Volltext-Index: Erweitert", "Wird vorbereitet...")
+        dialog = ProgressDialog(self, _("Volltext-Index: Erweitert"), _("Wird vorbereitet..."))
         index_manager = self.app.index_manager
 
         def worker():
@@ -1035,20 +1066,21 @@ class SettingsEditorWindow(tk.Toplevel):
     def _on_erweitert_upgrade_done(self, dialog, done):
         dialog.destroy()
         # Erfolg ohne Meldungsfenster: Leiste + Log (Fenster-Durchsicht A2, Peter 21.11.2026)
-        aktivitaet.erledigt(f"{done} Dokument(e) aus dem Altbestand auf 'Erweitert' hochgestuft")
+        aktivitaet.erledigt(n_("{n} Dokument aus dem Altbestand auf 'Erweitert' hochgestuft",
+                               "{n} Dokumente aus dem Altbestand auf 'Erweitert' hochgestuft", done).format(n=done))
 
     def _on_erweitert_upgrade_failed(self, dialog, msg):
         dialog.destroy()
-        messagebox.showerror("Fehler", f"Erweitert-Stufe fehlgeschlagen:\n{msg}", parent=self)
+        messagebox.showerror(_("Fehler"), _("Erweitert-Stufe fehlgeschlagen:") + f"\n{msg}", parent=self)
         self._revert_index_mode()
 
     def _start_ocr_upgrade(self):
         tessdata_path = app_paths.tessdata_dir()
         if not os.path.isdir(tessdata_path):
             messagebox.showwarning(
-                "Tesseract-Sprachdaten fehlen",
-                "Für die Stufe 'Fortgeschritten' werden die Tesseract-Sprachdaten benötigt "
-                "(siehe README: tessdata/deu.traineddata).",
+                _("Tesseract-Sprachdaten fehlen"),
+                _("Für die Stufe 'Fortgeschritten' werden die Tesseract-Sprachdaten benötigt "
+                "(siehe README: tessdata/deu.traineddata)."),
                 parent=self)
             self._revert_index_mode()
             return
@@ -1058,15 +1090,15 @@ class SettingsEditorWindow(tk.Toplevel):
             return
 
         if not bestaetigung.frage(
-                "Fortgeschritten-Stufe aufbauen",
-                "Alle Dokumente werden per Bild-OCR neu gelesen und der Volltext-Cache ergänzt "
+                _("Fortgeschritten-Stufe aufbauen"),
+                _("Alle Dokumente werden per Bild-OCR neu gelesen und der Volltext-Cache ergänzt "
                 "(die ursprüngliche Textebene bleibt zusätzlich erhalten). Das kann je nach "
-                "Sammlungsgröße mehrere Minuten dauern. Jetzt starten?",
+                "Sammlungsgröße mehrere Minuten dauern. Jetzt starten?"),
                 parent=self):
             self._revert_index_mode()
             return
 
-        dialog = ProgressDialog(self, "Volltext-Index: Fortgeschritten", "Wird vorbereitet...")
+        dialog = ProgressDialog(self, _("Volltext-Index: Fortgeschritten"), _("Wird vorbereitet..."))
         index_manager = self.app.index_manager
 
         def worker():
@@ -1085,11 +1117,12 @@ class SettingsEditorWindow(tk.Toplevel):
     def _on_ocr_upgrade_done(self, dialog, done):
         dialog.destroy()
         # Erfolg ohne Meldungsfenster: Leiste + Log (Fenster-Durchsicht A2, Peter 21.11.2026)
-        aktivitaet.erledigt(f"{done} Dokument(e) auf 'Fortgeschritten' hochgestuft")
+        aktivitaet.erledigt(n_("{n} Dokument auf 'Fortgeschritten' hochgestuft",
+                               "{n} Dokumente auf 'Fortgeschritten' hochgestuft", done).format(n=done))
 
     def _on_ocr_upgrade_failed(self, dialog, msg):
         dialog.destroy()
-        messagebox.showerror("Fehler", f"Fortgeschritten-Stufe fehlgeschlagen:\n{msg}", parent=self)
+        messagebox.showerror(_("Fehler"), _("Fortgeschritten-Stufe fehlgeschlagen:") + f"\n{msg}", parent=self)
         self._revert_index_mode()
 
     def _start_meister_upgrade(self):
@@ -1101,25 +1134,25 @@ class SettingsEditorWindow(tk.Toplevel):
         url = self.var_ollama_url.get().strip() or ollama_client.DEFAULT_URL
         if not ollama_client.is_reachable(url):
             messagebox.showwarning(
-                "Ollama nicht erreichbar",
-                f"Für die Stufe 'Meister' wird ein erreichbarer Ollama-Server benötigt "
-                f"(aktuell: {url}). Server-Adresse im Reiter 'KI-Server' prüfen.",
+                _("Ollama nicht erreichbar"),
+                _("Für die Stufe 'Meister' wird ein erreichbarer Ollama-Server benötigt (aktuell: {url}). "
+                  "Server-Adresse im Reiter 'KI-Server' prüfen.").format(url=url),
                 parent=self)
             self._revert_index_mode()
             return
 
         if not bestaetigung.frage(
-                "Meister-Stufe aufbauen",
-                "Der Re-OCR-Text aller bereits auf 'Fortgeschritten' hochgestuften Dokumente "
+                _("Meister-Stufe aufbauen"),
+                _("Der Re-OCR-Text aller bereits auf 'Fortgeschritten' hochgestuften Dokumente "
                 "wird per KI geprüft/bereinigt und der Volltext-Cache ergänzt (Original und "
                 "Re-OCR bleiben zusätzlich erhalten). Dokumente ohne Re-OCR werden übersprungen "
                 "(zuerst 'Fortgeschritten' ausführen). Das kann je nach Sammlungsgröße mehrere "
-                "Minuten dauern. Jetzt starten?",
+                "Minuten dauern. Jetzt starten?"),
                 parent=self):
             self._revert_index_mode()
             return
 
-        dialog = ProgressDialog(self, "Volltext-Index: Meister", "Wird vorbereitet...")
+        dialog = ProgressDialog(self, _("Volltext-Index: Meister"), _("Wird vorbereitet..."))
         index_manager = self.app.index_manager
         model = self.var_ollama_model.get().strip() or ollama_client.DEFAULT_MODEL
 
@@ -1138,18 +1171,19 @@ class SettingsEditorWindow(tk.Toplevel):
 
     def _on_meister_upgrade_done(self, dialog, done, skipped):
         dialog.destroy()
-        msg = f"{done} Dokument(e) auf 'Meister' hochgestuft"
+        msg = n_("{n} Dokument auf 'Meister' hochgestuft", "{n} Dokumente auf 'Meister' hochgestuft", done).format(n=done)
         if not skipped:
             # Erfolg ohne Meldungsfenster: Leiste + Log (Fenster-Durchsicht A2, Peter 21.11.2026)
             aktivitaet.erledigt(msg)
             return
         # übersprungene Dokumente muss der Nutzer erst auf 'Fortgeschritten' bringen - das bleibt ein Fenster
-        msg += f".\n{skipped} Dokument(e) übersprungen (noch nicht auf 'Fortgeschritten')."
-        messagebox.showinfo("Teilweise hochgestuft", msg, parent=self)
+        msg += ".\n" + n_("{n} Dokument übersprungen (noch nicht auf 'Fortgeschritten').",
+                          "{n} Dokumente übersprungen (noch nicht auf 'Fortgeschritten').", skipped).format(n=skipped)
+        messagebox.showinfo(_("Teilweise hochgestuft"), msg, parent=self)
 
     def _on_meister_upgrade_failed(self, dialog, msg):
         dialog.destroy()
-        messagebox.showerror("Fehler", f"Meister-Stufe fehlgeschlagen:\n{msg}", parent=self)
+        messagebox.showerror(_("Fehler"), _("Meister-Stufe fehlgeschlagen:") + f"\n{msg}", parent=self)
         self._revert_index_mode()
 
     def _apply_auto_pilot(self):
@@ -1175,23 +1209,24 @@ class SettingsEditorWindow(tk.Toplevel):
         if status is not None and url == status.url():
             status.setze(erreichbar)   # LED und Menüsperre sofort nachziehen
         if not erreichbar:
-            messagebox.showwarning("Ollama", f"Server unter {url} nicht erreichbar.", parent=self)
+            messagebox.showwarning(_("Ollama"), _("Server unter {url} nicht erreichbar.").format(url=url), parent=self)
             return
         try:
             models = ollama_client.list_models(url)
         except Exception:
             models = []
-        text = "Verbindung erfolgreich."
-        text += f"\nVerfügbare Modelle: {', '.join(models)}" if models else "\nKeine Modelle gefunden."
+        text = _("Verbindung erfolgreich.")
+        text += "\n" + (_("Verfügbare Modelle: {modelle}").format(modelle=", ".join(models)) if models
+                        else _("Keine Modelle gefunden."))
         fehlt = fehlende_modelle_text(models, model, zweit)
         if fehlt:
             text += "\n\n" + fehlt
         if not ollama_client.hat_modell(models, model):
-            messagebox.showwarning("Ollama", text, parent=self)
+            messagebox.showwarning(_("Ollama"), text, parent=self)
             return
 
         def pruefen():
-            with aktivitaet.phase(f"KI-Server: prüfe, ob {model} auf der Grafikkarte läuft…"):
+            with aktivitaet.phase(_("KI-Server: prüfe, ob {modell} auf der Grafikkarte läuft…").format(modell=model)):
                 status, details = ollama_client.gpu_status(url, model)
             self.after(0, lambda: self._zeige_gpu_status(text, model, status, details))
 
@@ -1201,22 +1236,29 @@ class SettingsEditorWindow(tk.Toplevel):
         if not self.winfo_exists():
             return
         if status == "gpu":
-            messagebox.showinfo("Ollama", f"{text}\n\nModell {model} läuft auf der Grafikkarte ({details}).", parent=self)
+            messagebox.showinfo(_("Ollama"), f"{text}\n\n" + _("Modell {modell} läuft auf der Grafikkarte ({details}).").format(
+                modell=model, details=details), parent=self)
         elif status in ("cpu", "teilweise") and bool(self.app.config.get("ki_cpu_erlauben", False)):
-            messagebox.showinfo("Ollama - KI rechnet auf dem Prozessor",
-                                f"{text}\n\nModell {model} läuft {'nur teilweise' if status == 'teilweise' else 'nicht'} "
-                                f"auf der Grafikkarte ({details}) - laut Einstellung zugelassen.\n"
-                                "Antworten dauern Minuten statt Sekunden; Vollautomatik und Werkzeuge warten "
-                                "entsprechend länger.", parent=self)
+            messagebox.showinfo(_("Ollama - KI rechnet auf dem Prozessor"),
+                                f"{text}\n\n" + (_("Modell {modell} läuft nur teilweise auf der Grafikkarte ({details}) - "
+                                                   "laut Einstellung zugelassen.") if status == "teilweise" else
+                                                 _("Modell {modell} läuft nicht auf der Grafikkarte ({details}) - laut "
+                                                   "Einstellung zugelassen.")).format(modell=model, details=details)
+                                + "\n" + _("Antworten dauern Minuten statt Sekunden; Vollautomatik und Werkzeuge warten "
+                                           "entsprechend länger."), parent=self)
         elif status in ("cpu", "teilweise"):
-            messagebox.showwarning("Ollama - KI rechnet auf der CPU",
-                                   f"{text}\n\nACHTUNG: Modell {model} läuft {'nur teilweise' if status == 'teilweise' else 'NICHT'} "
-                                   f"auf der Grafikkarte ({details}).\nKI-Aufrufe mit Seitenbild dauern dann Minuten und laufen "
-                                   "in den Timeout - Vollautomatik und Titel-Vorschlag scheitern still.\n\n"
-                                   "Auf dem Server prüfen: nvidia-smi. Meldet es „Driver/library version mismatch“, "
-                                   "den Server (die VM) neu starten. Siehe Wiki „KI-Infrastruktur“.", parent=self)
+            messagebox.showwarning(_("Ollama - KI rechnet auf der CPU"),
+                                   f"{text}\n\n" + (_("ACHTUNG: Modell {modell} läuft nur teilweise auf der Grafikkarte "
+                                                      "({details}).") if status == "teilweise" else
+                                                    _("ACHTUNG: Modell {modell} läuft NICHT auf der Grafikkarte "
+                                                      "({details}).")).format(modell=model, details=details)
+                                   + "\n" + _("KI-Aufrufe mit Seitenbild dauern dann Minuten und laufen in den Timeout - "
+                                              "Vollautomatik und Titel-Vorschlag scheitern still.\n\nAuf dem Server "
+                                              "prüfen: nvidia-smi. Meldet es „Driver/library version mismatch“, den "
+                                              "Server (die VM) neu starten. Siehe Wiki „KI-Infrastruktur“."), parent=self)
         else:
-            messagebox.showinfo("Ollama", f"{text}\n\nGrafikkarten-Prüfung nicht möglich: {details}", parent=self)
+            messagebox.showinfo(_("Ollama"), f"{text}\n\n" + _("Grafikkarten-Prüfung nicht möglich: {details}").format(
+                details=details), parent=self)
 
     # ==========================================
     # EXPERTEN-BEREICH
@@ -1232,9 +1274,10 @@ class SettingsEditorWindow(tk.Toplevel):
         try:
             data = json.loads(self.txt_expert.get("1.0", tk.END))
             if not isinstance(data, dict):
-                raise ValueError("Es wird ein JSON-Objekt ({...}) erwartet.")
+                raise ValueError(_("Es wird ein JSON-Objekt ({...}) erwartet."))
         except Exception as e:
-            messagebox.showerror("Ungültiges JSON", f"Die Eingabe konnte nicht übernommen werden:\n{e}", parent=self)
+            messagebox.showerror(_("Ungültiges JSON"), _("Die Eingabe konnte nicht übernommen werden:") + f"\n{e}",
+                                 parent=self)
             return
 
         for key, value in data.items():
@@ -1250,4 +1293,4 @@ class SettingsEditorWindow(tk.Toplevel):
             self.app.apply_saved_layout()
 
         # Erfolg ohne Meldungsfenster: Leiste + Log (Fenster-Durchsicht A2, Peter 21.11.2026)
-        aktivitaet.erledigt("Experten-Einstellungen gespeichert")
+        aktivitaet.erledigt(_("Experten-Einstellungen gespeichert"))

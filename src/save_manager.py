@@ -5,6 +5,7 @@ from tkinter import messagebox
 
 from dokument_eigenschaften import EINSTELLUNG_PLATZHALTER, ist_platzhalter_datum
 from pdf_handler import PDFHandler
+from sprache import _
 
 
 def tags_bereinigen(text):
@@ -157,7 +158,7 @@ class SaveManager:
 
         # still=True: Fehler kommen als Rückgabewert und werden unten geloggt/zurückgesetzt -
         # ein modales Fehler-Popup mitten in der laufenden Eingabe wäre hier nur störend.
-        with aktivitaet.phase(f"Speichere {os.path.basename(path)}…"):
+        with aktivitaet.phase(_("Speichere {name}…").format(name=os.path.basename(path))):
             erfolg, msg = PDFHandler.save_metadata(path, titel_val, tags_val, still=True, datum=datum)
         if erfolg:
             self.app.logger.info(f"Metadaten automatisch gespeichert für: {path}")
@@ -218,7 +219,7 @@ class SaveManager:
         if not datum or not os.path.exists(pfad):
             return
         self.app.is_saving = True
-        with aktivitaet.phase(f"Speichere Datum {os.path.basename(pfad)}…"):
+        with aktivitaet.phase(_("Speichere Datum {name}…").format(name=os.path.basename(pfad))):
             erfolg = PDFHandler.write_custom_metadata(pfad, {"KID_DokumentenDatum": datum}, still=True)
         self.app.root.after(1500, lambda: setattr(self.app, 'is_saving', False))
         if not erfolg:
@@ -289,7 +290,7 @@ class SaveManager:
         """
         if not getattr(self.app, 'current_preview_path', None) or not self.app.current_preview_path.lower().endswith(".pdf"):
             if not quiet:
-                messagebox.showwarning("Hinweis", "Bitte wähle ein PDF aus.")
+                messagebox.showwarning(_("Hinweis"), _("Bitte wähle ein PDF aus."))
             return
 
         auswahl = self.app.tree_files.selection()
@@ -312,14 +313,14 @@ class SaveManager:
 
             # Datum nur für das angezeigte Dokument - nur dessen Datumsfeld sieht man
             datum = self._feld_datum(abs_path)
-            with aktivitaet.phase(f"Speichere {os.path.basename(abs_path)}…"):
+            with aktivitaet.phase(_("Speichere {name}…").format(name=os.path.basename(abs_path))):
                 erfolg, msg = PDFHandler.save_metadata(abs_path, current_title, tags_val, datum=datum)
             if erfolg:
                 self.app.logger.info(f"Metadaten gespeichert für: {abs_path}")
                 self._datum_gespeichert(abs_path, datum)
             else:
                 self.app.logger.error(f"Fehler beim Speichern der Metadaten für {abs_path}: {msg}")
-                if not quiet: messagebox.showerror("Fehler", msg)
+                if not quiet: messagebox.showerror(_("Fehler"), msg)
 
         self._dirty = False
         self._finish_save(tags_val, selected_paths)
@@ -361,7 +362,7 @@ class SaveManager:
                     neu.extend(t for t in tags if t.lower() not in klein)
                 if neu == vorhanden:
                     continue
-                with aktivitaet.phase(f"Speichere {os.path.basename(abs_path)}…"):
+                with aktivitaet.phase(_("Speichere {name}…").format(name=os.path.basename(abs_path))):
                     erfolg, msg = PDFHandler.save_metadata(abs_path, meta.get("title", ""), ", ".join(neu))
                 if erfolg:
                     geaendert += 1

@@ -13,8 +13,7 @@ STARTLISTE = ("Offen", "In Arbeit", "Bezahlen", "Einreichen", "Erledigt", "Abgel
 MAX_ZEICHEN = 40
 # Anzeige ohne Status (Peter 05.12.2026: ein leeres Feld sieht nicht gut aus) - NUR Anzeige, ins PDF kommt nie ein
 # Platzhalter: sonst müssten alle Dokumente neu geschrieben werden, und `status:*` fände jedes
-LEER_IN_DER_LISTE = "–"
-LEER_IM_FELD = "– kein Status –"
+LEER_IN_DER_LISTE = "–"          # „– kein Status –“ im Feld: status_feld.LEER_IM_FELD (übersetzt)
 
 
 def anzeige(status):

@@ -14,6 +14,7 @@ sieht nur, dass jemand die Release-Liste abruft.
 """
 
 import json
+from sprache import _
 import re
 import threading
 import urllib.error
@@ -111,9 +112,9 @@ def _zeige(app, still, aktuell, ergebnis, oeffne):
         if logger:
             logger.info(f"Versionsprüfung nicht möglich: {fehler}")
         if not still:
-            messagebox.showwarning("Versionsprüfung",
-                                   f"Die Releases-Seite konnte nicht abgefragt werden:\n{fehler}\n\n"
-                                   f"Von Hand nachsehen: {RELEASES_URL}", parent=app.root)
+            messagebox.showwarning(_("Versionsprüfung"),
+                                   _("Die Releases-Seite konnte nicht abgefragt werden:") + f"\n{fehler}\n\n"
+                                   + _("Von Hand nachsehen: {url}").format(url=RELEASES_URL), parent=app.root)
         return
     if logger:
         logger.info(f"Versionsprüfung: installiert {aktuell}, neuestes Release {neueste['version']} ({befund}).")
@@ -121,15 +122,18 @@ def _zeige(app, still, aktuell, ergebnis, oeffne):
         kurz = ohne_markdown(neueste["notizen"])
         if len(kurz) > 600:
             kurz = kurz[:600].rsplit("\n", 1)[0] + "\n…"
-        text = (f"Es gibt eine neue Version: {neueste['version']} (installiert: {aktuell}).\n\n"
+        text = (_("Es gibt eine neue Version: {neu} (installiert: {aktuell}).").format(
+                    neu=neueste["version"], aktuell=aktuell) + "\n\n"
                 + (kurz + "\n\n" if kurz else "")
-                + "Die Releases-Seite mit dem Download im Browser öffnen?")
-        if messagebox.askyesno("Neue Version verfügbar", text, parent=app.root):
+                + _("Die Releases-Seite mit dem Download im Browser öffnen?"))
+        if messagebox.askyesno(_("Neue Version verfügbar"), text, parent=app.root):
             oeffne(neueste["url"])
     elif not still:
         if befund == "aktuell":
-            messagebox.showinfo("Versionsprüfung", f"Version {aktuell} ist die neueste.", parent=app.root)
+            messagebox.showinfo(_("Versionsprüfung"), _("Version {version} ist die neueste.").format(version=aktuell),
+                                parent=app.root)
         else:
-            messagebox.showinfo("Versionsprüfung",
-                                f"Version {aktuell} ist neuer als das letzte Release ({neueste['version']}) - "
-                                "eine Entwicklungsversion.", parent=app.root)
+            messagebox.showinfo(_("Versionsprüfung"),
+                                _("Version {version} ist neuer als das letzte Release ({release}) - "
+                                  "eine Entwicklungsversion.").format(version=aktuell, release=neueste["version"]),
+                                parent=app.root)

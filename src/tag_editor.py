@@ -13,6 +13,7 @@ import tag_ignorierliste
 # --- NEU: Wir holen uns die Konstanten aus dem TagManager ---
 from tag_manager import TagManager
 from ui_utils import UIUtils
+from sprache import _, n_
 
 _log = logging.getLogger("DocManager")
 
@@ -82,31 +83,31 @@ class TagEditor:
 
     def setup_context_menu(self):
         self.menu = tk.Menu(self.app.root, tearoff=0)
-        self.menu.add_command(label="Neues Tag...", command=self.add_tag)
-        self.menu.add_command(label="Umbenennen (F2)", command=self.rename_tag)
-        self.menu.add_command(label="Duplizieren", command=self.duplicate_tag)
+        self.menu.add_command(label=_("Neues Tag..."), command=self.add_tag)
+        self.menu.add_command(label=_("Umbenennen (F2)"), command=self.rename_tag)
+        self.menu.add_command(label=_("Duplizieren"), command=self.duplicate_tag)
         self.menu.add_separator()
-        self.menu.add_command(label="Als Struktur/Kategorie umschalten", command=self.toggle_structural)
-        self.menu.add_command(label="Als Synonym umschalten (steht für das Tag darüber)", command=self.toggle_synonym)
+        self.menu.add_command(label=_("Als Struktur/Kategorie umschalten"), command=self.toggle_structural)
+        self.menu.add_command(label=_("Als Synonym umschalten (steht für das Tag darüber)"), command=self.toggle_synonym)
         self.menu.add_separator()
-        self.menu.add_command(label="Ausschneiden (Strg+X)", command=self.cut_tag)
-        self.menu.add_command(label="Einfügen (Strg+V)", command=self.paste_tag)
+        self.menu.add_command(label=_("Ausschneiden (Strg+X)"), command=self.cut_tag)
+        self.menu.add_command(label=_("Einfügen (Strg+V)"), command=self.paste_tag)
         self.menu.add_separator()
-        self.menu.add_command(label="Nach oben verschieben (Alt+Hoch)", command=self.move_tag_up)
-        self.menu.add_command(label="Nach unten verschieben (Alt+Runter)", command=self.move_tag_down)
-        self.menu.add_command(label="Unter-Tags alphabetisch sortieren", command=self.sortiere_kinder)
+        self.menu.add_command(label=_("Nach oben verschieben (Alt+Hoch)"), command=self.move_tag_up)
+        self.menu.add_command(label=_("Nach unten verschieben (Alt+Runter)"), command=self.move_tag_down)
+        self.menu.add_command(label=_("Unter-Tags alphabetisch sortieren"), command=self.sortiere_kinder)
         self.menu.add_separator()
-        self.menu.add_command(label="Alle aufklappen", command=self.expand_all)
-        self.menu.add_command(label="Alle zuklappen", command=self.collapse_all)
+        self.menu.add_command(label=_("Alle aufklappen"), command=self.expand_all)
+        self.menu.add_command(label=_("Alle zuklappen"), command=self.collapse_all)
         self.menu.add_separator()
-        self.menu.add_command(label="Wegräumen && für KI ignorieren (Strg+I)", command=self.ignoriere_tag)
-        self.menu.add_command(label="Löschen (Entf)", command=self.delete_tag)
+        self.menu.add_command(label=_("Wegräumen && für KI ignorieren (Strg+I)"), command=self.ignoriere_tag)
+        self.menu.add_command(label=_("Löschen (Entf)"), command=self.delete_tag)
 
         self.temp_menu = tk.Menu(self.app.root, tearoff=0)
-        self.temp_menu.add_command(label="Als feste Vorlage speichern", command=self.save_temp_tag)
+        self.temp_menu.add_command(label=_("Als feste Vorlage speichern"), command=self.save_temp_tag)
 
         self.recent_menu = tk.Menu(self.app.root, tearoff=0)
-        self.recent_menu.add_command(label="Aus Verlauf entfernen", command=self.remove_recent_entry)
+        self.recent_menu.add_command(label=_("Aus Verlauf entfernen"), command=self.remove_recent_entry)
 
     def show_menu(self, event):
         """Zeigt je nach angeklicktem Knoten das passende Kontextmenü: Vollmenü für reguläre Tags, Kurzmenü für Temp-Tags und Verlaufs-Einträge, gar keins für Trennlinie und den Verlaufs-Ordner selbst."""
@@ -114,7 +115,7 @@ class TagEditor:
         if not iid:
             self.app.tree_tags.selection_remove(self.app.tree_tags.selection())
             state = tk.NORMAL if self.clipboard_tag and self.app.tree_tags.exists(self.clipboard_tag) else tk.DISABLED
-            self.menu.entryconfig("Einfügen (Strg+V)", state=state)
+            self.menu.entryconfig(_("Einfügen (Strg+V)"), state=state)
             self.menu.tk_popup(event.x_root, event.y_root)
             return
 
@@ -136,7 +137,7 @@ class TagEditor:
             self.temp_menu.tk_popup(event.x_root, event.y_root)
         else:
             state = tk.NORMAL if self.clipboard_tag and self.app.tree_tags.exists(self.clipboard_tag) else tk.DISABLED
-            self.menu.entryconfig("Einfügen (Strg+V)", state=state)
+            self.menu.entryconfig(_("Einfügen (Strg+V)"), state=state)
             self.menu.tk_popup(event.x_root, event.y_root)
 
     def toggle_structural(self):
@@ -176,12 +177,12 @@ class TagEditor:
             tags.remove(TagManager.TAG_SYNONYM)
         else:
             if not self.app.tree_tags.parent(iid):
-                messagebox.showinfo("Synonym", "Ein Synonym braucht ein Tag darüber, für das es steht -\n"
-                                    "auf der obersten Ebene geht das nicht.")
+                messagebox.showinfo(_("Synonym"), _("Ein Synonym braucht ein Tag darüber, für das es steht -\n"
+                                                    "auf der obersten Ebene geht das nicht."))
                 return
             if self.app.tree_tags.get_children(iid):
-                messagebox.showinfo("Synonym", "Ein Synonym kann keine Unter-Tags haben.\n"
-                                    "Bitte zuerst die Unter-Tags verschieben oder löschen.")
+                messagebox.showinfo(_("Synonym"), _("Ein Synonym kann keine Unter-Tags haben.\n"
+                                                    "Bitte zuerst die Unter-Tags verschieben oder löschen."))
                 return
             tags.append(TagManager.TAG_SYNONYM)
             if TagManager.TAG_STRUCTURAL in tags:
@@ -228,19 +229,19 @@ class TagEditor:
         if auswahl:
             parent = auswahl[0]
             if TagManager.TAG_SYNONYM in self._item_tags(parent):
-                messagebox.showwarning("Hinweis", "Unter einem Synonym kann kein Tag liegen - "
-                                       "bitte das Tag darüber auswählen.")
+                messagebox.showwarning(_("Hinweis"), _("Unter einem Synonym kann kein Tag liegen - "
+                                                       "bitte das Tag darüber auswählen."))
                 return
-            prompt = f"Name für das Unter-Tag in '{self.app.tree_tags.item(parent, 'text')}':"
+            prompt = _("Name für das Unter-Tag in '{tag}':").format(tag=self.app.tree_tags.item(parent, "text"))
         else:
             parent = ""  
-            prompt = "Name für das neue Haupt-Tag:"
+            prompt = _("Name für das neue Haupt-Tag:")
             
-        name = UIUtils.ask_string("Neues Tag", prompt)
+        name = UIUtils.ask_string(_("Neues Tag"), prompt)
         if name and name.strip():
             existing = [self.app.tree_tags.item(c, "text").lower() for c in self.app.tree_tags.get_children(parent)]
             if name.lower() in existing:
-                messagebox.showwarning("Hinweis", "Ein Tag mit diesem Namen existiert hier bereits!")
+                messagebox.showwarning(_("Hinweis"), _("Ein Tag mit diesem Namen existiert hier bereits!"))
                 return
                 
             self.app.tree_tags.insert(parent, "end", text=name, tags=(TagManager.TAG_BUNDLE,), open=True)
@@ -256,7 +257,7 @@ class TagEditor:
         if self._is_protected_node(tags): return
 
         alter_text = self.app.tree_tags.item(iid, "text")
-        neuer_text = UIUtils.ask_string("Umbenennen", "Neuer Name für das Tag:", initialvalue=alter_text)
+        neuer_text = UIUtils.ask_string(_("Umbenennen"), _("Neuer Name für das Tag:"), initialvalue=alter_text)
         
         if neuer_text and neuer_text.strip() and neuer_text != alter_text:
             self.app.tree_tags.item(iid, text=neuer_text.strip())
@@ -275,7 +276,8 @@ class TagEditor:
         text = self.app.tree_tags.item(iid, "text")
         parent = self.app.tree_tags.parent(iid)
         
-        new_name = UIUtils.ask_string("Duplizieren", "Neuer Name für die Kopie:", initialvalue=f"{text} (Kopie)")
+        new_name = UIUtils.ask_string(_("Duplizieren"), _("Neuer Name für die Kopie:"),
+                                      initialvalue=_("{name} (Kopie)").format(name=text))
         if new_name:
             self.app.tree_tags.insert(parent, "end", text=new_name, tags=(TagManager.TAG_BUNDLE,))
             self.save_tags()
@@ -309,9 +311,9 @@ class TagEditor:
             return
         if self.app.tree_tags.get_children(iid):
             messagebox.showwarning(
-                "Tag ignorieren",
-                f"'{text}' hat Unter-Tags und wird deshalb nicht angefasst.\n"
-                "Bitte zuerst die Unter-Tags verschieben oder einzeln aufräumen.")
+                _("Tag ignorieren"),
+                _("'{tag}' hat Unter-Tags und wird deshalb nicht angefasst.\n"
+                  "Bitte zuerst die Unter-Tags verschieben oder einzeln aufräumen.").format(tag=text))
             return
 
         vorkommen = tag_hygiene.sammle_tag_vorkommen(
@@ -319,11 +321,15 @@ class TagEditor:
             lambda pfad: app_paths.is_trash_path(pfad, self.app.master_folder))
         pfade = next((p for t, p in vorkommen.items() if t.lower() == text.lower()), [])
         if not bestaetigung.frage(
-                "Tag ignorieren",
-                f"'{text}' komplett entfernen?\n\n"
-                f"- wird aus {len(pfade)} Dokument(en) gelöscht (Titel und übrige Tags bleiben)\n"
-                "- verschwindet aus dem Tag-Katalog\n"
-                "- die KI schlägt es nie mehr vor (Ignorierliste)"):
+                _("Tag ignorieren"),
+                n_("'{tag}' komplett entfernen?\n\n"
+                   "- wird aus einem Dokument gelöscht (Titel und übrige Tags bleiben)\n"
+                   "- verschwindet aus dem Tag-Katalog\n"
+                   "- die KI schlägt es nie mehr vor (Ignorierliste)",
+                   "'{tag}' komplett entfernen?\n\n"
+                   "- wird aus {n} Dokumenten gelöscht (Titel und übrige Tags bleiben)\n"
+                   "- verschwindet aus dem Tag-Katalog\n"
+                   "- die KI schlägt es nie mehr vor (Ignorierliste)", len(pfade)).format(tag=text, n=len(pfade))):
             return
 
         self.app.is_saving = True
@@ -339,7 +345,9 @@ class TagEditor:
         if hasattr(self.app, "folder_manager"):
             self.app.folder_manager.on_folder_select(None)
         # Erfolg ohne Meldungsfenster: Leiste + Log (Fenster-Durchsicht A2, Peter 21.11.2026) - rückgängig: Tools → Tag-Hygiene → „Ignorierliste…“
-        aktivitaet.erledigt(f"'{text}' ignoriert, aus {geaendert} Dokument(en) entfernt")
+        aktivitaet.erledigt(n_("'{tag}' ignoriert, aus einem Dokument entfernt",
+                               "'{tag}' ignoriert, aus {n} Dokumenten entfernt", geaendert).format(
+                                   tag=text, n=geaendert))
 
     def delete_tag(self, event=None):
         """Löscht das ausgewählte Tag samt aller Unter-Tags nach Sicherheitsabfrage (System-Knoten geschützt)."""
@@ -358,7 +366,8 @@ class TagEditor:
             frage = lambda titel, text_: messagebox.askyesno(titel, text_)  # noqa: E731
         else:
             frage = bestaetigung.frage
-        if frage("Löschen", f"Soll das Tag '{text}' und alle darin enthaltenen Unter-Tags wirklich gelöscht werden?"):
+        if frage(_("Löschen"), _("Soll das Tag '{tag}' und alle darin enthaltenen Unter-Tags wirklich gelöscht "
+                                 "werden?").format(tag=text)):
             self.app.tree_tags.delete(iid)
             self.save_tags()
             self.app.tag_manager.sync_tag_tree_selection()
@@ -379,7 +388,7 @@ class TagEditor:
             self.app.tree_tags.delete(child)
 
         # Zuletzt benutzt Knoten immer als Erstes generieren
-        self.app.recent_tags_node = self.app.tree_tags.insert("", "end", text="⏱️ Zuletzt benutzt", tags=(TagManager.TAG_RECENT_ROOT, TagManager.TAG_STRUCTURAL), open=True)
+        self.app.recent_tags_node = self.app.tree_tags.insert("", "end", text=_("⏱️ Zuletzt benutzt"), tags=(TagManager.TAG_RECENT_ROOT, TagManager.TAG_STRUCTURAL), open=True)
 
         data = self._lade_katalog()
         if data is None:
@@ -537,17 +546,17 @@ class TagEditor:
         if target_parent:
             t_tags = self.app.tree_tags.item(target_parent, "tags")
             if self._is_protected_node(t_tags):
-                messagebox.showwarning("Hinweis", "In diesen System-Ordner kann nichts eingefügt werden.")
+                messagebox.showwarning(_("Hinweis"), _("In diesen System-Ordner kann nichts eingefügt werden."))
                 return
             if TagManager.TAG_SYNONYM in t_tags:
-                messagebox.showwarning("Hinweis", "Unter einem Synonym kann nichts liegen - "
-                                       "bitte das Tag darüber auswählen.")
+                messagebox.showwarning(_("Hinweis"), _("Unter einem Synonym kann nichts liegen - "
+                                                       "bitte das Tag darüber auswählen."))
                 return
 
         curr = target_parent
         while curr:
             if curr == self.clipboard_tag:
-                messagebox.showwarning("Fehler", "Ein Tag kann nicht in sich selbst eingefügt werden!")
+                messagebox.showwarning(_("Fehler"), _("Ein Tag kann nicht in sich selbst eingefügt werden!"))
                 return
             curr = self.app.tree_tags.parent(curr)
 
@@ -583,10 +592,13 @@ class TagEditor:
                   if not self._is_protected_node(item_tags(c))]
         if len(kinder) < 2:
             return
-        wo = f"in '{self.app.tree_tags.item(parent, 'text')}'" if parent else "auf der obersten Ebene"
-        if not bestaetigung.frage(
-                "Sortieren", f"Die {len(kinder)} Tags {wo} alphabetisch sortieren?\n"
-                "Die bisherige Reihenfolge geht dabei verloren."):
+        if parent:
+            frage = _("Die {n} Tags in '{tag}' alphabetisch sortieren?\nDie bisherige Reihenfolge geht dabei "
+                      "verloren.").format(n=len(kinder), tag=self.app.tree_tags.item(parent, "text"))
+        else:
+            frage = _("Die {n} Tags auf der obersten Ebene alphabetisch sortieren?\nDie bisherige Reihenfolge "
+                      "geht dabei verloren.").format(n=len(kinder))
+        if not bestaetigung.frage(_("Sortieren"), frage):
             return
         sortiert = sorted(kinder, key=lambda c: self.app.tree_tags.item(c, "text").lower()
                           .translate(self._SORTIER_MAP))

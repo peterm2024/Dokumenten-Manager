@@ -15,6 +15,8 @@ Verwendet von:
 """
 from dataclasses import dataclass
 
+import sprache
+
 
 @dataclass(frozen=True)
 class Eintrag:
@@ -254,7 +256,8 @@ def finde(eintraege, label, menue=None):
     for eintrag in eintraege:
         if menue and eintrag.menue != menue:
             continue
-        if normalisiere_label(eintrag.label) == gesucht:
+        # Im englischen Menü steht die Übersetzung (layout_builder schickt dieselben Texte durch _())
+        if gesucht in (normalisiere_label(eintrag.label), normalisiere_label(sprache.wie_angezeigt(eintrag.label))):
             return eintrag
     return None
 

@@ -1,4 +1,5 @@
 import itertools
+from sprache import _
 import os
 import re
 import shutil
@@ -605,7 +606,7 @@ class IndexManager:
         """Kern von iter_documents: Platte gegen Index abgleichen, Veraltetes nachlesen, Liste liefern."""
         # 1. Ist-Zustand der Platte einsammeln (nur Datei-Attribute, keine PDF-Zugriffe)
         disk = {}
-        for root_dir, _, files in app_paths.begehe(master):
+        for root_dir, _unter, files in app_paths.begehe(master):
             for name in files:
                 if name.startswith('.') or not name.lower().endswith(".pdf"):
                     continue
@@ -733,10 +734,10 @@ class IndexManager:
             # Aktivitätsanzeige: nach einem Ablage-Lauf können hier Dutzende Dokumente
             # anstehen - ohne Zähler wirkt die erste Suche danach wie ein Hänger
             texts = {}
-            with aktivitaet.phase(f"Suche: {len(stale)} neue Dokumente einlesen…") as p:
-                for nr, (rel_path, _, _) in enumerate(stale, start=1):
+            with aktivitaet.phase(_("Suche: {n} neue Dokumente einlesen…").format(n=len(stale))) as p:
+                for nr, (rel_path, _a, _b) in enumerate(stale, start=1):
                     texts[rel_path] = PDFHandler.get_fulltext(os.path.join(master, rel_path))
-                    p.melde(f"Suche: neue Dokumente einlesen {nr}/{len(stale)}…")
+                    p.melde(_("Suche: neue Dokumente einlesen {n}/{gesamt}…").format(n=nr, gesamt=len(stale)))
                     aktivitaet.atme()
 
             vocabulary = None
@@ -884,7 +885,7 @@ class IndexManager:
             todo = con.execute("SELECT rel_path, text FROM fulltext WHERE tier = 'standard'").fetchall()
 
             vocabulary = self._load_vocabulary(con)
-            delta = spell_correct.build_vocabulary(text for _, text in todo)
+            delta = spell_correct.build_vocabulary(text for _pfad, text in todo)
             vocabulary.update(delta)
             self._persist_vocabulary_delta(con, delta)
 

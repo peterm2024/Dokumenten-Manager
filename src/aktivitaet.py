@@ -30,11 +30,12 @@ import itertools
 import logging
 import threading
 import time
+from sprache import _
 
 _anzeige = None          # die registrierte Anzeige (Anzeige-Instanz) oder None
 _zaehler = itertools.count(1)
 
-RUHE_TEXT = "Bereit"
+RUHE_TEXT = _("Bereit")
 SPINNER = "|/-\\"
 TICK_MS = 250
 DAUER_AB_SEKUNDEN = 3    # ab hier wird "(12 s)" angehängt
@@ -114,7 +115,7 @@ def erledigt(text, dauer_ms=ERLEDIGT_MS):
 
 def warte_auf_antwort(titel):
     """Phase „Wartet auf deine Antwort: „<Dialogtitel>"" um einen modalen Dialog herum."""
-    return phase(f"Wartet auf deine Antwort: „{titel}\"")
+    return phase(_("Wartet auf deine Antwort: „{titel}\"").format(titel=titel))
 
 
 class Anzeige:
@@ -265,7 +266,7 @@ class Anzeige:
         aufgabe = next((p[1] for p in reversed(self._phasen) if not p[3]), None) if nebensache else None
         if aufgabe:             # Die Menüleiste sagt, woran die KI arbeitet, nicht nur dass sie es tut (FALLSTRICKE #112)
             text = aufgabe
-            zusatz = f" (KI {int(dauer)} s)" if dauer >= DAUER_AB_SEKUNDEN else ""
+            zusatz = _(" (KI {n} s)").format(n=int(dauer)) if dauer >= DAUER_AB_SEKUNDEN else ""
         else:
             zusatz = f" ({int(dauer)} s)" if dauer >= DAUER_AB_SEKUNDEN else ""
         self._zeige(f"{next(self._spinner)} {text}{zusatz}")

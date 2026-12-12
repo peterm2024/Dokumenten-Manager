@@ -42,6 +42,7 @@ import app_paths
 import auto_pilot
 import ollama_client
 import ordner_aliase
+import ordner_finden
 import ordner_steckbrief
 import tag_ignorierliste
 import wissen
@@ -51,6 +52,7 @@ from tools.ai_title_suggest import TagSuggestionDialog
 from tools.title_cleanup import CandidatePickerDialog
 from tools.base_tool import BaseTool, ToolContext
 from ui_utils import UIUtils, ProgressDialog
+from sprache import _
 
 
 class AutoFilerTool(BaseTool):
@@ -63,7 +65,7 @@ class AutoFilerTool(BaseTool):
 
     @property
     def name(self) -> str:
-        return "Vollautomatik: Ablage-Vorschau"
+        return _("Vollautomatik: Ablage-Vorschau")
 
     @property
     def menu_group(self) -> str:
@@ -71,7 +73,7 @@ class AutoFilerTool(BaseTool):
 
     @property
     def menu_label(self) -> str:
-        return "Ablage-Vorschau für markierte Dokumente…"
+        return _("Ablage-Vorschau für markierte Dokumente…")
 
     @property
     def absicht(self) -> str:
@@ -146,6 +148,26 @@ def korrektur_menue(entscheidung):
             ("datum", "Datum ändern…"), ("status", ergebnis)]
 
 
+def mit_neuem_ordner(entscheidung, neue_ordner):
+    """Vor dem Einsortieren: Ein Zielordner, den es erst in diesem Lauf gibt (von Hand neu gewählt oder von der Analyse
+    neu vorgeschlagen), ist für fuehre_entscheidung_aus ein NEUER Ordner, auch wenn er schon in der Ordnerliste steht.
+    Sonst hielt sie ihn für „seit der Analyse umbenannt oder gelöscht“ und schickte das Dokument nach 0_Unsicher (Peter
+    08.12.2026: von Hand gewählter neuer Ordner, angezeigt mit „(neu)“, FALLSTRICKE #169). Ändert das Dict selbst -
+    fuehre_entscheidung_aus schreibt ebenfalls hinein, und die Vorschau liest später daraus."""
+    if entscheidung.get("zielordner") in neue_ordner:
+        entscheidung["ordner_neu"] = True
+    return entscheidung
+
+
+def zielordner_aus_eingabe(eingabe, auswahl, ordnerliste):
+    """Was die Ordnerauswahl der Ablage-Vorschau liefert -> Zielordner. Ein Eintrag der Liste bleibt, wie er ist; ein
+    getippter neuer Ordner kommt wie bei „Verschieben nach…“ bereinigt in seine Buchstabengruppe (Peter 08.12.2026:
+    „Deutsche Telekom AG“ landete oben in der Sammlung statt unter „A - B - C - D - E“)."""
+    if eingabe in auswahl:
+        return eingabe
+    return ordner_finden.neuer_ordner_rel(eingabe, ordnerliste) or eingabe
+
+
 def ordner_zur_auswahl(ordnerliste, ergebnisse):
     """Zielordner-Auswahl der Ablage-Vorschau: vorhandene Ordner plus alle in diesem Lauf als neu vorgeschlagenen, auch
     unsichere (Peter 04.12.2026: der vorgeschlagene „… (neu)“ eines unsicheren Dokuments ließ sich für das nächste
@@ -170,6 +192,49 @@ def beste_zeile(eintraege, gesucht):
     return 0
 
 
+# Probleme der Analyse, die einen anderen vorhandenen Ordner nennen (in '…') - der Dialog bietet ihn als Vorschlag an
+_VORSCHLAG_ARTEN = ((auto_pilot._PROBLEM_AEHNLICHER_ORDNER, "Ähnlich"), (auto_pilot._PROBLEM_ZWEITMEINUNG, "Zweitmeinung"),
+                    (auto_pilot._PROBLEM_STECKBRIEF, "Steckbrief"))
+
+
+def ordner_vorschlaege(entscheidung, ordnerliste):
+    """
+    Vorschläge oben im Dialog „Zielordner wählen“ (Peter 08.12.2026, Idee 3): [(Art, Ordner)] - zuerst das aktuelle
+    Ziel der Zeile („Aktuell“, „Neu“ wenn es den Ordner noch nicht gibt), dann jeder vorhandene Ordner, den ein Problem
+    der Analyse nennt (ähnlicher Ordner, Zweitmeinung, Steckbrief). Ohne Doppelte, Groß/klein egal.
+    """
+    vorhanden = {o.lower(): o for o in ordnerliste}
+    vorschlaege, gesehen = [], set()
+
+    def dazu(art, ordner):
+        if ordner and ordner.lower() not in gesehen:
+            gesehen.add(ordner.lower())
+            vorschlaege.append((art, ordner))
+    ziel = (entscheidung.get("zielordner") or "").strip()
+    if ziel:
+        neu = entscheidung.get("ordner_neu") or ziel.lower() not in vorhanden
+        dazu("Neu" if neu else "Aktuell", vorhanden.get(ziel.lower(), ziel))
+    for problem in entscheidung.get("probleme") or []:
+        for praefix, art in _VORSCHLAG_ARTEN:
+            if problem.startswith(praefix):
+                for name in re.findall(r"'([^']+)'", problem):
+                    if name.lower() in vorhanden:
+                        dazu(art, vorhanden[name.lower()])
+    return vorschlaege
+
+
+def reichweite_texte(schluessel, art="Absender"):
+    """Die zwei Auswahlknöpfe „gilt für“ im Dialog (Peter 08.12.2026, Idee 4: verständlicher). Was der zweite tut:
+    die Zeilen desselben Absenders in DIESER Liste gleich mit umstellen und den Ordner als Alias merken."""
+    if art == "Objekt":
+        wer = f"alle Belege ohne Absender zu „{ordner_aliase.objekt_aus_schluessel(schluessel)}“"
+    else:
+        wer = f"alle Dokumente von „{schluessel}“"
+    return ("Nur für dieses Dokument",
+            f"Für {wer}: die übrigen in dieser Liste gleich mit, künftige automatisch (KID merkt sich die Zuordnung, "
+            "ansehen und löschen unter „Gemerkte Zuordnungen…“)")
+
+
 class ZielordnerDialog(tk.Toplevel):
     """
     Kleine Ordner-Auswahl: Eingabefeld mit Autovervollständigung (jeder Tastendruck filtert
@@ -179,7 +244,7 @@ class ZielordnerDialog(tk.Toplevel):
     """
 
     def __init__(self, parent, ordnerliste, vorgabe, absender, ueberschrift=None, mit_reichweite=True, art="Absender",
-                 titel="Zielordner wählen"):
+                 titel="Zielordner wählen", vorschlaege=()):
         super().__init__(parent)
         self.ergebnis = None
         self.fuer_alle = False   # nach dem Schließen: galt die Wahl für den ganzen Absender?
@@ -192,6 +257,14 @@ class ZielordnerDialog(tk.Toplevel):
                   wraplength=UIUtils.px(self, 500),
                   anchor="w").pack(fill=tk.X, padx=10, pady=(10, 5))
         self.var = tk.StringVar(value=vorgabe or "")
+        if vorschlaege:
+            # Ein Klick setzt den Ordner ins Feld und markiert ihn in der Liste - übernommen wird wie immer erst mit
+            # „Übernehmen“ oder Return (ordner_vorschlaege)
+            kasten = ttk.Frame(self)
+            kasten.pack(fill=tk.X, padx=10, pady=(0, 5))
+            for art_text, ordner in vorschlaege:
+                ttk.Button(kasten, text=f"{art_text}: {ordner}", style="Toolbutton",
+                           command=lambda o=ordner: self._vorschlag(o)).pack(anchor="w")
         self.entry = ttk.Entry(self, textvariable=self.var)
         self.entry.pack(fill=tk.X, padx=10)
         frame = ttk.Frame(self)
@@ -211,14 +284,10 @@ class ZielordnerDialog(tk.Toplevel):
         if absender and mit_reichweite:
             wahl = ttk.Frame(self)
             wahl.pack(fill=tk.X, padx=10, pady=(0, 4))
-            ttk.Radiobutton(wahl, text="Nur dieses eine Dokument",
-                            variable=self._reichweite, value=0).pack(anchor="w")
-            if art == "Objekt":
-                # Eigenbeleg ohne Absender: der Alias hängt am Objekt (ordner_aliase.OBJEKT_PRAEFIX)
-                text = (f"Alle Belege ohne Absender zu '{ordner_aliase.objekt_aus_schluessel(absender)}'"
-                        " — auch künftige (Objekt-Alias)")
-            else:
-                text = f"Alle Dokumente von '{absender}' — auch künftige (wird als Alias gemerkt)"
+            # Eigenbeleg ohne Absender: der Alias hängt am Objekt (ordner_aliase.OBJEKT_PRAEFIX)
+            nur_dieses, text = reichweite_texte(absender, art)
+            ttk.Label(wahl, text="Gilt für:").pack(anchor="w")
+            ttk.Radiobutton(wahl, text=nur_dieses, variable=self._reichweite, value=0).pack(anchor="w")
             # Umbrechen statt rechts abschneiden - bei langen Absendernamen fehlte sonst das Ende
             # des Satzes (Release-Check T0.12, 25.10.2026)
             ttk.Style(self).configure("Umbruch.TRadiobutton", wraplength=UIUtils.px(self, 480))
@@ -256,6 +325,13 @@ class ZielordnerDialog(tk.Toplevel):
             self.liste.selection_set(zeile)
             self.liste.activate(zeile)
             self.liste.see(zeile)
+
+    def _vorschlag(self, ordner):
+        """Klick auf einen Vorschlag: ins Feld, Liste danach filtern (der Ordner selbst ist dann markiert)."""
+        self.var.set(ordner)
+        self._filtern()
+        self.entry.focus_set()
+        self.entry.icursor(tk.END)
 
     def _bewegen(self, schritt):
         """Pfeiltasten im Eingabefeld wandern durch die gefilterte Liste."""
@@ -567,7 +643,7 @@ class AutoFilerPreviewWindow(tk.Toplevel):
             vocabulary = None
             try:
                 basis = self.app.index_manager.wortschatz_der_sammlung() if hasattr(self.app, "index_manager") else None
-                vocabulary = auto_pilot.baue_titel_wortschatz([p for _, p in items], basis)
+                vocabulary = auto_pilot.baue_titel_wortschatz([p for _nr, p in items], basis)
             except Exception as e:
                 if hasattr(self.app, "logger") and self.app.logger:
                     self.app.logger.warning(f"Titel-Wortschatz konnte nicht aufgebaut werden: {e}")
@@ -616,7 +692,7 @@ class AutoFilerPreviewWindow(tk.Toplevel):
                 if entscheidungsmodell:
                     self.after(0, dialog.update_progress, fertig, len(items), "Zweitmeinungen zur Ordnerwahl…")
                 ranglisten = auto_pilot.zweitmeinungen_fuer_stapel(
-                    [g for _, _, g in stapel if g is not None], ordnerliste, base_url, entscheidungsmodell,
+                    [g for _a, _b, g in stapel if g is not None], ordnerliste, base_url, entscheidungsmodell,
                     abbrechen=dialog.should_stop, **regeln())
                 for iid, path, gelesen in stapel:
                     if dialog.should_stop():
@@ -728,11 +804,13 @@ class AutoFilerPreviewWindow(tk.Toplevel):
         if spalte == "ziel":
             self._ordnerliste_auffrischen()
             schluessel, art = auto_pilot.alias_schluessel(entscheidung)
-            dialog = ZielordnerDialog(self, ordner_zur_auswahl(self.ordnerliste, self.ergebnisse),
-                                      entscheidung["zielordner"], schluessel, art=art)
+            auswahl = ordner_zur_auswahl(self.ordnerliste, self.ergebnisse)
+            dialog = ZielordnerDialog(self, auswahl, entscheidung["zielordner"], schluessel, art=art,
+                                      vorschlaege=ordner_vorschlaege(entscheidung, auswahl))
             self.wait_window(dialog)
             if dialog.ergebnis:
-                self._setze_zielordner(iid, dialog.ergebnis, fuer_alle=dialog.fuer_alle)
+                self._setze_zielordner(iid, zielordner_aus_eingabe(dialog.ergebnis, auswahl, self.ordnerliste),
+                                       fuer_alle=dialog.fuer_alle)
         elif spalte == "titel":
             # B4d (21.11.2026): derselbe Titel-Dialog wie in „Titel vorschlagen“ - KI-Titel der Analyse als Knopf
             # (auch nach einer Korrektur) und der bisherige Titel im PDF, damit ein schlechterer Vorschlag einen
@@ -847,6 +925,8 @@ class AutoFilerPreviewWindow(tk.Toplevel):
                     f"Der Zielordner gilt für diesen Lauf, konnte aber nicht dauerhaft gemerkt werden:\n{e}",
                     parent=self)
                 self.aliase[absender] = zielordner
+        # Vorhanden ist, was es schon gab - VOR dem Aufnehmen des neuen Ordners bestimmt, sonst wäre er nie „neu“
+        vorhanden = [o for o in self.ordnerliste if o not in self.neue_ordner]
         if zielordner not in self.ordnerliste:
             self.ordnerliste.append(zielordner)
             self.neue_ordner.add(zielordner)
@@ -856,7 +936,7 @@ class AutoFilerPreviewWindow(tk.Toplevel):
             passt = andere_iid == iid or (
                 fuer_alle and absender and auto_pilot.alias_trifft(andere, absender, zielordner))
             if passt:
-                neu = auto_pilot.wende_zielordner_an(andere, zielordner, self.ordnerliste)
+                neu = auto_pilot.wende_zielordner_an(andere, zielordner, vorhanden)
                 # [von Hand] statt [Alias], solange kein Alias gespeichert wurde (zielordner_text)
                 neu["ordner_von_hand"] = not (fuer_alle and absender)
                 self._zeige_entscheidung(andere_iid, neu)
@@ -895,7 +975,7 @@ class AutoFilerPreviewWindow(tk.Toplevel):
 
     def _starte_einsortierung(self):
         offene = [(iid, e) for iid, e in self.ergebnisse.items() if e is not None]
-        sichere = sum(1 for _, e in offene if e["sicher"])
+        sichere = sum(1 for _pfad, e in offene if e["sicher"])
         unsichere = len(offene) - sichere
         if not offene:
             mb.showinfo("Hinweis", "Bitte zuerst die Analyse starten.", parent=self)
@@ -932,6 +1012,7 @@ class AutoFilerPreviewWindow(tk.Toplevel):
             for i, (iid, entscheidung) in enumerate(offene):
                 if dialog.should_stop():
                     break
+                mit_neuem_ordner(entscheidung, self.neue_ordner)
                 ergebnis = auto_pilot.fuehre_entscheidung_aus(
                     entscheidung, self.app.master_folder, self.app.file_ops._verschiebe_ohne_duplikat,
                     umbenennen=self._umbenennen())
@@ -1022,7 +1103,7 @@ class AutoFilerInboxTool(BaseTool):
 
     @property
     def name(self) -> str:
-        return "Vollautomatik: Posteingang verarbeiten"
+        return _("Vollautomatik: Posteingang verarbeiten")
 
     @property
     def menu_group(self) -> str:
@@ -1030,7 +1111,7 @@ class AutoFilerInboxTool(BaseTool):
 
     @property
     def menu_label(self) -> str:
-        return "Posteingang verarbeiten (Stapel mit Vorschau)…"
+        return _("Posteingang verarbeiten (Stapel mit Vorschau)…")
 
     @property
     def absicht(self) -> str:
@@ -1090,7 +1171,7 @@ class AutoPilotToggleTool(BaseTool):
 
     @property
     def name(self) -> str:
-        return "Vollautomatik: automatisch ein/aus"
+        return _("Vollautomatik: automatisch ein/aus")
 
     @property
     def menu_group(self) -> str:
@@ -1098,7 +1179,7 @@ class AutoPilotToggleTool(BaseTool):
 
     @property
     def menu_label(self) -> str:
-        return "Hintergrund-Automatik ein/aus"
+        return _("Hintergrund-Automatik ein/aus")
 
     @property
     def absicht(self) -> str:
@@ -1138,7 +1219,7 @@ class ProtokollAnzeigenTool(BaseTool):
 
     @property
     def name(self) -> str:
-        return "Vollautomatik: Protokoll anzeigen"
+        return _("Vollautomatik: Protokoll anzeigen")
 
     @property
     def menu_group(self) -> str:
@@ -1146,7 +1227,7 @@ class ProtokollAnzeigenTool(BaseTool):
 
     @property
     def menu_label(self) -> str:
-        return "Protokoll anzeigen"
+        return _("Protokoll anzeigen")
 
     @property
     def absicht(self) -> str:

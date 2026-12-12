@@ -12,6 +12,7 @@ Der Text kommt automatisch aus den Docstrings im Code. Die Liste der Module wird
 ::: layout_builder
 ::: ui_utils
 ::: ui_theme
+::: sprache
 ::: suchfeld
 ::: tag_autocomplete
 ::: dokument_eigenschaften

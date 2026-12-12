@@ -71,5 +71,48 @@ class TestGelbeZeileBleibtImUnterordner(unittest.TestCase):
         self.assertEqual(neu, os.path.join(self.master, "0_Unsicher", "Ordner", "brief.pdf"))
 
 
+class TestDatumTrotzUnsicher(unittest.TestCase):
+    """Peter 08.12.2026: Ein gefundenes Datum kommt auch bei unsicher Abgelegtem ins PDF - außer das Datum ist das
+    Problem. Tags und Dateiname bleiben, wie sie sind."""
+
+    def setUp(self):
+        self.master = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, self.master, True)
+        self.pdf = os.path.join(self.master, "0_Posteingang", "scan.pdf")
+        os.makedirs(os.path.dirname(self.pdf))
+        open(self.pdf, "wb").close()
+
+    def _geschrieben(self, probleme, datum="2005-06-20", im_pdf=None, **extra):
+        e = dict({"pdf_path": self.pdf, "sicher": False, "probleme": probleme, "titel": "Brief", "datum": datum,
+                  "tags": ["Rechnung"], "neuer_dateiname": "20050620_Brief.pdf"}, **extra)
+        with patch.object(aa.PDFHandler, "write_custom_metadata", return_value=True) as schreiben, \
+                patch.object(aa.PDFHandler, "get_metadata", return_value=im_pdf or {}):
+            ergebnis = aa.fuehre_entscheidung_aus(e, self.master, shutil.move)
+        self.pdf = ergebnis["neuer_pfad"]
+        return schreiben.call_args[0][1]
+
+    def test_ordnerproblem_datum_wird_geschrieben(self):
+        felder = self._geschrieben(["Zweitmeinung zum Ordner: die KI hält 'X' für passender (94%)"])
+        self.assertEqual(felder["KID_DokumentenDatum"], "2005-06-20")
+        self.assertNotIn("keywords", felder)                                  # Tags warten auf die Prüfung
+        self.assertEqual(os.path.basename(self.pdf), "scan.pdf")              # nicht umbenannt
+
+    def test_datumsproblem_oder_unplausibel_ohne_datum(self):
+        self.assertNotIn("KID_DokumentenDatum", self._geschrieben(
+            ["kein Zielordner und kein Absender erkannt", auto_pilot._PROBLEM_KEIN_DATUM]))
+        self.assertNotIn("KID_DokumentenDatum", self._geschrieben(["kein Titel erkannt"], datum="2099-01-01"))
+        self.assertNotIn("KID_DokumentenDatum", self._geschrieben(["kein Titel erkannt"], datum=""))
+
+    def test_gespeichertes_datum_bleibt(self):
+        self.assertNotIn("KID_DokumentenDatum", self._geschrieben(
+            ["kein Titel erkannt"], im_pdf={"KID_DokumentenDatum": "2005-07-01"}))
+
+    def test_nie_das_platzhalter_datum(self):
+        self.assertNotIn("KID_DokumentenDatum", self._geschrieben(
+            [auto_pilot.PROBLEM_ZURUECKGESTELLT], datum="1900-01-01", datum_herkunft="Platzhalter"))
+        self.assertNotIn("KID_DokumentenDatum", self._geschrieben(
+            [auto_pilot.PROBLEM_ZURUECKGESTELLT], datum="2005-06-20", datum_herkunft="Platzhalter"))
+
+
 if __name__ == "__main__":
     unittest.main()

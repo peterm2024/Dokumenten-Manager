@@ -19,6 +19,7 @@ Startfehler (Absturz schon beim Aufbau des Hauptfensters) haben noch keinen Logg
 """
 
 import atexit
+from sprache import _
 import datetime
 import faulthandler
 import os
@@ -110,13 +111,12 @@ class Fehlerfaenger:
         return True
 
     def _standard_dialog(self, kurz, quelle):
-        text = ("Im Programm ist ein interner Fehler aufgetreten:\n\n"
-                f"{kurz}\n\n"
-                "Das Programm läuft weiter. Die Einzelheiten stehen im Protokoll "
-                "(Datei → Protokoll-Datei (Log) öffnen) - bitte bei einer Rückmeldung mitschicken.\n\n"
-                "Protokoll jetzt öffnen?")
+        text = _("Im Programm ist ein interner Fehler aufgetreten:\n\n{fehler}\n\n"
+                 "Das Programm läuft weiter. Die Einzelheiten stehen im Protokoll "
+                 "(Datei → Protokoll-Datei (Log) öffnen) - bitte bei einer Rückmeldung mitschicken.\n\n"
+                 "Protokoll jetzt öffnen?").format(fehler=kurz)
         try:
-            if messagebox.askyesno("Interner Fehler", text, icon="error", parent=self.root) and self.log_oeffnen:
+            if messagebox.askyesno(_("Interner Fehler"), text, icon="error", parent=self.root) and self.log_oeffnen:
                 self.log_oeffnen()
         except Exception:
             pass

@@ -34,6 +34,15 @@ class TestUebernehmen(unittest.TestCase):
         self.assertEqual((e["zielordner"], e["ordner_neu"]), ("S - T - U\\Stadtwerke Musterstadt", True))
         self.assertEqual((e["titel"], e["datum"], e["tags"]), ("Jahresabrechnung", "2025-03-15", ["Strom", "Musterweg 3"]))
 
+    def test_getippter_neuer_name_kommt_in_seine_buchstabengruppe(self):
+        # Peter 10.12.2026: „MAHAG“ landete oben in der Sammlung statt unter M - … - R
+        import os
+        e, offen = begleitet.uebernimm(entscheidung(), "Musterhaus", "Rechnung", "2025-01-15", "", ORDNER)
+        self.assertEqual((e["zielordner"], e["ordner_neu"]), (os.path.join("M - N - O - P - Q - R", "Musterhaus"), True))
+        oben = ORDNER + ["Musterhaus"]              # schon oben in der Sammlung angelegt: bleibt, wo er ist
+        e, _ = begleitet.uebernimm(entscheidung(), "Musterhaus", "Rechnung", "2025-01-15", "", oben)
+        self.assertEqual((e["zielordner"], e["ordner_neu"]), ("Musterhaus", False))
+
     def test_ohne_datum_bleibt_offen(self):
         e, offen = begleitet.uebernimm(entscheidung(), "M - N - O - P - Q - R\\Musterversicherung", "Brief", "",
                                        "Versicherung", ORDNER)

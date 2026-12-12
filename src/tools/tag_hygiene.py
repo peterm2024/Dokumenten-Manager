@@ -45,6 +45,7 @@ import tag_ignorierliste
 from pdf_handler import PDFHandler
 from tools.base_tool import BaseTool, ToolContext
 from ui_utils import UIUtils, ProgressDialog, Tooltip
+from sprache import _
 
 SCHWELLE_STANDARD = 2
 
@@ -498,7 +499,7 @@ class TagHygieneFenster(tk.Toplevel):
         if not markierte:
             mb.showinfo("Tag-Hygiene", "Bitte zuerst Tags in der 'Weg?'-Spalte ankreuzen.", parent=self)
             return
-        dokumente = sum(len(z["pfade"]) for _, z in markierte)
+        dokumente = sum(len(z["pfade"]) for _tag, z in markierte)
         if not bestaetigung.frage("Tag-Hygiene",
                            f"{len(markierte)} Tag(s) aus {dokumente} Dokument(en) entfernen?\n\n"
                            "Die Tags kommen zusätzlich auf die Ignorierliste der KI und werden "
@@ -558,7 +559,7 @@ class TagHygieneFenster(tk.Toplevel):
         if not plan:
             mb.showinfo("Synonyme", "Kein Dokument trägt noch einen Synonym-Text - nichts zu tun.", parent=self)
             return
-        pfade = sorted({p for _, _, liste in plan for p in liste})
+        pfade = sorted({p for _a, _b, liste in plan for p in liste})
         zeilen = "\n".join(f"  {alt} → {ziel}: {len(liste)} Dokument(e)" for alt, ziel, liste in plan)
         if not _frage_vor_dem_schreiben(
                 "Synonyme im Bestand ersetzen",
@@ -657,7 +658,7 @@ class TagHygieneFenster(tk.Toplevel):
             mb.showinfo("Sammel-Tags", "Kein Dokument trägt ein Sammel-Tag wie „Musterstraße 1 u. 3“ - nichts zu tun.",
                         parent=self)
             return
-        pfade = sorted({p for _, _, liste in plan for p in liste})
+        pfade = sorted({p for _a, _b, liste in plan for p in liste})
         zeilen = "\n".join(f"  {tag} → {' + '.join(teile)}: {len(liste)} Dokument(e)" for tag, teile, liste in plan)
         if not _frage_vor_dem_schreiben(
                 "Sammel-Tags zerlegen",
@@ -666,7 +667,7 @@ class TagHygieneFenster(tk.Toplevel):
                 parent=self):
             return
 
-        zerlegung = {tag.lower(): teile for tag, teile, _ in plan}
+        zerlegung = {tag.lower(): teile for tag, teile, _liste in plan}
         dialog = ProgressDialog(self, "Sammel-Tags", "Tags werden zerlegt...")
         self.app.is_saving = True
         geaendert = 0
@@ -748,7 +749,7 @@ class TagHygieneTool(BaseTool):
 
     @property
     def name(self) -> str:
-        return "Tag-Hygiene (Einzelgänger aufräumen)"
+        return _("Tag-Hygiene (Einzelgänger aufräumen)")
 
     @property
     def menu_group(self) -> str:
@@ -756,7 +757,7 @@ class TagHygieneTool(BaseTool):
 
     @property
     def menu_label(self) -> str:
-        return "Tag-Hygiene: selten benutzte Tags…"
+        return _("Tag-Hygiene: selten benutzte Tags…")
 
     @property
     def absicht(self) -> str:

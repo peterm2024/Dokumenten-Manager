@@ -27,6 +27,7 @@ from tkinter import messagebox, ttk
 import ollama_client
 import server_wecken
 from ui_utils import Tooltip
+from sprache import _
 
 PRUEF_INTERVALL = 20.0        # Sekunden zwischen zwei Prüfungen
 PRUEF_TIMEOUT = 3.0           # Sekunden, die eine Prüfung höchstens wartet
@@ -38,7 +39,7 @@ EINSTELLUNG_MAC = server_wecken.EINSTELLUNG_MAC
 WECK_DAUER = 180.0            # so lange wird nach dem Wecken auf den Server gewartet (gemessen: ~40 s)
 WECK_TAKT = 5.0               # Prüfabstand während des Weckens
 # Kurz gehalten: die Suchleiste ist bei 1400 px Fensterbreite schon gut gefüllt
-TEXTE = {True: "KI verbunden", False: "KI nicht erreichbar", None: "KI: prüfe…"}
+TEXTE = {True: _("KI verbunden"), False: _("KI nicht erreichbar"), None: _("KI: prüfe…")}
 
 
 class KiStatus:
@@ -144,11 +145,12 @@ class KiStatus:
         """Doppelklick auf die LED (Tk-Thread): wecken und nur bei Problemen eine Meldung zeigen."""
         ergebnis = self.wecke()
         if ergebnis == "keine_mac":
-            messagebox.showinfo("KI-Server wecken",
-                                "Zum Aufwecken braucht KID die MAC-Adresse der Netzwerkkarte des Server-PCs.\n\n"
-                                "Datei → Einstellungen… → Reiter „KI-Server“ → „Wecken (MAC)“.")
+            messagebox.showinfo(_("KI-Server wecken"),
+                                _("Zum Aufwecken braucht KID die MAC-Adresse der Netzwerkkarte des Server-PCs.\n\n"
+                                  "Datei → Einstellungen… → Reiter „KI-Server“ → „Wecken (MAC)“."))
         elif ergebnis.startswith("fehler"):
-            messagebox.showwarning("KI-Server wecken", f"Das Weck-Signal ließ sich nicht senden:\n{ergebnis[8:]}")
+            messagebox.showwarning(_("KI-Server wecken"),
+                                   _("Das Weck-Signal ließ sich nicht senden:\n{fehler}").format(fehler=ergebnis[8:]))
         return ergebnis
 
     # ------------------------------------------------------------------ Thread
@@ -226,10 +228,10 @@ class KiLed(ttk.Frame):
         """Zustand in Worten (Tooltip, Tests)."""
         s = self.status
         if s is not None and s.weckt and not self.zustand:
-            return "KI-Server wird geweckt…"
+            return _("KI-Server wird geweckt…")
         text = TEXTE.get(self.zustand, TEXTE[None])
         if self.zustand is False and s is not None:
             if s.weckversuch_gescheitert:
-                text += " - Wecken hat nicht geklappt"
-            text += " (Doppelklick: Server wecken)" if s.mac() else ""
+                text += _(" - Wecken hat nicht geklappt")
+            text += _(" (Doppelklick: Server wecken)") if s.mac() else ""
         return text

@@ -19,6 +19,7 @@ import ollama_client
 from tools.ai_title_suggest import render_first_page_png
 from tools.base_tool import BaseTool, ToolContext
 from ui_utils import Tooltip, UIUtils
+from sprache import _
 
 
 class DateinamenAufraeumenTool(BaseTool):
@@ -27,7 +28,7 @@ class DateinamenAufraeumenTool(BaseTool):
 
     @property
     def name(self) -> str:
-        return "Dateinamen aufräumen"
+        return _("Dateinamen aufräumen")
 
     @property
     def menu_group(self) -> str:
@@ -35,7 +36,7 @@ class DateinamenAufraeumenTool(BaseTool):
 
     @property
     def menu_label(self) -> str:
-        return "Dateinamen aufräumen…"
+        return _("Dateinamen aufräumen…")
 
     @property
     def absicht(self) -> str:

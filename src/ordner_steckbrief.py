@@ -350,9 +350,11 @@ class Steckbriefe:
         return {merkmal_schluessel(art, wert) for art, wert in merkmal_menge}
 
     def hinzu(self, ordner, merkmal_menge):
-        """Ein abgelegtes Dokument zählen (seine Merkmale stehen jetzt in `ordner`)."""
+        """Ein abgelegtes Dokument zählen (seine Merkmale stehen jetzt in `ordner`) - ohne die fremden Kennungen
+        einer Liste (ohne_listen_kennungen)."""
         if not ordner:
             return
+        merkmal_menge = ohne_listen_kennungen(merkmal_menge)
         ordner_schluessel = pfad_schluessel(ordner)
         self._namen.setdefault(ordner_schluessel, ordner)
         for art, wert in merkmal_menge:
@@ -385,6 +387,7 @@ class Steckbriefe:
         :return: (Ordnername oder None, Anzahl passender Merkmale)
         """
         stimmen = collections.Counter()
+        merkmal_menge = ohne_listen_kennungen(merkmal_menge)
         for merkmal in self._schluessel({(a, w) for a, w in merkmal_menge if a not in NUR_ANZEIGE}):
             if self._arten.get(merkmal) and self._arten[merkmal] <= set(NUR_ANZEIGE):
                 continue                                # im Bestand nur als Anzeige-Feld bekannt
@@ -428,6 +431,26 @@ class Steckbriefe:
     def _besitzer_ist(self, ordner, zaehler):
         n = zaehler.get(ordner, 0)
         return n >= self.mindest and n / sum(zaehler.values()) >= self.anteil
+
+
+# Listen-Dokumente (Peter 09.12.2026): Ein Kontoauszug druckt bei jeder Lastschrift die Gläubiger-ID des Abbuchenden
+# mit, eine Sammelüberweisung die IBAN jedes Empfängers. Der Steckbrief lernte diese fremden Kennungen als Merkmal des
+# Kontoauszug-Ordners und schickte die Beitragsrechnung eines Versicherers dorthin zur Rückfrage. Stehen in EINEM
+# Dokument mindestens LISTE_AB verschiedene Kennungen derselben Art, gehören sie Dritten und zählen nicht. Gemessen an
+# der echten Sammlung: 78 von 1.972 abgelegten Dokumenten betroffen, kein Ordner verliert seinen Steckbrief (bei 2
+# verlöre einer).
+LISTE_AB = 3
+_LISTEN_ARTEN = ("Gläubiger-ID", "IBAN", "USt-IdNr.")
+
+
+def ohne_listen_kennungen(merkmal_menge):
+    """Die Merkmale eines Dokuments ohne die Kennungen einer Liste (LISTE_AB oder mehr derselben Art)."""
+    # verschiedene Kennungen, nicht Schreibweisen („DE12 3456…“ und „DE123456…“ sind eine)
+    anzahl = collections.Counter(art for art, _ in {(a, merkmal_schluessel(a, w)) for a, w in merkmal_menge
+                                                    if a in _LISTEN_ARTEN})
+    if not any(n >= LISTE_AB for n in anzahl.values()):
+        return merkmal_menge
+    return {(art, wert) for art, wert in merkmal_menge if anzahl.get(art, 0) < LISTE_AB}
 
 
 def baue(ablagen, ablageziele, ausgeschlossen=()):

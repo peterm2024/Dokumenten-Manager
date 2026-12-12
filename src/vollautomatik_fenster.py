@@ -30,6 +30,7 @@ import tkinter as tk
 from tkinter import messagebox, ttk
 
 from pdf_handler import PDFHandler
+from sprache import _
 from ui_utils import UIUtils
 import ui_theme
 
@@ -59,9 +60,9 @@ EINSTELLUNG_FAKTOR = "dienst_fenster_faktor"           # Fenstergröße im Diens
 DAUER_DIENST_STANDARD = 30
 FAKTOR_STANDARD = 1.5
 # Auswahl in den Einstellungen (Text, Wert) - None = nie ausblenden, 0 = nie zeigen
-DAUER_WAHL = (("nie ausblenden", None), ("gar nicht zeigen", 0), ("10 Sekunden", 10), ("30 Sekunden", 30),
-              ("1 Minute", 60), ("2 Minuten", 120), ("5 Minuten", 300))
-FAKTOR_WAHL = (("normal", 1.0), ("1,25-fach", 1.25), ("1,5-fach", 1.5), ("2-fach", 2.0))
+DAUER_WAHL = ((_("nie ausblenden"), None), (_("gar nicht zeigen"), 0), (_("10 Sekunden"), 10), (_("30 Sekunden"), 30),
+              (_("1 Minute"), 60), (_("2 Minuten"), 120), (_("5 Minuten"), 300))
+FAKTOR_WAHL = ((_("normal"), 1.0), (_("1,25-fach"), 1.25), (_("1,5-fach"), 1.5), (_("2-fach"), 2.0))
 AUSGEBLENDET_FARBE = "#d8d8d8"
 
 
@@ -105,9 +106,9 @@ def vorschau_masse(breite, hoehe, basis_breite, basis_hoehe):
 
 def zaehler_text(abgelegt, unsicher, letzte_runde=None):
     """Zählerzeile ohne Inhalte: „Heute: 3 abgelegt, 1 unsicher · zuletzt nachgesehen 14:32“."""
-    text = f"Heute: {abgelegt} abgelegt, {unsicher} unsicher"
+    text = _("Heute: {abgelegt} abgelegt, {unsicher} unsicher").format(abgelegt=abgelegt, unsicher=unsicher)
     if letzte_runde is not None:
-        text += f" · zuletzt nachgesehen {letzte_runde:%H:%M}"
+        text += _(" · zuletzt nachgesehen {uhrzeit}").format(uhrzeit=f"{letzte_runde:%H:%M}")
     return text
 
 
@@ -124,7 +125,7 @@ class VollautomatikFenster(tk.Toplevel):
         # Dienstmodus (dienstmodus.py): einziges Fenster von KID - mittig, eigener Titel, „Dienst beenden“, größer
         self._dienst = bool(getattr(app, "dienstmodus", False))
         self._faktor = fenster_faktor(app.config) if self._dienst else 1.0
-        self.title("KID – Hintergrund-Automatik" if self._dienst else "Vollautomatik läuft")
+        self.title(_("KID – Hintergrund-Automatik") if self._dienst else _("Vollautomatik läuft"))
         self._winkel = 0
         self._countdown_ende = None
         self._bild = None              # PhotoImage-Referenz (sonst räumt Tk sie weg)
@@ -159,14 +160,21 @@ class VollautomatikFenster(tk.Toplevel):
         ring = self._px(26)
         self._anim = tk.Canvas(kopf, width=ring, height=ring, highlightthickness=0)
         self._anim.pack(side=tk.LEFT, padx=(0, self._px(8)))
-        ttk.Label(kopf, text="Hintergrund-Automatik läuft" if self._dienst else "Vollautomatik ist EINGESCHALTET",
+        ttk.Label(kopf, text=_("Hintergrund-Automatik läuft") if self._dienst else _("Vollautomatik ist EINGESCHALTET"),
                   font=self._schrift(1, fett=True), wraplength=umbruch - ring).pack(side=tk.LEFT)
 
         # Vor dem dehnbaren Inhalt: wird das Fenster kleiner gezogen, verliert nicht der Knopf seinen Platz
-        ttk.Button(self, text="Dienst beenden" if self._dienst else "Vollautomatik ausschalten",
-                   command=self._ausschalten).pack(side=tk.BOTTOM, pady=(self._px(6), self._px(10)),
-                                                   ipadx=self._px(6) if self._dienst else 0,
-                                                   ipady=self._px(4) if self._dienst else 0)
+        if self._dienst:
+            # Etappe 18 (Peter 12.12.2026): aus dem Dienst direkt in das gewohnte Fenster und danach wieder zurück
+            knoepfe = ttk.Frame(self)
+            knoepfe.pack(side=tk.BOTTOM, pady=(self._px(6), self._px(10)))
+            ttk.Button(knoepfe, text=_("Zur Standardansicht wechseln"), command=self._zur_oberflaeche).pack(
+                side=tk.LEFT, padx=self._px(4), ipadx=self._px(6), ipady=self._px(4))
+            ttk.Button(knoepfe, text=_("Dienst beenden"), command=self._ausschalten).pack(
+                side=tk.LEFT, padx=self._px(4), ipadx=self._px(6), ipady=self._px(4))
+        else:
+            ttk.Button(self, text=_("Vollautomatik ausschalten"), command=self._ausschalten).pack(
+                side=tk.BOTTOM, pady=(self._px(6), self._px(10)))
 
         self.status_var = tk.StringVar()
         zeile_status = ttk.Label(self, textvariable=self.status_var, anchor="w", justify=tk.LEFT,
@@ -210,8 +218,8 @@ class VollautomatikFenster(tk.Toplevel):
             self._spalten_zeilen.append(name)
             return spalte, thumb, name_var
 
-        spalte_links, self._thumb_links, self.links_name_var = _spalte(0, "Zuletzt abgelegt")
-        spalte_rechts, self._thumb, self.doku_var = _spalte(1, "In Arbeit")
+        spalte_links, self._thumb_links, self.links_name_var = _spalte(0, _("Zuletzt abgelegt"))
+        spalte_rechts, self._thumb, self.doku_var = _spalte(1, _("In Arbeit"))
 
         # Ergebnis des zuletzt abgelegten Dokuments: bleibt stehen, bis das nächste fertig
         # ist (Nutzerwunsch 31.08.2026 - man will sehen, WOHIN einsortiert wurde, und bei
@@ -324,7 +332,7 @@ class VollautomatikFenster(tk.Toplevel):
             zeile.configure(wraplength=groesse[0] - self._px(30))
         spalte = (groesse[0] - 2 * self._px(12)) // 2 - self._px(8) - self._px(12)
         vorher = (self._thumb_breite, self._thumb_hoehe)
-        for _ in range(4):                # ein kleineres Bild bricht den Text darunter schmaler um, der wird dann höher
+        for _runde in range(4):           # ein kleineres Bild bricht den Text darunter schmaler um, der wird dann höher
             self.update_idletasks()
             # Der größte Textbedarf bei dieser Fenstergröße zählt: sonst spränge die Vorschau mit jedem kurzen oder
             # langen Ergebnistext auf und ab
@@ -353,13 +361,13 @@ class VollautomatikFenster(tk.Toplevel):
         if not self.winfo_exists():
             return
         if ereignis == "warten":
-            self.status_var.set("Warte auf neue Dokumente im Posteingang…")
+            self.status_var.set(_("Warte auf neue Dokumente im Posteingang…"))
             self.fortschritt_var.set("")
             self._countdown_ende = None
         elif ereignis == "runde":
-            self.status_var.set(f"{gesamt} Dokument(e) im Posteingang erkannt.")
+            self.status_var.set(_("{n} Dokument(e) im Posteingang erkannt.").format(n=gesamt))
         elif ereignis == "analyse":
-            self.status_var.set("Dokument wird von der KI gelesen…")
+            self.status_var.set(_("Dokument wird von der KI gelesen…"))
             if nummer and gesamt:
                 self.fortschritt_var.set(f"Dokument {nummer} von {gesamt}")
             self._countdown_ende = time.monotonic() + (schaetzung or 30.0)
@@ -367,19 +375,19 @@ class VollautomatikFenster(tk.Toplevel):
         elif ereignis in ("zweitmeinung", "ablage"):
             # Stapelbetrieb je Modell (28.10.2026): nach dem Lesen eines Stapels kommen erst die
             # Zweitmeinungen, dann die Ablagen - das Bild zeigt jeweils das Dokument dieser Phase
-            self.status_var.set("Zweitmeinung zur Ordnerwahl…" if ereignis == "zweitmeinung"
-                                else "Wird geprüft und einsortiert…")
+            self.status_var.set(_("Zweitmeinung zur Ordnerwahl…") if ereignis == "zweitmeinung"
+                                else _("Wird geprüft und einsortiert…"))
             if nummer and gesamt:
                 self.fortschritt_var.set(f"Dokument {nummer} von {gesamt}")
             self._countdown_ende = None
             self.countdown_var.set("")
             self._zeige_dokument(pfad)
         elif ereignis == "einsortieren":
-            self.status_var.set("Wird einsortiert…")
+            self.status_var.set(_("Wird einsortiert…"))
             self._countdown_ende = None
             self.countdown_var.set("")
         elif ereignis == "fertig":
-            self.status_var.set(self._ohne_namen(text or "Fertig.", pfad))
+            self.status_var.set(self._ohne_namen(text or _("Fertig."), pfad))
             self._countdown_ende = None
             self.countdown_var.set("")
             # Das erledigte Dokument wandert mitsamt Bild von "In Arbeit" nach
@@ -389,13 +397,13 @@ class VollautomatikFenster(tk.Toplevel):
             self._zeige_zaehler()
         elif ereignis == "fremd":
             # Posteingang wird von einem KID auf einem anderen Rechner überwacht (posteingang_sperre.py)
-            self.status_var.set(text or "Diesen Posteingang überwacht ein anderes KID - hier pausiert die Automatik.")
+            self.status_var.set(text or _("Diesen Posteingang überwacht ein anderes KID - hier pausiert die Automatik."))
             self.fortschritt_var.set("")
             self._countdown_ende = None
             self.countdown_var.set("")
         elif ereignis == "texterkennung":
             # Etappe 16 Schritt 5: Scan ohne lesbare Textebene - der Dienst ergänzt sie vor der Ablage
-            self.status_var.set("Texterkennung: Das Dokument hat keinen lesbaren Text, KID ergänzt ihn…")
+            self.status_var.set(_("Texterkennung: Das Dokument hat keinen lesbaren Text, KID ergänzt ihn…"))
             if nummer and gesamt:
                 self.fortschritt_var.set(f"Dokument {nummer} von {gesamt}")
             self._countdown_ende = None
@@ -403,19 +411,19 @@ class VollautomatikFenster(tk.Toplevel):
             self._zeige_dokument(pfad)
         elif ereignis in ("server_weg", "server_wecken", "gpu_weg"):
             if ereignis == "server_weg":
-                self.status_var.set("KI-Server nicht erreichbar – Dokumente bleiben im Posteingang. "
-                                    "Nächster Versuch in ca. 1 Minute.")
+                self.status_var.set(_("KI-Server nicht erreichbar – Dokumente bleiben im Posteingang. "
+                                      "Nächster Versuch in ca. 1 Minute."))
             elif ereignis == "server_wecken":
                 # Etappe 16 Schritt 4: Der Dienst hat den schlafenden KI-Server per Wake-on-LAN geweckt
-                self.status_var.set("KI-Server schläft – Weck-Signal gesendet, warte bis zu 5 Minuten. "
-                                    "Die Dokumente bleiben so lange im Posteingang.")
+                self.status_var.set(_("KI-Server schläft – Weck-Signal gesendet, warte bis zu 5 Minuten. "
+                                      "Die Dokumente bleiben so lange im Posteingang."))
             else:
                 # FALLSTRICKE #67: Server erreichbar, aber ohne Grafikkarte - jeder Aufruf
                 # würde Minuten dauern. Pausieren und den Menschen auf den Server verweisen.
-                self.status_var.set("KI-Server rechnet ohne Grafikkarte (viel zu langsam) – Dokumente bleiben "
-                                    "im Posteingang. Bitte den Server prüfen (nvidia-smi, ggf. VM neu starten). "
-                                    "Nächster Versuch in ca. 1 Minute.")
-            wartend = f"{gesamt} Dokument(e) warten im Posteingang" if gesamt else ""
+                self.status_var.set(_("KI-Server rechnet ohne Grafikkarte (viel zu langsam) – Dokumente bleiben "
+                                      "im Posteingang. Bitte den Server prüfen (nvidia-smi, ggf. VM neu starten). "
+                                      "Nächster Versuch in ca. 1 Minute."))
+            wartend = _("{n} Dokument(e) warten im Posteingang").format(n=gesamt) if gesamt else ""
             self.fortschritt_var.set(" – ".join(t for t in (wartend, details or "") if t))
             self._countdown_ende = None
             self.countdown_var.set("")
@@ -441,7 +449,7 @@ class VollautomatikFenster(tk.Toplevel):
         """Statuszeile mit Dateinamen („Ablage fehlgeschlagen: x.pdf“): bei abgelaufener Anzeigezeit ohne den Namen."""
         name = os.path.basename(pfad) if pfad else ""
         if name and name in text and self._rest(pfad) == 0:
-            return text.replace(name, "ein Dokument")
+            return text.replace(name, _("ein Dokument"))
         return text
 
     def _plane_ausblenden(self, spalte, rest, ausblenden):
@@ -462,7 +470,7 @@ class VollautomatikFenster(tk.Toplevel):
             return
         self._bild = self._quelle = None       # sonst brächte das nächste Vergrößern des Fensters das Dokument zurück
         self.doku_var.set("")
-        self._thumb.config(image="", text="in Arbeit" if self._pfad_rechts else "", bg=AUSGEBLENDET_FARBE,
+        self._thumb.config(image="", text=_("in Arbeit") if self._pfad_rechts else "", bg=AUSGEBLENDET_FARBE,
                            font=self._schrift(2, fett=True))
 
     def _blende_links_aus(self, sicher=None):
@@ -474,7 +482,7 @@ class VollautomatikFenster(tk.Toplevel):
             sicher = self._links_sicher
         self._bild_links = self._quelle_links = None
         self.links_name_var.set("")
-        self._thumb_links.config(image="", text="✓ abgelegt" if sicher else "⚠ unsicher", bg=AUSGEBLENDET_FARBE,
+        self._thumb_links.config(image="", text=_("✓ abgelegt") if sicher else _("⚠ unsicher"), bg=AUSGEBLENDET_FARBE,
                                  fg="#2f7d32" if sicher else "#b06000", font=self._schrift(2, fett=True))
         self.ergebnis_var.set("")
 
@@ -524,7 +532,7 @@ class VollautomatikFenster(tk.Toplevel):
             self._thumb.config(image=self._bild, text="")
         except Exception:
             self._bild = self._quelle = None
-            self._thumb.config(image="", text="(keine Vorschau)")
+            self._thumb.config(image="", text=_("(keine Vorschau)"))
 
     def _uebernimm_links(self, pfad, ziel, grund):
         """
@@ -556,22 +564,23 @@ class VollautomatikFenster(tk.Toplevel):
                 self._thumb_links.config(image=self._bild_links, text="")
             except Exception:
                 self._bild_links = self._quelle_links = None
-                self._thumb_links.config(image="", text="(keine Vorschau)")
+                self._thumb_links.config(image="", text=_("(keine Vorschau)"))
         self.links_name_var.set(self.doku_var.get() or os.path.basename(pfad or ""))
         self._zeige_ergebnis(ziel, grund)
         self._plane_ausblenden("links", rest, self._blende_links_aus)
 
     def _zeige_ergebnis(self, ziel, grund):
         """Hält fest, wohin das zuletzt bearbeitete Dokument gewandert ist (und warum unsicher)."""
-        ordner = os.path.dirname(ziel) or "(Hauptordner)"
+        ordner = os.path.dirname(ziel) or _("(Hauptordner)")
         neuer_name = os.path.basename(ziel)
         if grund and len(grund) > MAX_GRUND:
             grund = grund[:MAX_GRUND].rstrip() + "…"   # Fenster nicht sprengen
         if grund:
-            self.ergebnis_var.set(f"⚠ Unsicher – abgelegt in:\n{ordner}\nals: {neuer_name}\nGrund: {grund}")
+            self.ergebnis_var.set(_("⚠ Unsicher – abgelegt in:\n{ordner}\nals: {name}\nGrund: {grund}").format(
+                ordner=ordner, name=neuer_name, grund=grund))
             self._ergebnis_label.configure(foreground="#b06000")
         else:
-            self.ergebnis_var.set(f"✓ Abgelegt in:\n{ordner}\nals: {neuer_name}")
+            self.ergebnis_var.set(_("✓ Abgelegt in:\n{ordner}\nals: {name}").format(ordner=ordner, name=neuer_name))
             self._ergebnis_label.configure(foreground="#2f7d32")
 
     # ------------------------------------------------------------------ Laufende Timer
@@ -594,9 +603,9 @@ class VollautomatikFenster(tk.Toplevel):
         if self._countdown_ende is not None:
             rest = self._countdown_ende - time.monotonic()
             if rest > 0:
-                self.countdown_var.set(f"KI-Antwort: noch ca. {int(rest) + 1} s")
+                self.countdown_var.set(_("KI-Antwort: noch ca. {sekunden} s").format(sekunden=int(rest) + 1))
             else:
-                self.countdown_var.set("KI braucht etwas länger als geschätzt…")
+                self.countdown_var.set(_("KI braucht etwas länger als geschätzt…"))
         self._zeige_zaehler()      # „zuletzt nachgesehen“ läuft auch ohne neue Dokumente mit
         self._countdown_id = self.after(COUNTDOWN_MS, self._tick_countdown)
 
@@ -613,13 +622,20 @@ class VollautomatikFenster(tk.Toplevel):
         self._ausblenden_ids = {}
         super().destroy()
 
+    def _zur_oberflaeche(self):
+        """Dienstmodus: Dienst beenden und KID mit Hauptfenster öffnen; beim Schließen geht es zurück in den Dienst
+        (dienstmodus.zur_oberflaeche). Ohne Rückfrage - es geht nichts verloren, der Posteingang wartet nur kurz."""
+        wechsel = getattr(self.app, "zur_oberflaeche", None)
+        if wechsel is not None:
+            wechsel()
+
     def _ausschalten(self):
         """Fenster zu = Vollautomatik aus (die eine, für Senioren verständliche Regel). Im Dienstmodus beendet das den
         ganzen Dienst - mit Rückfrage, auf einem Touch-Panel tippt man leicht daneben (KONZEPT_DIENSTMODUS F4)."""
         if self._dienst:
-            if messagebox.askyesno("Dienst beenden",
-                                   "Soll die Hintergrund-Automatik beendet werden?\n\nNeue Dokumente im Posteingang "
-                                   "bleiben dann liegen, bis KID wieder gestartet wird.", parent=self, default="no"):
+            if messagebox.askyesno(_("Dienst beenden"),
+                                   _("Soll die Hintergrund-Automatik beendet werden?\n\nNeue Dokumente im Posteingang "
+                                     "bleiben dann liegen, bis KID wieder gestartet wird."), parent=self, default="no"):
                 self.app.beenden()
             return
         try:

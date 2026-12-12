@@ -17,8 +17,9 @@ import ordner_tags
 from pdf_handler import PDFHandler
 from tag_autocomplete import TagAutocomplete
 from ui_utils import UIUtils
+from sprache import _, n_
 
-MENUE_ORDNER_TAGS = "Ordner-Tags…"
+MENUE_ORDNER_TAGS = _("Ordner-Tags…")
 
 
 def _tag_liste(text):
@@ -49,9 +50,9 @@ def wende_an(app, plan):
     geschrieben = gescheitert = 0
     app.is_saving = True
     try:
-        with aktivitaet.phase(f"Ordner-Tags: {len(plan)} Dokumente…") as phase:
+        with aktivitaet.phase(_("Ordner-Tags: {n} Dokumente…").format(n=len(plan))) as phase:
             for n, (rel, tags) in enumerate(plan, 1):
-                phase.melde(f"Ordner-Tags: {n}/{len(plan)}…")
+                phase.melde(_("Ordner-Tags: {n}/{gesamt}…").format(n=n, gesamt=len(plan)))
                 aktivitaet.atme()
                 pfad = os.path.join(master, rel)
                 meta = PDFHandler.get_metadata(pfad) if os.path.exists(pfad) else None
@@ -81,24 +82,26 @@ class OrdnerTagsFenster(tk.Toplevel):
         self.eintraege = ordner_tags.lade(app.master_folder)
         self.dokumente = dokumente_im_ordner(app, ordner_abs)
         name = os.path.basename(ordner_abs) or ordner_abs
-        self.title(f"Ordner-Tags: {name}")
+        self.title(_("Ordner-Tags: {name}").format(name=name))
         self.transient(app.root)
 
         knoepfe = ttk.Frame(self)                         # Knopfleiste vor dem dehnbaren Inhalt (side=BOTTOM)
         knoepfe.pack(side=tk.BOTTOM, fill=tk.X, padx=10, pady=(0, 10))
-        ttk.Button(knoepfe, text="Abbrechen", command=self.destroy).pack(side=tk.RIGHT)
-        ttk.Button(knoepfe, text="Speichern", command=self._speichern).pack(side=tk.RIGHT, padx=(0, 5))
-        self.btn_anwenden = ttk.Button(knoepfe, text=f"Speichern und auf {len(self.dokumente)} Dokumente anwenden",
+        ttk.Button(knoepfe, text=_("Abbrechen"), command=self.destroy).pack(side=tk.RIGHT)
+        ttk.Button(knoepfe, text=_("Speichern"), command=self._speichern).pack(side=tk.RIGHT, padx=(0, 5))
+        self.btn_anwenden = ttk.Button(knoepfe, text=n_("Speichern und auf das Dokument anwenden",
+                                                       "Speichern und auf {n} Dokumente anwenden",
+                                                       len(self.dokumente)).format(n=len(self.dokumente)),
                                        command=lambda: self._speichern(anwenden=True), style="Accent.TButton")
         self.btn_anwenden.pack(side=tk.RIGHT, padx=(0, 5))
 
         breite = UIUtils.px(self, 460)
-        ttk.Label(self, text=f"Tags für jedes Dokument, das die Vollautomatik in „{name}“ oder einen Unterordner "
-                             f"ablegt (Komma-getrennt). Vorhandene Tags der Dokumente bleiben.",
+        ttk.Label(self, text=_("Tags für jedes Dokument, das die Vollautomatik in „{name}“ oder einen Unterordner "
+                               "ablegt (Komma-getrennt). Vorhandene Tags der Dokumente bleiben.").format(name=name),
                   wraplength=breite, justify=tk.LEFT).pack(fill=tk.X, padx=10, pady=(10, 4))
         geerbt = ordner_tags.geerbte(self.eintraege, self.rel)
         if geerbt:
-            ttk.Label(self, text="Kommt schon von übergeordneten Ordnern: " + ", ".join(geerbt), foreground="gray40",
+            ttk.Label(self, text=_("Kommt schon von übergeordneten Ordnern: {tags}").format(tags=", ".join(geerbt)), foreground="gray40",
                       wraplength=breite, justify=tk.LEFT).pack(fill=tk.X, padx=10, pady=(0, 4))
         self.text = tk.Text(self, height=2, width=50, wrap="word", font="TkDefaultFont")
         self.text.insert("1.0", ", ".join(ordner_tags.eigene(self.eintraege, self.rel)))
@@ -113,14 +116,16 @@ class OrdnerTagsFenster(tk.Toplevel):
         if vorschlaege:
             rahmen = ttk.Frame(self)
             rahmen.pack(fill=tk.X, padx=10, pady=(0, 6))
-            ttk.Label(rahmen, text="Vorschläge - diese Tags tragen schon fast alle Dokumente hier:").pack(anchor="w")
+            ttk.Label(rahmen, text=_("Vorschläge - diese Tags tragen schon fast alle Dokumente hier:")).pack(anchor="w")
             for tag, anzahl in vorschlaege:
                 var = tk.BooleanVar(value=self._hat(tag))
-                ttk.Checkbutton(rahmen, text=f"{tag}   ({anzahl} von {len(self.dokumente)})", variable=var,
+                ttk.Checkbutton(rahmen, text=_("{tag}   ({n} von {gesamt})").format(
+                                    tag=tag, n=anzahl, gesamt=len(self.dokumente)), variable=var,
                                 command=lambda t=tag, v=var: self._haken_geklickt(t, v)).pack(anchor="w", padx=(12, 0))
                 self.haken[tag] = var
         elif len(self.dokumente) < ordner_tags.VORSCHLAG_AB_DOKUMENTEN:
-            ttk.Label(self, text="Vorschläge gibt es ab 3 Dokumenten im Ordner.", foreground="gray40").pack(
+            ttk.Label(self, text=_("Vorschläge gibt es ab {n} Dokumenten im Ordner.").format(
+                n=ordner_tags.VORSCHLAG_AB_DOKUMENTEN), foreground="gray40").pack(
                 anchor="w", padx=10, pady=(0, 6))
 
         self.bind("<Escape>", lambda e: self.destroy())
@@ -153,7 +158,7 @@ class OrdnerTagsFenster(tk.Toplevel):
     def _speichern(self, anwenden=False):
         self.eintraege = ordner_tags.mit_tags(self.eintraege, self.rel, self.tags())
         if not ordner_tags.speichere(self.app.master_folder, self.eintraege):
-            messagebox.showerror("Ordner-Tags", "Die Ordner-Tags ließen sich nicht speichern (siehe Protokoll).",
+            messagebox.showerror(_("Ordner-Tags"), _("Die Ordner-Tags ließen sich nicht speichern (siehe Protokoll)."),
                                  parent=self)
             return
         neue = [t for t in self.tags() if t.casefold() not in {k.casefold() for k in self.app.tag_manager.get_known_tags()}]
@@ -162,7 +167,7 @@ class OrdnerTagsFenster(tk.Toplevel):
         name = os.path.basename(self.ordner_abs)
         if not anwenden:
             self.destroy()
-            aktivitaet.erledigt(f"Ordner-Tags gespeichert: {name}")
+            aktivitaet.erledigt(_("Ordner-Tags gespeichert: {name}").format(name=name))
             return
         plan = ordner_tags.plan_anwenden(self.dokumente, self.eintraege, self.app.tag_manager.get_tag_eltern())
         self.destroy()
@@ -170,11 +175,13 @@ class OrdnerTagsFenster(tk.Toplevel):
         auswahl = [self.app.tree_files.item(i, "values")[4] for i in self.app.tree_files.selection()]
         self.app.save_manager._reload_and_restore(auswahl)
         if gescheitert:
-            messagebox.showwarning("Ordner-Tags", f"Ordner-Tags gespeichert. In {geschrieben} Dokumente geschrieben, "
-                                                  f"{gescheitert} ließen sich nicht schreiben (geschützt, geöffnet "
-                                                  f"oder verschwunden).", parent=self.app.root)
+            messagebox.showwarning(_("Ordner-Tags"), _("Ordner-Tags gespeichert. In {n} Dokumente geschrieben, "
+                                                       "{fehler} ließen sich nicht schreiben (geschützt, geöffnet "
+                                                       "oder verschwunden).").format(n=geschrieben, fehler=gescheitert),
+                                   parent=self.app.root)
         else:
-            aktivitaet.erledigt(f"Ordner-Tags gespeichert: {name}, in {geschrieben} Dokumente geschrieben")
+            aktivitaet.erledigt(_("Ordner-Tags gespeichert: {name}, in {n} Dokumente geschrieben").format(
+                name=name, n=geschrieben))
 
 
 def oeffne(app, ordner_abs):

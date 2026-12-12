@@ -38,6 +38,7 @@ from tkinter import messagebox, ttk
 
 from pdf_handler import PDFHandler
 from ui_utils import Tooltip, UIUtils
+from sprache import _
 
 EINSTELLUNG_DETAILS = "eigenschaften_details"   # settings.json: Details ein-/ausgeklappt
 EINSTELLUNG_FELDER = "eigenschaften_felder"     # settings.json: {"immer": [...], "ausgeklappt": [...], "nie": [...]}
@@ -64,31 +65,31 @@ FARBE_WEISS = "#ffffff"
 # Feldkatalog: Schlüssel (wie in sammle_eigenschaften) -> (Bezeichner, Breite in Paaren).
 # Die Breite folgt dem typischen Inhalt: Datum/Zahl ¼ (2 Paare), Name/Autor ½ (4), Ordner/Pfad die ganze Zeile (8).
 FELDER = {
-    "datum": ("Datum", 2),                  # bearbeitbar (date_entry aus layout_builder), immer sichtbar
-    "dokumentstatus": ("Status", 2),        # bearbeitbar (status_feld.py), immer sichtbar - KID_STATUS, 05.12.2026
-    "scan_zeitpunkt": ("Scan-Zeitpunkt", 2),
-    "seiten": ("Seiten", 2),
-    "groesse": ("Größe", 2),
-    "dateiname": ("Dateiname", 4),
-    "originalname": ("Originalname", 4),
-    "ordner": ("Ordner", 8),
-    "pfad": ("Pfad", 8),
-    "geaendert": ("Geändert", 2),
-    "erstellt": ("Erstellt", 2),
-    "dokument_id": ("Dokument-ID", 2),
-    "schutz": ("Schutz", 2),
-    "autor": ("Autor", 4),
-    "betreff": ("Betreff", 4),
-    "erstellt_mit": ("Erstellt mit", 2),
-    "pdf_erstellt": ("PDF-Datum", 2),
-    "pdf_geaendert": ("PDF geändert", 2),
-    "fehler": ("Lesefehler", 8),            # bis 05.12.2026 „Hinweis“
+    "datum": (_("Datum"), 2),                  # bearbeitbar (date_entry aus layout_builder), immer sichtbar
+    "dokumentstatus": (_("Status"), 2),        # bearbeitbar (status_feld.py), immer sichtbar - KID_STATUS, 05.12.2026
+    "scan_zeitpunkt": (_("Scan-Zeitpunkt"), 2),
+    "seiten": (_("Seiten"), 2),
+    "groesse": (_("Größe"), 2),
+    "dateiname": (_("Dateiname"), 4),
+    "originalname": (_("Originalname"), 4),
+    "ordner": (_("Ordner"), 8),
+    "pfad": (_("Pfad"), 8),
+    "geaendert": (_("Geändert"), 2),
+    "erstellt": (_("Erstellt"), 2),
+    "dokument_id": (_("Dokument-ID"), 2),
+    "schutz": (_("Schutz"), 2),
+    "autor": (_("Autor"), 4),
+    "betreff": (_("Betreff"), 4),
+    "erstellt_mit": (_("Erstellt mit"), 2),
+    "pdf_erstellt": (_("PDF-Datum"), 2),
+    "pdf_geaendert": (_("PDF geändert"), 2),
+    "fehler": (_("Lesefehler"), 8),            # bis 05.12.2026 „Hinweis“
     # warum orange / warum vorgelegt (Peter 28.10.2026); bis 05.12.2026 „Status“ - der Name gehört jetzt dem
     # Dokumentstatus. Schlüssel bleibt, damit gespeicherte Aufteilungen gelten
-    "status": ("Hinweis", 8),
-    "dokumentdatum": ("Datum (PDF)", 2),    # steht schon bearbeitbar in „Datum“
-    "titel": ("Titel (PDF)", 4),            # steht schon bearbeitbar im Titel-Feld
-    "tags": ("Tags (PDF)", 4),              # steht schon bearbeitbar im Tags-Feld
+    "status": (_("Hinweis"), 8),
+    "dokumentdatum": (_("Datum (PDF)"), 2),    # steht schon bearbeitbar in „Datum“
+    "titel": (_("Titel (PDF)"), 4),            # steht schon bearbeitbar im Titel-Feld
+    "tags": (_("Tags (PDF)"), 4),              # steht schon bearbeitbar im Tags-Feld
 }
 ZONEN = ("immer", "ausgeklappt", "nie")
 STANDARD_AUFTEILUNG = {
@@ -188,7 +189,7 @@ def sammle_eigenschaften(abs_path, rel_path="", lese_pdf=None, platzhalter=""):
         e["geaendert"] = formatiere_zeit(st.st_mtime)
         e["erstellt"] = formatiere_zeit(st.st_ctime)
     except OSError as fehler:
-        e["fehler"] = f"Datei nicht lesbar: {fehler}"
+        e["fehler"] = _("Datei nicht lesbar: {fehler}").format(fehler=fehler)
         return e
     try:
         info = lese_pdf(abs_path) or {}
@@ -246,22 +247,22 @@ def dokument_status(info, rel_path="", platzhalter="", lang=False):
     if grund and os.path.dirname(rel_path or "") and os.path.normcase(oben) == os.path.normcase(UNSICHER_ORDNER):
         # Die Gründe sprechen die Ablage-Vorschau an („Zielordner anklicken“ = deren Spalte) -
         # darum der Wegweiser dorthin (Peter 28.10.2026: „was meinst du mit Zielordner anklicken?“)
-        teile.append("Von der Vollautomatik zur Prüfung vorgelegt (erledigen: Rechtsklick → Vollautomatik: "
-                     f"Ablage-Vorschau, dort Spalte „Zielordner“): {grund}" if lang
-                     else f"Vorgelegt: {grund_kurz(grund)}")
+        teile.append(_("Von der Vollautomatik zur Prüfung vorgelegt (erledigen: Rechtsklick → Vollautomatik: "
+                       "Ablage-Vorschau, dort Spalte „Zielordner“): {grund}").format(grund=grund) if lang
+                     else _("Vorgelegt: {grund}").format(grund=grund_kurz(grund)))
     titel = (info.get("title") or "").strip()
     tags = (info.get("keywords") or "").strip()
     datum = (info.get("KID_DokumentenDatum") or "").strip()
     if not titel and not tags and not datum:
-        teile.append("Unbearbeitet (orange in der Liste): noch kein Titel, keine Tags, kein Datum gespeichert" if lang
-                     else "Unbearbeitet")
+        teile.append(_("Unbearbeitet (orange in der Liste): noch kein Titel, keine Tags, kein Datum gespeichert")
+                     if lang else _("Unbearbeitet"))
     elif not datum:
-        teile.append("Datum nur vermutet (orange hinterlegt) - noch nicht gespeichert" if lang
-                     else "Datum nur vermutet")
+        teile.append(_("Datum nur vermutet (orange hinterlegt) - noch nicht gespeichert") if lang
+                     else _("Datum nur vermutet"))
     elif ist_platzhalter_datum(datum, platzhalter):
-        teile.append("Datum unbekannt (orange hinterlegt): eingetragen ist das Platzhalter-Datum aus den "
-                     "Einstellungen - echtes Datum nachtragen, sobald es feststeht" if lang
-                     else "Datum unbekannt (Platzhalter)")
+        teile.append(_("Datum unbekannt (orange hinterlegt): eingetragen ist das Platzhalter-Datum aus den "
+                       "Einstellungen - echtes Datum nachtragen, sobald es feststeht") if lang
+                     else _("Datum unbekannt (Platzhalter)"))
     return ("\n" if lang else _TRENNER).join(teile)
 
 
@@ -278,12 +279,12 @@ def mail_bezug(ist_mail, verwandte):
 
     if ist_mail:
         anhaenge = [(name(r, m), r) for r, m in verwandte if not m.get("KID_Richtung")]
-        return ("Anhänge:", anhaenge) if anhaenge else ("", [])
+        return (_("Anhänge:"), anhaenge) if anhaenge else ("", [])
     for r, m in verwandte:
         if m.get("KID_Richtung"):
             datum = formatiere_iso_datum(m.get("KID_DokumentenDatum", ""))
-            return "Anhang der Mail:", [(f"{name(r, m)}, {datum}" if datum else name(r, m), r)]
-    return "Anhang einer Mail, die nicht mehr in der Sammlung liegt", []
+            return _("Anhang der Mail:"), [(f"{name(r, m)}, {datum}" if datum else name(r, m), r)]
+    return _("Anhang einer Mail, die nicht mehr in der Sammlung liegt"), []
 
 
 def original_mail_ordner():
@@ -337,24 +338,24 @@ def formatiere_eigenschaften(e):
     if not e:
         return ""
     zeilen = [
-        _zeile("Status", e.get("dokumentstatus")) if e.get("dokumentstatus") else "",
-        _zeile("Hinweis", (e.get("status_lang") or e.get("status") or "").replace("\n", _TRENNER))
+        _zeile(_("Status"), e.get("dokumentstatus")) if e.get("dokumentstatus") else "",
+        _zeile(_("Hinweis"), (e.get("status_lang") or e.get("status") or "").replace("\n", _TRENNER))
         if e.get("status") else "",
-        _zeile("Dateiname", e.get("dateiname", "")),
-        _zeile("Originalname", e.get("originalname")) if e.get("originalname") else "",
-        _zeile("Dokument-ID", e.get("dokument_id")) if e.get("dokument_id") else "",
-        _zeile("Ordner", e.get("ordner") or "(Hauptordner)"),
-        _zeile("Pfad", e.get("pfad", "")),
-        _paare(("Seiten", e.get("seiten")), ("Größe", e.get("groesse")),
-               ("Geändert", e.get("geaendert")), ("Erstellt", e.get("erstellt"))),
-        _paare(("Dokumentdatum", e.get("dokumentdatum")), ("Scan-Zeitpunkt", e.get("scan_zeitpunkt"))),
-        _zeile("Titel (PDF)", e.get("titel")) if e.get("titel") else "",
-        _zeile("Tags (PDF)", e.get("tags")) if e.get("tags") else "",
-        _paare(("Autor", e.get("autor")), ("Betreff", e.get("betreff"))),
-        _paare(("Erstellt mit", e.get("erstellt_mit")), ("PDF-Datum", e.get("pdf_erstellt")),
-               ("PDF geändert", e.get("pdf_geaendert"))),
-        _zeile("Schutz", e.get("schutz")) if e.get("schutz") else "",
-        _zeile("Lesefehler", e.get("fehler")) if e.get("fehler") else "",
+        _zeile(_("Dateiname"), e.get("dateiname", "")),
+        _zeile(_("Originalname"), e.get("originalname")) if e.get("originalname") else "",
+        _zeile(_("Dokument-ID"), e.get("dokument_id")) if e.get("dokument_id") else "",
+        _zeile(_("Ordner"), e.get("ordner") or _("(Hauptordner)")),
+        _zeile(_("Pfad"), e.get("pfad", "")),
+        _paare((_("Seiten"), e.get("seiten")), (_("Größe"), e.get("groesse")),
+               (_("Geändert"), e.get("geaendert")), (_("Erstellt"), e.get("erstellt"))),
+        _paare((_("Dokumentdatum"), e.get("dokumentdatum")), (_("Scan-Zeitpunkt"), e.get("scan_zeitpunkt"))),
+        _zeile(_("Titel (PDF)"), e.get("titel")) if e.get("titel") else "",
+        _zeile(_("Tags (PDF)"), e.get("tags")) if e.get("tags") else "",
+        _paare((_("Autor"), e.get("autor")), (_("Betreff"), e.get("betreff"))),
+        _paare((_("Erstellt mit"), e.get("erstellt_mit")), (_("PDF-Datum"), e.get("pdf_erstellt")),
+               (_("PDF geändert"), e.get("pdf_geaendert"))),
+        _zeile(_("Schutz"), e.get("schutz")) if e.get("schutz") else "",
+        _zeile(_("Lesefehler"), e.get("fehler")) if e.get("fehler") else "",
     ]
     return "\n".join(z for z in zeilen if z)
 
@@ -486,8 +487,8 @@ class _Zelle:
                           readonlybackground=FARBE_GRAU, fg="#333333", state="readonly")
         Tooltip(self.w, self._tooltip_text)
         self.menu = tk.Menu(self.w, tearoff=0)
-        self.menu.add_command(label="Kopieren", command=self.kopieren)
-        self.menu.add_command(label="Alles kopieren", command=lambda: self._in_zwischenablage(alles_text()))
+        self.menu.add_command(label=_("Kopieren"), command=self.kopieren)
+        self.menu.add_command(label=_("Alles kopieren"), command=lambda: self._in_zwischenablage(alles_text()))
         self.w.bind("<Button-3>", self._menu_zeigen)
 
     def setze(self, wert, tooltip=""):
@@ -558,7 +559,7 @@ class EigenschaftenPanel:
 
         self.var_sichtbar = tk.BooleanVar(value=bool(app.config.get(EINSTELLUNG_DETAILS, True)))
         # Die Checkbox darf in einem anderen Container sitzen (Knopfzeile unter der Tabelle)
-        self.chk = ttk.Checkbutton(chk_parent or parent, text="Details", variable=self.var_sichtbar,
+        self.chk = ttk.Checkbutton(chk_parent or parent, text=_("Details"), variable=self.var_sichtbar,
                                    command=self._umschalten)
 
         self.tabelle = tk.Frame(parent, bg=FARBE_LINIE)
@@ -581,7 +582,7 @@ class EigenschaftenPanel:
         :return: die Beschriftung (tk.Label)"""
         name = FELDER[schluessel][0]
         lbl = self._label(name)
-        lbl.config(text=f"{name}  ▼", cursor="hand2")
+        lbl.config(text=name + "  ▼", cursor="hand2")
         lbl.bind("<Button-1>", lambda _e: befehl())
         Tooltip(lbl, hinweis)
         return lbl
@@ -699,7 +700,7 @@ class EigenschaftenPanel:
         for w in self.leiste_mail.winfo_children():
             w.destroy()
         if ist_mail:
-            self._link("Original-Mail öffnen", self._oeffne_original_mail).pack(
+            self._link(_("Original-Mail öffnen"), self._oeffne_original_mail).pack(
                 side=tk.LEFT, padx=(0, UIUtils.px(self.leiste_mail, 16)))
         vorspann, links = bezug
         if not vorspann:
@@ -712,7 +713,7 @@ class EigenschaftenPanel:
             Tooltip(link, text)
         rest = len(links) - MAX_MAIL_LINKS
         if rest > 0:
-            ttk.Label(self.leiste_mail, text=f"+ {rest} weitere").pack(side=tk.LEFT, padx=(UIUtils.px(self.leiste_mail, 6), 0))
+            ttk.Label(self.leiste_mail, text=_("+ {n} weitere").format(n=rest)).pack(side=tk.LEFT, padx=(UIUtils.px(self.leiste_mail, 6), 0))
 
     def _oeffne_original_mail(self):
         """Öffnet die eingebettete Original-Mail im Standard-Mailprogramm, das Postfach bleibt unberührt."""
@@ -721,16 +722,18 @@ class EigenschaftenPanel:
         try:
             pfad = original_mail_bereitstellen(pdf)
         except OSError as fehler:
-            messagebox.showerror("Original-Mail", f"Die Mail ließ sich nicht bereitstellen: {fehler}", parent=fenster)
+            messagebox.showerror(_("Original-Mail"), _("Die Mail ließ sich nicht bereitstellen: {fehler}").format(fehler=fehler),
+                                 parent=fenster)
             return
         if pfad is None:
-            messagebox.showinfo("Original-Mail", "In diesem PDF steckt keine Original-Mail.", parent=fenster)
+            messagebox.showinfo(_("Original-Mail"), _("In diesem PDF steckt keine Original-Mail."), parent=fenster)
             return
         try:
             os.startfile(pfad)
         except OSError:
-            messagebox.showinfo("Original-Mail", "Auf diesem Rechner ist kein Programm für Mail-Dateien (.eml) "
-                                f"eingerichtet.\n\nDie Mail liegt bis zum Beenden von KID hier:\n{pfad}", parent=fenster)
+            messagebox.showinfo(_("Original-Mail"), _("Auf diesem Rechner ist kein Programm für Mail-Dateien (.eml) "
+                                                      "eingerichtet.\n\nDie Mail liegt bis zum Beenden von KID hier:\n"
+                                                      "{pfad}").format(pfad=pfad), parent=fenster)
 
     def _oeffne_verwandtes(self, rel_path):
         self.app.folder_manager.zeige_dokument(os.path.join(self.app.master_folder, rel_path))
@@ -771,7 +774,7 @@ class EigenschaftenPanel:
             try:
                 e = sammle_eigenschaften(abs_path, rel_path, platzhalter=platzhalter)
             except Exception as fehler:
-                e = {"dateiname": os.path.basename(abs_path), "fehler": f"Eigenschaften nicht lesbar: {fehler}"}
+                e = {"dateiname": os.path.basename(abs_path), "fehler": _("Eigenschaften nicht lesbar: {fehler}").format(fehler=fehler)}
             try:
                 self.app.root.after(0, self._eintragen, lauf, e)
                 # Danach, nicht davor: ein veralteter Index braucht einen Abgleich, das darf die Tabelle nicht aufhalten

@@ -17,6 +17,9 @@ import re
 import tkinter as tk
 import tkinter.font as tkfont
 
+import suchsyntax
+from sprache import _
+
 TAG_FARBE = "#0055a4"          # wie "active_tag" im Tag-Baum (layout_builder)
 _TOKEN = re.compile(r'"[^"]*"?|\S+')
 
@@ -37,6 +40,36 @@ def bekannte_tag_spannen(text, bekannte_tags):
         if begriff and "*" not in begriff and begriff in bekannt:
             spannen.append((treffer.start(), treffer.end()))
     return spannen
+
+
+# ---------------------------------------------------------------- Suchhilfe (↓ im Suchfeld, Peter 08.12.2026)
+def suchhilfe_eintraege(status_werte, platzhalter_gesetzt):
+    """
+    Inhalt des Menüs, das ↓ im Suchfeld öffnet: nur Filter, die man sonst nicht sieht (Titel, Tags, Datum von/bis
+    haben ihre eigenen Wege). Je Eintrag ein Dict: `text` (Beschriftung), `einfuegen` (Suchtext oder None),
+    `hinweis` (grau rechts daneben, zeigt die Schreibweise), `aktiv`, `unter` (Untermenü, Liste wie diese).
+    """
+    status = [{"text": w, "einfuegen": suchsyntax.status_suchtext(w)} for w in status_werte]
+    status.append(None)                                             # Trennlinie
+    status.append({"text": _("Beliebiger Status"), "einfuegen": "status:*", "hinweis": "status:*"})
+    return [
+        {"text": _("Status"), "unter": status},
+        {"text": _("Platzhalter-Datum (orange Zeilen)") if platzhalter_gesetzt
+         else _("Platzhalter-Datum (in den Einstellungen nicht gesetzt)"),
+         "einfuegen": suchsyntax.PLATZHALTER_SUCHTEXT, "hinweis": suchsyntax.PLATZHALTER_SUCHTEXT,
+         "aktiv": bool(platzhalter_gesetzt)},
+    ]
+
+
+def mit_einschub(text, cursor, schnipsel):
+    """(neuer Text, neue Cursorposition): `schnipsel` an der Schreibmarke als eigener Begriff - davor ein
+    Leerzeichen, wenn dort ein Wort klebt, danach genau eins, damit man gleich weitertippen kann."""
+    cursor = max(0, min(cursor, len(text)))
+    vorne, hinten = text[:cursor], text[cursor:]
+    if vorne and not vorne[-1].isspace():
+        vorne += " "
+    neu = vorne + schnipsel + ("" if hinten.startswith(" ") else " ") + hinten
+    return neu, len(vorne) + len(schnipsel) + 1
 
 
 class SuchFeld(tk.Text):
@@ -148,6 +181,44 @@ class SuchFeld(tk.Text):
         super().insert("1.0", text.replace("\n", " "))
         self.markiere_tags()
         self.pruefe_platzhalter()
+
+    # ---------------------------------------------------------------- Suchhilfe
+    def oeffne_suchhilfe(self, eintraege, nachher=None):
+        """Menü direkt unter dem Feld (↓, Peter 08.12.2026). Das Windows-Menü bringt die Bedienung mit: ↑/↓ wählt,
+        → öffnet ein Untermenü, ← schließt es, Return übernimmt, Esc bricht ab. Übernommen wird als Text an der
+        Schreibmarke (mit_einschub) - gesucht wird wie immer erst mit Return. `nachher` läuft nach dem Einfügen."""
+        alt = getattr(self, "_suchhilfe_menue", None)
+        if alt is not None:
+            alt.destroy()
+        menue = self._suchhilfe_menue = self._baue_menue(self, eintraege, nachher)
+        try:
+            menue.tk_popup(self.winfo_rootx(), self.winfo_rooty() + self.winfo_height())
+        finally:
+            menue.grab_release()
+        return "break"
+
+    def _baue_menue(self, parent, eintraege, nachher):
+        menue = tk.Menu(parent, tearoff=0)
+        for e in eintraege:
+            if e is None:
+                menue.add_separator()
+            elif e.get("unter"):
+                menue.add_cascade(label=e["text"], menu=self._baue_menue(menue, e["unter"], nachher))
+            else:
+                menue.add_command(label=e["text"], accelerator=e.get("hinweis", ""),
+                                  state=tk.NORMAL if e.get("aktiv", True) else tk.DISABLED,
+                                  command=lambda s=e["einfuegen"]: self.fuege_ein(s, nachher))
+        return menue
+
+    def fuege_ein(self, schnipsel, nachher=None):
+        """Text aus der Suchhilfe an der Schreibmarke einsetzen, die Schreibmarke dahinter."""
+        neu, pos = mit_einschub(self.get(), len(super().get("1.0", "insert")), schnipsel)
+        self.setze_text(neu)
+        self.mark_set("insert", f"1.0 + {pos} chars")
+        self.see("insert")
+        self.focus_set()
+        if nachher is not None:
+            nachher()
 
     # ---------------------------------------------------------------- Hervorhebung
     def markiere_tags(self):

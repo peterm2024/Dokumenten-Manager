@@ -22,6 +22,7 @@ import app_paths
 import suchsyntax
 from search_manager import SearchManager
 from ui_utils import Tooltip, UIUtils
+from sprache import _, n_
 
 HAKEN, OHNE_HAKEN = "☑", "☐"
 FUNDSTELLEN = 6                                           # höchstens so viele Textzeilen in der Vorschau
@@ -91,7 +92,7 @@ class BelegSuche(tk.Toplevel):
         self.wiki = wiki
         self.app = wiki.app
         self.eintrag_id = eintrag["id"]
-        self.title(f"Belege suchen: {eintrag['bezeichnung']}")
+        self.title(_("Belege suchen: {name}").format(name=eintrag['bezeichnung']))
         self.angehakt = set()                             # rel_paths, über mehrere Suchen
         self.titel = {}                                   # rel_path → Titel, auch für Häkchen aus früheren Suchen
         self.treffer = {}                                 # rel_path → Treffer-Dict der letzten Suche
@@ -110,26 +111,26 @@ class BelegSuche(tk.Toplevel):
         rand = UIUtils.px(self, 10)
         unten = ttk.Frame(self)                           # Knopfleiste VOR dem dehnbaren Inhalt mit side=BOTTOM
         unten.pack(side=tk.BOTTOM, fill=tk.X, padx=rand, pady=(4, rand))
-        ttk.Button(unten, text="Schließen", command=self.destroy).pack(side=tk.RIGHT)
+        ttk.Button(unten, text=_("Schließen"), command=self.destroy).pack(side=tk.RIGHT)
         self.btn_uebernehmen = ttk.Button(unten, command=self._uebernehmen)
         self.btn_uebernehmen.pack(side=tk.RIGHT, padx=6)
-        self.btn_keine = ttk.Button(unten, text="Keine", command=self._keine)
+        self.btn_keine = ttk.Button(unten, text=_("Keine"), command=self._keine)
         self.btn_keine.pack(side=tk.LEFT)
-        Tooltip(self.btn_keine, "Alle Häkchen entfernen, auch die aus früheren Suchen")
+        Tooltip(self.btn_keine, _("Alle Häkchen entfernen, auch die aus früheren Suchen"))
         self.lbl_status = ttk.Label(unten, foreground="gray40")
         self.lbl_status.pack(side=tk.LEFT, padx=8)
 
         oben = ttk.Frame(self)
         oben.pack(fill=tk.X, padx=rand, pady=(rand, 4))
-        ttk.Label(oben, text="Suchen:").pack(side=tk.LEFT)
+        ttk.Label(oben, text=_("Suchen:")).pack(side=tk.LEFT)
         self.ent_suche = ttk.Entry(oben)
         self.ent_suche.pack(side=tk.LEFT, fill=tk.X, expand=True, padx=6)
         self.ent_suche.bind("<Return>", lambda _e: self._suche())
-        Tooltip(self.ent_suche, "Wie die Suche im Hauptfenster: mehrere Wörter müssen alle vorkommen, kleine Tippfehler "
-                                "werden toleriert, \"in Anführungszeichen\" genau, * und ? als Platzhalter.")
+        Tooltip(self.ent_suche, _("Wie die Suche im Hauptfenster: mehrere Wörter müssen alle vorkommen, kleine Tippfehler "
+                                "werden toleriert, \"in Anführungszeichen\" genau, * und ? als Platzhalter."))
         self.var_inhalt = tk.BooleanVar(value=True)
-        ttk.Checkbutton(oben, text="auch im Inhalt", variable=self.var_inhalt).pack(side=tk.LEFT, padx=(0, 6))
-        ttk.Button(oben, text="Suchen", command=self._suche).pack(side=tk.LEFT)
+        ttk.Checkbutton(oben, text=_("auch im Inhalt"), variable=self.var_inhalt).pack(side=tk.LEFT, padx=(0, 6))
+        ttk.Button(oben, text=_("Suchen"), command=self._suche).pack(side=tk.LEFT)
         self.lbl_treffer = ttk.Label(self, foreground="gray40")
         self.lbl_treffer.pack(fill=tk.X, padx=rand)
 
@@ -141,8 +142,8 @@ class BelegSuche(tk.Toplevel):
         teiler.add(rechts, weight=2)
         self.tree = ttk.Treeview(links, columns=("haken", "datum", "titel", "ordner"), show="headings",
                                  selectmode="extended")
-        for spalte, titel, breite, dehnen in (("haken", "", 30, False), ("datum", "Datum", 90, False),
-                                              ("titel", "Titel", 260, True), ("ordner", "Ordner", 180, True)):
+        for spalte, titel, breite, dehnen in (("haken", "", 30, False), ("datum", _("Datum"), 90, False),
+                                              ("titel", _("Titel"), 260, True), ("ordner", _("Ordner"), 180, True)):
             self.tree.heading(spalte, text=titel)
             self.tree.column(spalte, width=UIUtils.px(self, breite), stretch=dehnen,
                              anchor="center" if spalte == "haken" else "w")
@@ -159,8 +160,8 @@ class BelegSuche(tk.Toplevel):
                                     padx=UIUtils.px(self, 6), pady=UIUtils.px(self, 4))
         self.txt_vorschau.pack(fill=tk.BOTH, expand=True, padx=(6, 0))
         self._summe()
-        self._zeige_text("Suchwörter eingeben und Enter drücken. Ein Klick ins Kästchen hakt ein Dokument an, ein "
-                         "Doppelklick zeigt es im Hauptfenster.")
+        self._zeige_text(_("Suchwörter eingeben und Enter drücken. Ein Klick ins Kästchen hakt ein Dokument an, ein "
+                         "Doppelklick zeigt es im Hauptfenster."))
 
     # ---------------------------------------------------------------- Suche
     def _schon_belegt(self):
@@ -181,7 +182,7 @@ class BelegSuche(tk.Toplevel):
             treffer = suche(self.app, self.suchtext, self.var_inhalt.get())
         except Exception as e:                            # noqa: BLE001 - Index gesperrt o. ä.: sagen, Fenster bleibt
             self._log(f"Wiki-Suche: Fehler ({type(e).__name__})", "warning")
-            mb.showwarning("Belege suchen", f"Die Suche ist fehlgeschlagen:\n{e}", parent=self)
+            mb.showwarning(_("Belege suchen"), _("Die Suche ist fehlgeschlagen:") + f"\n{e}", parent=self)
             return
         finally:
             self.config(cursor="")
@@ -192,17 +193,21 @@ class BelegSuche(tk.Toplevel):
             schon = t["rel_path"] in belegt
             haken = "" if schon else (HAKEN if t["rel_path"] in self.angehakt else OHNE_HAKEN)
             self.tree.insert("", tk.END, iid=t["rel_path"], tags=("beleg",) if schon else (),
-                             values=(haken, t["datum"], t["titel"] + ("  (schon Beleg)" if schon else ""), t["ordner"]))
+                             values=(haken, t["datum"], t["titel"] + ("  " + _("(schon Beleg)") if schon else ""), t["ordner"]))
         anzahl = len(treffer)
-        text = "Kein Treffer." if not anzahl else f"{anzahl} Treffer" + (f", davon {len(belegt & set(self.treffer))} "
-                                                                           "schon Beleg" if belegt & set(self.treffer)
-                                                                           else "")
+        schon = len(belegt & set(self.treffer))
+        if not anzahl:
+            text = _("Kein Treffer.")
+        else:
+            text = n_("{n} Treffer", "{n} Treffer", anzahl).format(n=anzahl)
+            if schon:
+                text += ", " + _("davon {n} schon Beleg").format(n=schon)
         if not self.var_inhalt.get():
-            text += " (nur Titel, Tags und Dateiname)"
+            text += " " + _("(nur Titel, Tags und Dateiname)")
         self.lbl_treffer.config(text=text)
         self._log(f"Wiki-Suche: {anzahl} Treffer")
-        self._zeige_text("Eine Zeile anklicken: hier stehen dann die Stellen mit den Suchwörtern." if anzahl else
-                         "Andere Wörter versuchen - oder „auch im Inhalt“ einschalten.")
+        self._zeige_text(_("Eine Zeile anklicken: hier stehen dann die Stellen mit den Suchwörtern.") if anzahl else
+                         _("Andere Wörter versuchen - oder „auch im Inhalt“ einschalten."))
 
     # ---------------------------------------------------------------- Häkchen
     def _schalte(self, rel, an=None):
@@ -239,10 +244,11 @@ class BelegSuche(tk.Toplevel):
 
     def _summe(self):
         n = len(self.angehakt)
-        self.btn_uebernehmen.config(text=f"{n} Dokument{'' if n == 1 else 'e'} als Belege übernehmen",
+        self.btn_uebernehmen.config(text=n_("{n} Dokument als Belege übernehmen", "{n} Dokumente als Belege übernehmen",
+                                            n).format(n=n),
                                     state=tk.NORMAL if n else tk.DISABLED, style="Accent.TButton" if n else "TButton")
         sichtbar = sum(1 for rel in self.angehakt if self.tree.exists(rel))
-        self.lbl_status.config(text=f"{n - sichtbar} angehakt aus früheren Suchen" if n > sichtbar else "")
+        self.lbl_status.config(text=_("{n} angehakt aus früheren Suchen").format(n=n - sichtbar) if n > sichtbar else "")
 
     # ---------------------------------------------------------------- Vorschau
     def _zeige_text(self, text):
@@ -262,14 +268,14 @@ class BelegSuche(tk.Toplevel):
         except Exception:                                 # noqa: BLE001 - ohne Text trotzdem Titel und Ordner zeigen
             text = ""
         zeilen = fundstellen(text, self.suchtext)
-        teile = [t["titel"], f"{t['datum']} · {t['ordner'] or 'Hauptordner'}", ""]
+        teile = [t["titel"], f"{t['datum']} · {t['ordner'] or _('Hauptordner')}", ""]
         if zeilen:
-            teile += ["Stellen mit den Suchwörtern:"] + [f"• {z}" for z in zeilen]
+            teile += [_("Stellen mit den Suchwörtern:")] + [f"• {z}" for z in zeilen]
         elif text:
-            teile.append("Die Suchwörter stehen im Titel, in den Tags oder in ähnlicher Schreibweise im Text.")
+            teile.append(_("Die Suchwörter stehen im Titel, in den Tags oder in ähnlicher Schreibweise im Text."))
         else:
-            teile.append("Für dieses Dokument ist noch kein Text erkannt.")
-        teile += ["", "Doppelklick zeigt das Dokument im Hauptfenster."]
+            teile.append(_("Für dieses Dokument ist noch kein Text erkannt."))
+        teile += ["", _("Doppelklick zeigt das Dokument im Hauptfenster.")]
         self._zeige_text("\n".join(teile))
 
     def _zeigen(self):
@@ -290,7 +296,7 @@ class BelegSuche(tk.Toplevel):
         self.angehakt.clear()
         self.aktualisiere()                               # zeigt die neuen Belege als „schon Beleg“
         self._summe()
-        self.lbl_status.config(text=f"{neu} Beleg{'' if neu == 1 else 'e'} hinzugefügt")
+        self.lbl_status.config(text=n_("{n} Beleg hinzugefügt", "{n} Belege hinzugefügt", neu).format(n=neu))
 
     def aktualisiere(self):
         """Die letzte Suche noch einmal (nach neuen Belegen: zeigt sie als „schon Beleg“)."""

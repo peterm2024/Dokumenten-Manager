@@ -12,6 +12,9 @@ import unittest
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "src"))
 
+# Tests prüfen die deutschen Texte (sprache.py): unabhängig von der Windows-Sprache und vom Linux-Container auf dem NAS
+os.environ["KID_SPRACHE"] = "de"
+
 # Jeder Lauf bekommt einen eigenen Temp-Ordner, der am Ende verschwindet: Bis 05.11.2026 blieben je Lauf 19 Ordner liegen
 # (2.825 tmp* und 885 kid_tq_* in %TEMP%), weil nicht jeder Test hinter sich aufräumt.
 tempfile.tempdir = tempfile.mkdtemp(prefix="kid_tests_")

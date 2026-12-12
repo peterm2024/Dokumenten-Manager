@@ -70,7 +70,11 @@ class TestPruefplatz(unittest.TestCase):
         self.app = types.SimpleNamespace(
             root=self.root, master_folder=self.sammlung, config=Einstellungen(), auto_pilot_service=self.dienst,
             file_ops=types.SimpleNamespace(_verschiebe_ohne_duplikat=None), is_moving=False,
-            folder_manager=types.SimpleNamespace(zeige_dokument=self.gezeigt.append, refresh_folder_tree=lambda: None))
+            folder_manager=types.SimpleNamespace(zeige_dokument=self._zeige, refresh_folder_tree=lambda: None,
+                                                 sync_ui=lambda: self.neu_aufgebaut.append(
+                                                     self.app.current_preview_path)),
+            current_preview_path=None)
+        self.neu_aufgebaut = []                      # je Neuaufbau von Baum + Liste: die dabei vorgemerkte Auswahl
         patcher = [
             patch("tools.begleitet_erfassen.auto_pilot.lies_dokument",
                   side_effect=lambda pfad, *a, **k: {"pdf_path": pfad, "png": b"x", "ki_antwort": {}, "schreibschutz": None}),
@@ -91,6 +95,11 @@ class TestPruefplatz(unittest.TestCase):
         for p in patcher:
             p.start()
             self.addCleanup(p.stop)
+
+    def _zeige(self, pfad):
+        """Wie das Hauptfenster: merkt sich das gezeigte Dokument (current_preview_path)."""
+        self.gezeigt.append(pfad)
+        self.app.current_preview_path = pfad
 
     def _ausfuehren(self, e, *args, **kwargs):
         self.ausgefuehrt.append((os.path.basename(e["pdf_path"]), e["sicher"], e["zielordner"], e["datum"]))
@@ -162,6 +171,158 @@ class TestPruefplatz(unittest.TestCase):
         self.assertFalse(f.winfo_exists())
         self.assertEqual((self.app.config.get("auto_pilot_enabled"), self.dienst.angestossen, self.dienst.pausen),
                          (True, 1, 0))
+
+
+    def test_anderes_dokument_im_hauptfenster_wird_nicht_abgelegt(self):
+        """Peter 08.12.2026: Prüfplatz bei Dokument 5, Hauptfenster zeigte ein anderes - Ablegen hätte ungesehen
+        abgelegt. Jetzt: erst wieder zeigen, nicht ablegen, Hinweis."""
+        f = be.BegleitetFenster(self.app, self.pfade)
+        self.addCleanup(f._schliessen)
+        self.warte(lambda: f.entscheidung is not None)
+        self.app.current_preview_path = self.pfade[2]          # z.B. in der Liste ein anderes angeklickt
+        f._ablegen()
+        self.assertEqual(self.ausgefuehrt, [])
+        self.assertEqual(self.app.current_preview_path, self.pfade[0])   # wieder gezeigt
+        self.assertEqual(f.abweichung.winfo_manager(), "pack")
+        f._ablegen()                                              # zweiter Anlauf: jetzt stimmt es
+        self.assertEqual(len(self.ausgefuehrt), 1)
+
+    def test_warnung_erst_nach_einer_halben_sekunde(self):
+        f = be.BegleitetFenster(self.app, self.pfade)
+        self.addCleanup(f._schliessen)
+        self.warte(lambda: f.entscheidung is not None)
+        f._gezeigt_um -= be.SELBST_ZURUECK_S                  # später: ein Klick in die Liste, keine Nachwirkung
+        self.app.current_preview_path = self.pfade[1]
+        for _ in range(be.ABWEICHUNG_AB - 1):                 # kurzer Neuaufbau der Liste: still
+            f._pruefe_anzeige()
+        self.assertEqual(f.abweichung.winfo_manager(), "")
+        f._pruefe_anzeige()
+        self.assertEqual(f.abweichung.winfo_manager(), "pack")
+        self.assertIn("anderes Dokument", f.lbl_abweichung.cget("text"))
+        self.app.current_preview_path = self.pfade[0]
+        f._pruefe_anzeige()
+        self.assertEqual(f.abweichung.winfo_manager(), "")
+
+    def test_kurz_nach_dem_weiterschalten_selbst_zurueckholen(self):
+        """Peter 10.12.2026: nach dem Ablegen stand die erste Listenzeile im Hauptfenster - in den ersten Sekunden
+        holt der Prüfplatz sein Dokument einmal still zurück."""
+        f = be.BegleitetFenster(self.app, self.pfade)
+        self.addCleanup(f._schliessen)
+        self.warte(lambda: f.entscheidung is not None)
+        self.app.current_preview_path = self.pfade[2]
+        f._pruefe_anzeige()
+        self.assertEqual(self.app.current_preview_path, self.pfade[0])
+        self.assertEqual(f.abweichung.winfo_manager(), "")
+        self.app.current_preview_path = self.pfade[2]          # ein zweites Mal: nicht mehr still
+        for _ in range(be.ABWEICHUNG_AB):
+            f._pruefe_anzeige()
+        self.assertEqual(f.abweichung.winfo_manager(), "pack")
+
+    def test_liste_nach_jedem_ablegen_neu_auch_nach_dem_letzten(self):
+        """Peter 10.12.2026: nach dem letzten Dokument stand das abgelegte noch in der Liste - nur der Baum war neu
+        (und dabei die Ordnerwahl weg), die Liste lud erst das nächste Dokument nach. Der Neuaufbau wählt gleich das
+        nächste Dokument (FALLSTRICKE #172/#173)."""
+        f = be.BegleitetFenster(self.app, self.pfade)
+        self.addCleanup(f._schliessen)
+        for nr in range(3):
+            self.warte(lambda: f.entscheidung is not None and f.nr == nr)
+            f._ablegen() if nr == 0 else f._zurueckstellen()      # b ist gelb (Datum fehlt); zurückstellen geht immer
+        self.assertEqual(self.neu_aufgebaut, [self.pfade[1], self.pfade[2], self.pfade[2]])
+        self.assertIn("Fertig", f.lbl_status.cget("text"))
+
+    def test_waehrend_der_rueckfrage_bleibt_das_abgelegte_zu_sehen(self):
+        """Peter 10.12.2026: Während „Gleicher Absender?“ zeigte das Hauptfenster schon das nächste Dokument und der
+        Prüfplatz warnte rot „liegt nicht mehr an seinem Platz“ - Liste erst nach der Rückfrage neu, keine Warnung."""
+        ziel = plattform.pfad("M - N - O - P - Q - R\\Musterversicherung")
+        b = os.path.join(self.sammlung, "0_Posteingang", "20250102_b.pdf")
+        self.vorschlaege["20250102_b.pdf"] = dict(vorschlag(b), absender="Landesbrand Musterland",
+                                                   zielordner=plattform.pfad("K - L\\Landesbrand Musterland"), ordner_neu=True)
+        f = be.BegleitetFenster(self.app, self.pfade)
+        self.addCleanup(f._schliessen)
+        self.warte(lambda: f.entscheidung is not None)
+        f._ablegen()
+        self.warte(lambda: f.entscheidung is not None and f.nr == 1)
+        f.eingaben["ziel"].delete(0, tk.END)
+        f.eingaben["ziel"].insert(0, ziel)                    # Korrektur -> Rückfrage „Gleicher Absender?“
+        f.eingaben["datum"].delete(0, tk.END)
+        f.eingaben["datum"].insert(0, "02.01.2025")
+        waehrenddessen = []
+
+        def frage(titel, *a, **k):
+            if titel == "Gleicher Absender?":
+                os.remove(b)                                     # wie in echt: schon verschoben
+                angezeigt = self.app.current_preview_path
+                self.app.current_preview_path = self.pfade[2]    # z.B. ein Neuaufbau durch den Watchdog
+                for _ in range(be.ABWEICHUNG_AB + 1):
+                    f._pruefe_anzeige()
+                waehrenddessen.append((len(self.neu_aufgebaut), angezeigt, f.abweichung.winfo_manager()))
+            return True
+        with patch("tools.begleitet_erfassen.mb.askyesno", side_effect=frage):
+            f._ablegen()
+        self.assertEqual(waehrenddessen, [(1, b, "")])         # nur der Neuaufbau nach a; b noch zu sehen, still
+        self.assertEqual(self.neu_aufgebaut[-1], self.pfade[2])   # danach Liste neu mit c
+        self.assertEqual(f.nr, 2)
+
+    def test_liste_nach_dateiname_wie_der_pruefplatz(self):
+        sortiert = []
+        self.app.folder_manager.sortiere_nach_wahl = lambda spalte=None, absteigend=None: sortiert.append(
+            (spalte, absteigend))
+        f = be.BegleitetFenster(self.app, self.pfade)
+        self.addCleanup(f._schliessen)
+        self.assertEqual(sortiert, [("name", False)])
+
+    def test_ordner_aus_unsicher_ohne_rest_abgeben(self):
+        ordner = os.path.join(self.sammlung, "0_Unsicher")
+        f = be.BegleitetFenster(self.app, self.pfade, ordner)
+        self.addCleanup(f._schliessen)
+        self.assertEqual(f.btn_rest.winfo_manager(), "")       # die Vollautomatik liest nur den Posteingang
+        self.assertIn("0_Unsicher", f.title())
+        self.assertFalse(f.ist_verwerfbar())                   # mittendrin bleibt es stehen
+        g = be.BegleitetFenster(self.app, self.pfade)
+        self.addCleanup(g._schliessen)
+        self.assertEqual(g.btn_rest.winfo_manager(), "pack")
+
+
+class TestOrdnerImRechtsklick(unittest.TestCase):
+    """Peter 08.12.2026: „Begleitet erfassen“ auch für jeden Ordner in 0_Unsicher, per Rechtsklick."""
+
+    def setUp(self):
+        self.sammlung = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, self.sammlung, True)
+        self.unsicher = os.path.join(self.sammlung, "0_Unsicher")
+        self.post = os.path.join(self.sammlung, "0_Posteingang")
+        self.anderer = os.path.join(self.sammlung, "A - B - C", "Bank")
+        for ordner in (os.path.join(self.unsicher, "Absender"), os.path.join(self.unsicher, "Ordner"),
+                       os.path.join(self.unsicher, "Datum"), os.path.join(self.post, "Unterordner"), self.anderer):
+            os.makedirs(ordner)
+        for teile in (("0_Unsicher", "Ordner", "b.pdf"), ("0_Unsicher", "Absender", "z.pdf"),
+                      ("0_Unsicher", "Absender", "a.pdf"), ("0_Posteingang", "scan.pdf"),
+                      ("0_Posteingang", "Unterordner", "nicht.pdf"), ("A - B - C", "Bank", "brief.pdf")):
+            open(os.path.join(self.sammlung, *teile), "wb").close()
+
+    def test_erlaubt_nur_posteingang_und_unsicher(self):
+        erlaubt = lambda p: be.begleitet.ordner_erlaubt(self.sammlung, p)       # noqa: E731
+        self.assertTrue(erlaubt(self.post))
+        self.assertTrue(erlaubt(self.unsicher))
+        self.assertTrue(erlaubt(os.path.join(self.unsicher, "Datum")))
+        self.assertFalse(erlaubt(self.anderer))
+        self.assertFalse(erlaubt(self.sammlung))
+
+    def test_dokumente_unsicher_samt_unterordnern_posteingang_flach(self):
+        namen = lambda p: [os.path.relpath(d, self.sammlung) for d in be.begleitet.dokumente_im_ordner(  # noqa: E731
+            self.sammlung, p)]
+        self.assertEqual(namen(self.unsicher), [os.path.join("0_Unsicher", "Absender", "a.pdf"),
+                                                os.path.join("0_Unsicher", "Absender", "z.pdf"),
+                                                os.path.join("0_Unsicher", "Ordner", "b.pdf")])
+        self.assertEqual(namen(self.post), [os.path.join("0_Posteingang", "scan.pdf")])
+
+    def test_grau_ohne_dokumente(self):
+        werkzeug = be.BegleitetErfassenTool()
+        app = types.SimpleNamespace(master_folder=self.sammlung)
+        self.assertIn("folder_menu", werkzeug.menu_hooks)
+        self.assertTrue(werkzeug.ordner_moeglich(app, os.path.join(self.unsicher, "Ordner")))
+        self.assertFalse(werkzeug.ordner_moeglich(app, os.path.join(self.unsicher, "Datum")))   # leer
+        self.assertFalse(werkzeug.ordner_moeglich(app, self.anderer))
 
 
 if __name__ == "__main__":

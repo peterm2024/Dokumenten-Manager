@@ -8,17 +8,18 @@ import app_paths
 import aktivitaet
 import dokumentstatus
 import index_manager
-from titel_datum import EINSTELLUNG_PLATZHALTER, zeile_orange
+from titel_datum import EINSTELLUNG_PLATZHALTER, ist_platzhalter_datum, zeile_orange
 import scan_date
 import suchsyntax
 from ui_utils import UIUtils
+from sprache import _, n_
 from pdf_handler import PDFHandler
 
 # Steht in der leeren Vorschau, wenn eine Textsuche ohne „Inhalt (OCR)“ nichts findet: die
 # Vorschau markiert Treffer im Seitentext auch ohne OCR - ohne Erklärung wirkte es, als fände
 # die Suche das Dokument und zeige es trotzdem nicht in der Liste (Peter 25.10.2026).
-HINWEIS_OHNE_OCR = ("Keine Treffer in Name, Titel, Tags und Dokument-ID.\n\n"
-                    "Mit dem Häkchen „Inhalt (OCR)“ wird auch im Dokumenttext gesucht.")
+HINWEIS_OHNE_OCR = _("Keine Treffer in Name, Titel, Tags und Dokument-ID.\n\n"
+                     "Mit dem Häkchen „Inhalt (OCR)“ wird auch im Dokumenttext gesucht.")
 
 # Wortgrenze der unscharfen Suche - dieselbe wie im Wortschatz des Volltext-Cache
 WORT = index_manager.WORT
@@ -207,7 +208,7 @@ class SearchManager:
     def _iter_documents_live(master_folder):
         """Live-Variante ohne Index: öffnet jede PDF für die Metadaten (langsam, aber immer verfügbar)."""
         documents = []
-        for root_dir, _, files in app_paths.begehe(master_folder):
+        for root_dir, _unter, files in app_paths.begehe(master_folder):
             for entry_name in files:
                 if entry_name.startswith('.') or not entry_name.lower().endswith(".pdf"):
                     continue
@@ -247,6 +248,7 @@ class SearchManager:
         date_to = self.parse_date(date_to_str, ende=True)
         # status:… (Dokumentstatus, KONZEPT_DOKUMENTSTATUS) ist ein Filter, kein Suchbegriff
         search_text, status_muster = suchsyntax.trenne_status(search_text)
+        search_text, nur_platzhalter = suchsyntax.trenne_platzhalter(search_text)
         search_text = search_text.strip().lower()
         # Mehrwort-Suche: jeder Begriff darf in einem ANDEREN Feld stehen ("steuer" im
         # Titel, "2023" nur im Volltext) - darum je Begriff ein eigener Matcher und ein
@@ -281,10 +283,11 @@ class SearchManager:
 
         # Ohne gespeichertes Datum zählt das aus dem Seitentext vermutete (auch für Von/Bis),
         # erst danach das Datei-Datum - gemerkt im Index, FALLSTRICKE #86
-        with aktivitaet.phase("Suche: Dokumentdaten lesen…") as phase:
+        with aktivitaet.phase(_("Suche: Dokumentdaten lesen…")) as phase:
             vermutet = index_manager.vermutete_daten_sicher(
                 self.app, [os.path.join(master_folder, d["rel_path"]) for d in documents if not d["kid_date"]],
-                lambda n, gesamt: (phase.melde(f"Suche: Dokumentdaten lesen {n}/{gesamt}…"), aktivitaet.atme()))
+                lambda n, gesamt: (phase.melde(_("Suche: Dokumentdaten lesen {n}/{gesamt}…").format(n=n, gesamt=gesamt)),
+                                   aktivitaet.atme()))
 
         for doc in documents:
                 entry_name = doc["name"]
@@ -326,6 +329,9 @@ class SearchManager:
                     if not all(ft in splitted_tags_lower for ft in filter_tags):
                         continue
                 if not suchsyntax.status_passt(doc.get("status", ""), status_muster):
+                    continue
+                # datum:platzhalter - nur das gespeicherte Datum zählt, nie ein vermutetes
+                if nur_platzhalter and not ist_platzhalter_datum(doc["kid_date"], platzhalter):
                     continue
 
                 # Text abgleichen (mit * und ? als Wildcards, siehe build_matcher)
@@ -413,7 +419,7 @@ class SearchManager:
         Leere Liste ohne angezeigte Suche.
         """
         text = self._angezeigt[0] if self._angezeigt else ""
-        return self.split_terms(suchsyntax.trenne_status(text)[0]) if isinstance(text, str) else []
+        return self.split_terms(suchsyntax.ohne_filter(text)) if isinstance(text, str) else []
 
     @staticmethod
     def anzeige_nach_suche(angezeigt_rel, treffer_rels, suchtext, ocr):
@@ -438,11 +444,11 @@ class SearchManager:
         return self._angezeigt is not None
 
     def eingegebene_filter(self):
-        """(Suchtext, Von, Bis, Filter-Tags) aus den Feldern - Platzhalter „TT.MM.JJJJ“ zählt als leer."""
+        """(Suchtext, Von, Bis, Filter-Tags) aus den Feldern - der Platzhalter (UIUtils.DATUM_PLATZHALTER) zählt als leer."""
         def feld(name):
             widget = getattr(self.app, name, None)
             wert = widget.get().strip() if widget is not None else ""
-            return "" if wert == "TT.MM.JJJJ" else wert
+            return "" if wert == UIUtils.DATUM_PLATZHALTER else wert
         filter_tags = []
         if hasattr(self.app, 'tag_mode_var') and self.app.tag_mode_var.get() == "filter":
             for item in self.app.tree_tags.selection():
@@ -509,10 +515,10 @@ class SearchManager:
         self.app.entry_search.delete(0, tk.END)
         
         self.app.entry_date_from.delete(0, tk.END)
-        UIUtils.add_placeholder(self.app.entry_date_from, "TT.MM.JJJJ")
+        UIUtils.add_placeholder(self.app.entry_date_from, UIUtils.DATUM_PLATZHALTER)
         
         self.app.entry_date_to.delete(0, tk.END)
-        UIUtils.add_placeholder(self.app.entry_date_to, "TT.MM.JJJJ")
+        UIUtils.add_placeholder(self.app.entry_date_to, UIUtils.DATUM_PLATZHALTER)
         
         if self.app.tag_mode_var.get() == "filter": 
             self.app.tree_tags.selection_remove(self.app.tree_tags.selection())
@@ -521,7 +527,7 @@ class SearchManager:
 
     def apply_filters(self):
         """Liest die UI aus, führt die Suche aus, färbt die Treffer und befüllt das Grid neu."""
-        with aktivitaet.phase("Suche läuft…"):
+        with aktivitaet.phase(_("Suche läuft…")):
             try:
                 self._apply_filters()
             finally:
@@ -535,9 +541,7 @@ class SearchManager:
 
     def _apply_filters(self):
         search_text = self.app.entry_search.get()
-        date_from_str = self.app.entry_date_from.get()
-        date_to_str = self.app.entry_date_to.get()
-        st, df, dt, filter_tags = self.eingegebene_filter()
+        st, df, dt, filter_tags = self.eingegebene_filter()   # Platzhalter der Datumsfelder = leer
 
         # Prüfen, ob überhaupt ein Filter aktiv ist - und ab jetzt als angezeigte Suche merken
         is_searching = bool(st or df or dt or filter_tags)
@@ -569,7 +573,7 @@ class SearchManager:
             return
             
         # Eigentliche Suche ausführen
-        results = self.execute_search(self.app.master_folder, search_text, date_from_str, date_to_str, filter_tags)
+        results = self.execute_search(self.app.master_folder, search_text, df, dt, filter_tags)
         self._zeige_trefferzahl(len(results))
 
         # --- NEU: Ermittle den aktuell links markierten Ordner ---
@@ -610,7 +614,7 @@ class SearchManager:
         angezeigt_rel = os.path.relpath(angezeigt, self.app.master_folder) if angezeigt else ""
         use_ocr = bool(getattr(self.app, 'use_ocr_var', None) and self.app.use_ocr_var.get())
         hinweis = self.anzeige_nach_suche(angezeigt_rel, [r[4] for r in results],
-                                          suchsyntax.trenne_status(search_text)[0], use_ocr)   # ohne status: kein OCR-Rat
+                                          suchsyntax.ohne_filter(search_text), use_ocr)   # nur Filter: kein OCR-Rat
         if hinweis is not None:
             self.app.leere_dokumentanzeige(hinweis)
 
@@ -618,10 +622,10 @@ class SearchManager:
         """Trefferzahl neben der Suchleiste (Peter 05.11.2026); None = keine Suche, die Anzeige bleibt leer."""
         anzeige = getattr(self.app, 'lbl_treffer', None)
         if anzeige is not None:
-            text = "" if anzahl is None else f"{anzahl} Treffer"
+            text = "" if anzahl is None else _("{n} Treffer").format(n=anzahl)
             verborgen = getattr(self, "ausgeblendete_treffer", 0)
             if anzahl is not None and verborgen:      # Sonst wirkt eine gesuchte Mail wie verloren
-                text += f" (+{verborgen} {'Mail' if verborgen == 1 else 'Mails'} ausgeblendet)"
+                text += n_(" (+1 Mail ausgeblendet)", " (+{n} Mails ausgeblendet)", verborgen).format(n=verborgen)
             # Nur dieser längere Text darf die feste Breite sprengen, die Leiste springt nur bei ausgeblendeten Treffern
             anzeige.config(width=max(TREFFER_BREITE, len(text)))
             anzeige.config(text=text)

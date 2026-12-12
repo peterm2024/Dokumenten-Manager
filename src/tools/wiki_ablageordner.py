@@ -25,8 +25,9 @@ import aktivitaet
 import auto_pilot
 import ordner_steckbrief
 from ui_utils import Tooltip, UIUtils
+from sprache import _
 
-NUR_ANZEIGE_TEXT = "nur Anzeige"
+NUR_ANZEIGE_TEXT = _("nur Anzeige")
 
 
 def ordner_zeilen(steckbriefe, suche=""):
@@ -48,7 +49,8 @@ def merkmal_zeilen(steckbriefe, ordner):
     (KONZEPT „Felder“ Schritt 2)."""
     zeilen = []
     for art, wert, n, aus in steckbriefe.von_ordner(ordner):
-        zustand = NUR_ANZEIGE_TEXT if art in ordner_steckbrief.NUR_ANZEIGE else "ausgeschlossen" if aus else "zählt"
+        zustand = (NUR_ANZEIGE_TEXT if art in ordner_steckbrief.NUR_ANZEIGE else _("ausgeschlossen") if aus
+                   else _("zählt"))
         zeilen.append((ordner_steckbrief.rubrik(art), art, wert, n, zustand, aus))
     return zeilen
 
@@ -93,7 +95,7 @@ class AblageordnerFenster(tk.Toplevel):
         UIUtils.werkzeugfenster(self, wiki)
         self.app = wiki.app
         self.wissen = wiki.wissen
-        self.title("Ablageordner")
+        self.title(_("Ablageordner"))
         self.steckbriefe = None
         self.dokumente = {}
         self._ordner = []                                 # Zeile i links = _ordner[i]
@@ -111,16 +113,16 @@ class AblageordnerFenster(tk.Toplevel):
     def _baue(self):
         rand = UIUtils.px(self, 10)
         ttk.Label(self, wraplength=UIUtils.px(self, 860), justify=tk.LEFT, text=(
-            "Der Steckbrief eines Ordners: was in mindestens zwei seiner Dokumente und fast nur dort steht - wer "
+            _("Der Steckbrief eines Ordners: was in mindestens zwei seiner Dokumente und fast nur dort steht - wer "
             "schreibt (Absender), was mich mit ihm verbindet (Beziehung: Kunden-, Vertragsnummer …) und worum es "
             "geht (Gegenstand). Trägt ein neues Dokument dieselben Merkmale, schlägt die Vollautomatik diesen Ordner "
             "vor; grau: „nur Anzeige“ (Name, Domain, Steuer-ID) zählt dabei nie. Gehört ein Merkmal nicht zum "
-            "Ordner, etwa weil es auch in anderen Ordnern gilt: ausschließen.")
+            "Ordner, etwa weil es auch in anderen Ordnern gilt: ausschließen."))
         ).pack(fill=tk.X, padx=rand, pady=(rand, 4))
 
         unten = ttk.Frame(self)                           # Knopfleiste VOR dem dehnbaren Inhalt mit side=BOTTOM
         unten.pack(side=tk.BOTTOM, fill=tk.X, padx=rand, pady=(4, rand))
-        ttk.Button(unten, text="Schließen", command=self.destroy).pack(side=tk.RIGHT)
+        ttk.Button(unten, text=_("Schließen"), command=self.destroy).pack(side=tk.RIGHT)
         self.status = ttk.Label(unten, foreground="gray40")
         self.status.pack(side=tk.LEFT)
 
@@ -134,11 +136,11 @@ class AblageordnerFenster(tk.Toplevel):
         self.var_suche = tk.StringVar()
         suche = ttk.Entry(links, textvariable=self.var_suche)
         suche.pack(fill=tk.X, pady=(0, 4))
-        Tooltip(suche, "Ordner nach ihrem Namen filtern")
-        self.var_suche.trace_add("write", lambda *_: self._fuelle_ordner())
+        Tooltip(suche, _("Ordner nach ihrem Namen filtern"))
+        self.var_suche.trace_add("write", lambda *_args: self._fuelle_ordner())
         self.tree_ordner = ttk.Treeview(links, columns=("ordner", "anzahl"), show="headings", selectmode="browse")
-        self.tree_ordner.heading("ordner", text="Ordner", anchor="w")
-        self.tree_ordner.heading("anzahl", text="Merkmale", anchor="e")
+        self.tree_ordner.heading("ordner", text=_("Ordner"), anchor="w")
+        self.tree_ordner.heading("anzahl", text=_("Merkmale"), anchor="e")
         self.tree_ordner.column("ordner", width=UIUtils.px(self, 260), anchor="w")
         self.tree_ordner.column("anzahl", width=UIUtils.px(self, 80), anchor="e", stretch=False)
         self.tree_ordner.pack(fill=tk.BOTH, expand=True)
@@ -148,22 +150,22 @@ class AblageordnerFenster(tk.Toplevel):
         innen.pack(fill=tk.BOTH, expand=True, padx=(rand, 0))
         rahmen_belege = ttk.Frame(innen)                  # Belege unten, die Merkmale bekommen den Rest
         rahmen_belege.pack(side=tk.BOTTOM, fill=tk.X, pady=(8, 0))
-        ttk.Label(rahmen_belege, text="Belege (Dokumente des Ordners mit diesem Merkmal)").pack(anchor="w")
+        ttk.Label(rahmen_belege, text=_("Belege (Dokumente des Ordners mit diesem Merkmal)")).pack(anchor="w")
         self.tree_belege = ttk.Treeview(rahmen_belege, show="tree", height=6, selectmode="browse")
         self.tree_belege.pack(fill=tk.X, pady=(4, 0))
         self.tree_belege.bind("<<TreeviewSelect>>", lambda _e: self._beleg_zeigen())
-        Tooltip(self.tree_belege, "Ein Klick zeigt das Dokument im Hauptfenster und markiert dort das Merkmal (grün)")
+        Tooltip(self.tree_belege, _("Ein Klick zeigt das Dokument im Hauptfenster und markiert dort das Merkmal (grün)"))
 
         kopf = ttk.Frame(innen)
         kopf.pack(fill=tk.X)
         self.lbl_ordner = ttk.Label(kopf, font=("", UIUtils.schriftgroesse(self, 1), "bold"))
         self.lbl_ordner.pack(side=tk.LEFT)
-        self.btn_umschalten = ttk.Button(kopf, text="Ausschließen", command=self._umschalten, state=tk.DISABLED)
+        self.btn_umschalten = ttk.Button(kopf, text=_("Ausschließen"), command=self._umschalten, state=tk.DISABLED)
         self.btn_umschalten.pack(side=tk.RIGHT)
-        Tooltip(self.btn_umschalten, "Das Merkmal zählt für diesen Ordner nicht mehr - Vollautomatik und "
+        Tooltip(self.btn_umschalten, _("Das Merkmal zählt für diesen Ordner nicht mehr - Vollautomatik und "
                                      "Ablage-Vorschau beachten das ab ihrer nächsten Runde. Rückgängig mit "
-                                     "„Wieder zulassen“.")
-        spalten = (("art", "Art", 150), ("wert", "Merkmal", 220), ("n", "Dokumente", 80), ("zustand", "", 100))
+                                     "„Wieder zulassen“."))
+        spalten = (("art", _("Art"), 150), ("wert", _("Merkmal"), 220), ("n", _("Dokumente"), 80), ("zustand", "", 100))
         # Rubriken als aufgeklappte Elternzeilen (Absender, Beziehung, Gegenstand), die Merkmale darunter
         self.tree_merkmale = ttk.Treeview(innen, columns=[s[0] for s in spalten], show="tree headings",
                                           selectmode="browse")
@@ -179,11 +181,11 @@ class AblageordnerFenster(tk.Toplevel):
 
     # ---------------------------------------------------------------- Laden (Hintergrund)
     def _lade(self):
-        self.status.config(text="Lese den Volltext der Sammlung…")
+        self.status.config(text=_("Lese den Volltext der Sammlung…"))
 
         def arbeit():
             try:
-                with aktivitaet.phase("Wiki: Steckbriefe der Ablageordner…"):
+                with aktivitaet.phase(_("Wiki: Steckbriefe der Ablageordner…")):
                     ergebnis = lade_ansicht(self.app, self.wissen)
                 fehler = None
             except Exception as e:                        # noqa: BLE001 - im Fenster sagen statt still leer
@@ -198,14 +200,14 @@ class AblageordnerFenster(tk.Toplevel):
         if not self.winfo_exists():
             return
         if fehler:
-            self.status.config(text=f"Steckbriefe nicht lesbar ({fehler}).")
+            self.status.config(text=_("Steckbriefe nicht lesbar ({fehler}).").format(fehler=fehler))
             self._log(f"Wiki: Steckbriefe nicht lesbar ({fehler})", "warning")
             return
         self.steckbriefe, self.dokumente = ergebnis
         self._fuelle_ordner()
         n_dokumente = sum(len(d) for d in self.dokumente.values())
-        self.status.config(text=f"{len(self._ordner)} Ordner mit Merkmalen, gezählt aus {n_dokumente} Dokumenten "
-                                "mit Text.")
+        self.status.config(text=_("{ordner} Ordner mit Merkmalen, gezählt aus {dokumente} Dokumenten mit Text.").format(
+            ordner=len(self._ordner), dokumente=n_dokumente))
         self._log(f"Wiki: Ablageordner geöffnet ({len(self._ordner)} Ordner mit Merkmalen)")
 
     # ---------------------------------------------------------------- Listen
@@ -216,7 +218,7 @@ class AblageordnerFenster(tk.Toplevel):
         self._ordner = [z[0] for z in zeilen]
         self.tree_ordner.delete(*self.tree_ordner.get_children())
         for i, (ordner, gilt, aus) in enumerate(zeilen):
-            self.tree_ordner.insert("", tk.END, iid=str(i), values=(ordner, f"{gilt} (+{aus} aus)" if aus else str(gilt)))
+            self.tree_ordner.insert("", tk.END, iid=str(i), values=(ordner, _("{gilt} (+{aus} aus)").format(gilt=gilt, aus=aus) if aus else str(gilt)))
         self._zeige_ordner(None)
 
     def _gewaehlter_ordner(self):
@@ -262,13 +264,13 @@ class AblageordnerFenster(tk.Toplevel):
         self.tree_belege.delete(*self.tree_belege.get_children())
         self._belege = []
         if not merkmal or not ordner:
-            self.btn_umschalten.config(state=tk.DISABLED, text="Ausschließen")
+            self.btn_umschalten.config(state=tk.DISABLED, text=_("Ausschließen"))
             self._markierung_nachziehen(None)
             return
         art, wert, aus = merkmal
         # „nur Anzeige“ stimmt ohnehin nie ab - nichts auszuschließen
         self.btn_umschalten.config(state=tk.DISABLED if self.wissen.nur_lesen or self._nur_anzeige() else tk.NORMAL,
-                                   text="Wieder zulassen" if aus else "Ausschließen")   # nur_lesen: Schritt 5b
+                                   text=_("Wieder zulassen") if aus else _("Ausschließen"))   # nur_lesen: Schritt 5b
         self._belege = ordner_steckbrief.belege(self.dokumente, ordner, art, wert)
         for i, rel in enumerate(self._belege):
             self.tree_belege.insert("", tk.END, iid=str(i), text=os.path.basename(rel))
@@ -288,7 +290,8 @@ class AblageordnerFenster(tk.Toplevel):
                 self.wissen.merkmal_ausschliessen(ordner, art, wert)
                 self.steckbriefe.schliesse_aus(ordner, art, wert)
         except Exception as e:                            # noqa: BLE001 - Datei gesperrt o.ä.: sagen, nichts ändern
-            mb.showerror("Ablageordner", f"Konnte das Wiki nicht speichern ({type(e).__name__}).", parent=self)
+            mb.showerror(_("Ablageordner"), _("Konnte das Wiki nicht speichern ({fehler}).").format(
+                fehler=type(e).__name__), parent=self)
             return
         self._log("Wiki: Steckbrief-Merkmal " + ("wieder zugelassen" if aus else "ausgeschlossen"))
         # Nur die Zahl links nachziehen: die Liste neu zu füllen löste ein spätes <<TreeviewSelect>> aus, das die
@@ -296,7 +299,8 @@ class AblageordnerFenster(tk.Toplevel):
         zeile = next((z for z in ordner_zeilen(self.steckbriefe) if z[0] == ordner), None)
         auswahl = self.tree_ordner.selection()
         if zeile and auswahl:
-            self.tree_ordner.set(auswahl[0], "anzahl", f"{zeile[1]} (+{zeile[2]} aus)" if zeile[2] else str(zeile[1]))
+            self.tree_ordner.set(auswahl[0], "anzahl", _("{gilt} (+{aus} aus)").format(gilt=zeile[1], aus=zeile[2])
+                                 if zeile[2] else str(zeile[1]))
         self._zeige_ordner(ordner, waehle_merkmal=(art, wert))
 
     def destroy(self):
@@ -331,7 +335,7 @@ class AblageordnerFenster(tk.Toplevel):
         self._markiere(pfad, merkmal)                     # vor dem Anzeigen: das erste Zeichnen markiert schon
         folder_manager = getattr(self.app, "folder_manager", None)
         if folder_manager is None or not folder_manager.zeige_dokument(pfad):
-            mb.showinfo("Ablageordner", "Das Dokument ist in der Sammlung nicht (mehr) zu finden.", parent=self)
+            mb.showinfo(_("Ablageordner"), _("Das Dokument ist in der Sammlung nicht (mehr) zu finden."), parent=self)
 
     def _log(self, text, stufe="info"):
         """Nur Zahlen, nie Merkmale oder Ordner (Datenschutz)."""

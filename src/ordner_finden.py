@@ -85,6 +85,24 @@ def sortierbuchstabe(name):
     return ""
 
 
+def neuer_ordner_rel(eingabe, ordnerliste):
+    """
+    Getippter, noch nicht vorhandener Ordner -> Pfad relativ zur Sammlung (Peter 08.12.2026, zuerst bei „Verschieben
+    nach…“, dann in der Ablage-Vorschau: „wenn der neue Ordner auch automatisch seinen Parent-Ordner gefunden hätte“).
+    Jeder Teil wird bereinigt wie ein Ordnername der Vollautomatik (verbotene Zeichen, „..“ fällt weg); ein einzelner
+    Name kommt in seine Buchstabengruppe wie bei der automatischen Ablage. "" = nichts Brauchbares getippt.
+    """
+    teile = [bereinige_ordnername(t) for t in re.split(r"[\\/]", eingabe or "")]
+    teile = [t for t in teile if t]
+    if not teile:
+        return ""
+    if len(teile) == 1:
+        gruppe = finde_buchstabengruppe(teile[0], ordnerliste)
+        if gruppe:
+            teile.insert(0, gruppe)
+    return os.path.join(*teile)
+
+
 def finde_buchstabengruppe(name, vorhandene_ordner):
     """
     Sucht unter den Ordnern der OBERSTEN Ebene den Buchstabengruppen-Ordner, unter den ein
@@ -200,13 +218,61 @@ def absender_ist_kuerzel(absender):
     Abkürzung dabei sein, damit 'ADAC' oder 'HKV' NICHT als Kürzel gelten (das sind
     gebräuchliche Namen, die als Ordner funktionieren).
     """
-    woerter = (absender or "").split()
+    # Peter 09.12.2026 (Markenname in Binnenschreibung als „Kürzel“ verworfen, obwohl die KI ihn richtig las): Im
+    # Lauf vom 08.12. waren fast alle 24 „Kürzel“ Fehlalarme - Binnenschreibung bei Marken und „GmbH“ selbst (b-H).
+    # Rechtsformen zählen darum nicht mit, und Binnenschreibung nur, wenn ein Teil keinen Vokal hat („LfSt“).
+    woerter = [w for w in (absender or "").split() if w.strip(".,").lower() not in _RECHTSFORMEN]
     if not woerter:
         return False
-    abgekuerzt = [w for w in woerter if _ABKUERZUNG.match(w) or _BINNENVERSAL.search(w)]
+    abgekuerzt = [w for w in woerter if _ABKUERZUNG.match(w) or _binnen_kuerzel(w)]
     if not abgekuerzt:
         return False
-    return all(_ABKUERZUNG.match(w) or _BINNENVERSAL.search(w) or len(w.strip(".,")) <= 4 for w in woerter)
+    return all(_ABKUERZUNG.match(w) or _binnen_kuerzel(w) or len(w.strip(".,")) <= 4 for w in woerter)
+
+
+_RECHTSFORMEN = {"gmbh", "mbh", "ag", "kg", "kgaa", "ohg", "se", "ug", "e.v", "ev", "co", "inc", "ltd", "&"}
+_WORTTEIL = re.compile(r"[A-ZÄÖÜ]?[a-zäöüß]+|[A-ZÄÖÜ]+(?![a-zäöüß])")
+_VOKAL = re.compile(r"[aeiouyäöü]", re.IGNORECASE)
+
+
+def _binnen_kuerzel(wort):
+    """Binnenschreibung als Abkürzung: 'LfSt', 'BayLfSt' (ein Teil ohne Vokal) ja - Markennamen in Binnenschreibung
+    (alle Teile mit Vokal, etwa „MusterDirekt“) nein."""
+    return bool(_BINNENVERSAL.search(wort)) and any(not _VOKAL.search(t) for t in _WORTTEIL.findall(wort))
+
+
+# Rücksendezeile nach DIN 5008 (Peter 09.12.2026: „über die Struktur von einem Geschäftsbrief“): die kleine Zeile über
+# dem Anschriftfeld, „Firma, Straße, PLZ Ort“ - Form A ab 27 mm, Form B ab 45 mm von oben, links bis 85 mm breit.
+# Gemessen am Korpus (KID-Messungen/betatest/din5008_messen.py): in 159 von 402 Briefen, allein in 72 % der richtige
+# Absender - darum nur als VORSCHLAG, wenn die KI keinen Absender las (auto_pilot.baue_entscheidung).
+_RUECKSENDE_Y_MM = (20, 70)
+_RUECKSENDE_X_MAX_MM = 110
+_RUECKSENDE_PLZ = re.compile(r"\b\d{5}\s+[A-ZÄÖÜ][\wäöüß.-]+")
+_RUECKSENDE_TRENNER = re.compile(r"\s*(?:,|·|•|\||–|—|\s-\s)\s*")
+
+
+def ruecksende_name(zeilen):
+    """
+    Absendername aus der Rücksendezeile oder "". :param zeilen: [(text, x_mm, y_mm, schriftgröße)] wie
+    PDFHandler.zeilen_mit_lage. Kandidat ist eine Zeile in der Zone mit Postleitzahl, die sich in mindestens zwei Teile
+    trennen lässt (Name UND Anschrift); von mehreren gilt die mit der kleinsten Schrift. Der erste Teil ist der Name -
+    eine Straße, eine Postleitzahl oder ein Kürzel taugt nicht.
+    """
+    kandidaten = []
+    for text, x_mm, y_mm, groesse in zeilen or []:
+        if not (_RUECKSENDE_Y_MM[0] <= y_mm <= _RUECKSENDE_Y_MM[1] and x_mm <= _RUECKSENDE_X_MAX_MM):
+            continue
+        if not _RUECKSENDE_PLZ.search(text):
+            continue
+        teile = [t.strip() for t in _RUECKSENDE_TRENNER.split(text) if t.strip()]
+        if len(teile) >= 2:
+            kandidaten.append((groesse, y_mm, teile[0]))
+    for _groesse, _y, name in sorted(kandidaten):
+        if (len(re.findall(r"[^\W\d_]", name)) >= 3 and not _RUECKSENDE_PLZ.search(name)
+                and not re.search(r"(?i)(straße|strasse|str\.|weg|platz|postfach)\b.*\d", name)
+                and not absender_ist_kuerzel(name)):
+            return name
+    return ""
 
 
 def ordnername_passt_zum_absender(ordnername, absender):

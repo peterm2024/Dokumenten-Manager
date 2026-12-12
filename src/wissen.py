@@ -59,6 +59,7 @@ import sqlite3
 import app_paths
 import ordner_steckbrief
 import sicher_speichern
+from sprache import _
 
 START_ARTEN = ("Person", "Firma", "Behörde", "Immobilie", "Fahrzeug", "Vertrag", "Versicherung", "Sonstiges")
 MAX_ANGABE = 300                      # Zeichen je Angabe - eine Zeile, kein Aufsatz
@@ -202,7 +203,7 @@ def telefon_einheitlich(wert):
     if m:
         vor, rest = m.groups()
     elif "/" in w:
-        vor, _, rest = w.partition("/")
+        vor, _strich, rest = w.partition("/")
     else:
         vor, rest = (re.split(r"[\s\-–.]+", w.strip(), maxsplit=1) + [""])[:2]
     vor, rest = re.sub(r"\D", "", vor), re.sub(r"\D", "", rest)
@@ -282,8 +283,9 @@ class Eingabefehler(ValueError):
 class NurLesen(Eingabefehler):
     """Das Wiki ist hier nur zum Lesen offen (ein anderer Rechner bearbeitet es)."""
 
-    def __init__(self, text="Das Wiki ist gerade an einem anderen Rechner zum Bearbeiten offen - hier nur zum Lesen."):
-        super().__init__(text)
+    def __init__(self, text=None):
+        super().__init__(text or _("Das Wiki ist gerade an einem anderen Rechner zum Bearbeiten offen - hier nur zum "
+                                   "Lesen."))
 
 
 def _jetzt():
@@ -400,7 +402,7 @@ class Wissen:
         """Neue Schublade am Ende; gibt es sie schon (Schreibweise egal), deren Id. :return: Id"""
         name = _leer(name)
         if not name:
-            raise Eingabefehler("Bitte einen Namen für die Schublade eintragen.")
+            raise Eingabefehler(_("Bitte einen Namen für die Schublade eintragen."))
 
         return self._mit(lambda con: self._art_id(con, name))
 
@@ -409,7 +411,7 @@ class Wissen:
         """Schublade als Id oder als Name (dann gesucht, sonst am Ende angelegt) → Id."""
         if not isinstance(art, str):
             if con.execute("SELECT 1 FROM art WHERE id = ?", (art,)).fetchone() is None:
-                raise Eingabefehler("Die Schublade gibt es nicht (mehr).")
+                raise Eingabefehler(_("Die Schublade gibt es nicht (mehr)."))
             return art
         da = con.execute("SELECT id FROM art WHERE name = ?", (art,)).fetchone()
         if da:
@@ -420,12 +422,13 @@ class Wissen:
     def art_umbenennen(self, art_id, name):
         name = _leer(name)
         if not name:
-            raise Eingabefehler("Bitte einen Namen für die Schublade eintragen.")
+            raise Eingabefehler(_("Bitte einen Namen für die Schublade eintragen."))
 
         def arbeit(con):
             da = con.execute("SELECT id FROM art WHERE name = ?", (name,)).fetchone()
             if da and da["id"] != art_id:
-                raise Eingabefehler(f"Eine Schublade „{name}“ gibt es schon - zum Vereinen bitte zusammenlegen.")
+                raise Eingabefehler(_("Eine Schublade „{name}“ gibt es schon - zum Vereinen bitte zusammenlegen.").format(
+                    name=name))
             con.execute("UPDATE art SET name = ? WHERE id = ?", (name, art_id))
         self._mit(arbeit)
 
@@ -434,9 +437,9 @@ class Wissen:
         verloren (dafür gibt es `arten_zusammenlegen`)."""
         def arbeit(con):
             if con.execute("SELECT 1 FROM eintrag WHERE art = ?", (art_id,)).fetchone():
-                raise Eingabefehler("In der Schublade liegen noch Einträge - bitte erst mit einer anderen zusammenlegen.")
+                raise Eingabefehler(_("In der Schublade liegen noch Einträge - bitte erst mit einer anderen zusammenlegen."))
             if con.execute("SELECT COUNT(*) FROM art").fetchone()[0] <= 1:
-                raise Eingabefehler("Die letzte Schublade bleibt.")
+                raise Eingabefehler(_("Die letzte Schublade bleibt."))
             con.execute("DELETE FROM art WHERE id = ?", (art_id,))
         self._mit(arbeit)
 
@@ -447,7 +450,7 @@ class Wissen:
 
         def arbeit(con):
             if con.execute("SELECT COUNT(*) FROM art WHERE id IN (?, ?)", (von, nach)).fetchone()[0] != 2:
-                raise Eingabefehler("Die Schublade gibt es nicht mehr.")
+                raise Eingabefehler(_("Die Schublade gibt es nicht mehr."))
             n = con.execute("UPDATE eintrag SET art = ? WHERE art = ?", (nach, von)).rowcount
             con.execute("DELETE FROM art WHERE id = ?", (von,))
             return n
@@ -598,7 +601,7 @@ class Wissen:
     @staticmethod
     def _gibt_es(con, eintrag_id):
         if con.execute("SELECT 1 FROM eintrag WHERE id = ?", (eintrag_id,)).fetchone() is None:
-            raise Eingabefehler("Den Eintrag gibt es nicht mehr.")
+            raise Eingabefehler(_("Den Eintrag gibt es nicht mehr."))
 
     def speichere(self, art, bezeichnung, notiz="", eintrag_id=None):
         """Legt einen Eintrag an oder ändert Schublade, Bezeichnung und Notiz eines vorhandenen. Angaben, Belege und
@@ -606,10 +609,10 @@ class Wissen:
         :param art: Id der Schublade oder ihr Name (solange es die Datei noch nicht gibt, haben Schubladen keine Id)
         :return: Id"""
         if isinstance(art, str) and not _leer(art):
-            raise Eingabefehler("Bitte eine Schublade wählen.")
+            raise Eingabefehler(_("Bitte eine Schublade wählen."))
         bezeichnung = _leer(bezeichnung)
         if not bezeichnung:
-            raise Eingabefehler("Bitte eine Bezeichnung eintragen.")
+            raise Eingabefehler(_("Bitte eine Bezeichnung eintragen."))
         notiz = str(notiz or "").strip()
 
         def arbeit(con):
@@ -637,7 +640,7 @@ class Wissen:
         - Die Notiz von `geht` wird angehängt, seine Bezeichnung steht als Angabe „Auch: …“ dabei, wenn sie anders lautet.
         :return: {"angaben": …, "belege": …, "verbunden": …} - was dazukam"""
         if bleibt == geht:
-            raise Eingabefehler("Ein Eintrag lässt sich nicht mit sich selbst zusammenlegen.")
+            raise Eingabefehler(_("Ein Eintrag lässt sich nicht mit sich selbst zusammenlegen."))
 
         def arbeit(con):
             self._gibt_es(con, bleibt)
@@ -677,13 +680,13 @@ class Wissen:
         """(Merkmal, Wert) geprüft - `angabe` als Paar oder Zeile „Merkmal: Wert“ (`teile_angabe`)."""
         merkmal, wert = teile_angabe(angabe)
         if not wert:
-            raise Eingabefehler("Die Angabe braucht einen Wert." if merkmal else "Die Angabe ist leer.")
+            raise Eingabefehler(_("Die Angabe braucht einen Wert.") if merkmal else _("Die Angabe ist leer."))
         if len(merkmal) > MAX_MERKMAL:
-            raise Eingabefehler(f"Ein Merkmal ist ein kurzer Name (höchstens {MAX_MERKMAL} Zeichen), etwa „Telefon“ "
-                                "oder „Versicherungsnummer“.")
+            raise Eingabefehler(_("Ein Merkmal ist ein kurzer Name (höchstens {n} Zeichen), etwa „Telefon“ oder "
+                                  "„Versicherungsnummer“.").format(n=MAX_MERKMAL))
         if len(angabe_text(merkmal, wert)) > MAX_ANGABE:
-            raise Eingabefehler(f"Eine Angabe ist eine kurze Zeile (höchstens {MAX_ANGABE} Zeichen). Längeres passt in "
-                                "die Notiz.")
+            raise Eingabefehler(_("Eine Angabe ist eine kurze Zeile (höchstens {n} Zeichen). Längeres passt in die "
+                                  "Notiz.").format(n=MAX_ANGABE))
         return merkmal, wert_einheitlich(merkmal, wert)
 
     @staticmethod
@@ -709,7 +712,7 @@ class Wissen:
         :return: Id der neuen Angabe oder None"""
         merkmal, wert = self._angabe_werte(angabe)
         if zitat and not kid_id:
-            raise Eingabefehler("Ein Zitat braucht das Dokument, aus dem es stammt.")
+            raise Eingabefehler(_("Ein Zitat braucht das Dokument, aus dem es stammt."))
 
         def arbeit(con):
             self._gibt_es(con, eintrag_id)
@@ -738,7 +741,7 @@ class Wissen:
         def arbeit(con):
             z = con.execute("SELECT eintrag FROM angabe WHERE id = ?", (angabe_id,)).fetchone()
             if z is None:
-                raise Eingabefehler("Die Angabe gibt es nicht mehr.")
+                raise Eingabefehler(_("Die Angabe gibt es nicht mehr."))
             self._beruehrt(con, z["eintrag"])
             andere = self._gleiche_angabe(con, z["eintrag"], merkmal, wert, ausser=angabe_id)
             if andere is not None:
@@ -810,7 +813,7 @@ class Wissen:
         Verglichen wird über ordner_steckbrief.schluessel: dieselbe Nummer in einer anderen Schreibweise der
         Texterkennung ist schon ausgeschlossen (Einschub A). :return: True, wenn neu"""
         if not ordner or not art or not wert:
-            raise Eingabefehler("Ordner und Merkmal fehlen.")
+            raise Eingabefehler(_("Ordner und Merkmal fehlen."))
 
         def arbeit(con):
             if self._gleiche_ausschluesse(con, ordner, art, wert):
@@ -870,7 +873,7 @@ class Wissen:
     def beleg_hinzu(self, eintrag_id, kid_id, titel=""):
         """Ein Dokument (über seine KID_ID) als Beleg. Doppelt eingetragen wird nichts. :return: True, wenn neu"""
         if not kid_id:
-            raise Eingabefehler("Das Dokument hat keine Dokument-ID.")
+            raise Eingabefehler(_("Das Dokument hat keine Dokument-ID."))
 
         def arbeit(con):
             self._gibt_es(con, eintrag_id)
@@ -893,7 +896,7 @@ class Wissen:
     def verbinde(self, a, b):
         """„Verbunden mit“ - ohne Richtung, nie doppelt, nie mit sich selbst. :return: True, wenn neu"""
         if a == b:
-            raise Eingabefehler("Ein Eintrag lässt sich nicht mit sich selbst verbinden.")
+            raise Eingabefehler(_("Ein Eintrag lässt sich nicht mit sich selbst verbinden."))
 
         def arbeit(con):
             self._gibt_es(con, a)

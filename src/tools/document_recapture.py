@@ -27,6 +27,7 @@ from tools.base_tool import BaseTool, ToolContext
 from pdf_handler import PDFHandler
 from text_quality import textqualitaet_prozent
 from ui_utils import UIUtils, ProgressDialog
+from sprache import _
 
 # Anzeigetexte je Seiten-Typ aus PDFHandler.classify_pages
 TYP_BESCHREIBUNG = {
@@ -82,7 +83,7 @@ class DocumentRecaptureTool(BaseTool):
 
     @property
     def name(self) -> str:
-        return "Dokument neu erfassen"
+        return _("Dokument neu erfassen")
 
     @property
     def menu_group(self) -> str:
@@ -90,7 +91,7 @@ class DocumentRecaptureTool(BaseTool):
 
     @property
     def menu_label(self) -> str:
-        return "Dokument neu erfassen (Textebene erneuern)…"
+        return _("Dokument neu erfassen (Textebene erneuern)…")
 
     @property
     def absicht(self) -> str:

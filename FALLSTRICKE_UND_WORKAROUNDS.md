@@ -1535,3 +1535,68 @@ Peter (08.12.2026, echte Sammlung): „PDF ist geschützt - Dieses PDF ist schre
 **Lösung:** Peter: „Wir ändern ja nicht das Dokument, sondern lediglich die Metainformationen“. Solche PDFs gehen jetzt wie signierte über `_write_metadata_incremental` (`saveIncr`): An einer Kopie gemessen bleiben Verschlüsselung und Rechte, Seitenzahl und Seitenbild gleich, die Originaldatei steht Byte für Byte vorne - abgeschnitten ist sie wieder das Original. Jedes Speichern hängt etwa 1 KB an (frühere Werte bleiben darunter in der Datei). Angehängt wird an eine Kopie daneben, die erst nach der Gegenprobe (alter Inhalt Byte für Byte vorne, gleiche Seitenzahl) per `ersetze_datei` das Original ersetzt - ein Abbruch mittendrin ließ sonst das Dateiende kaputt (auch für signierte). Abgelehnt werden nur noch PDFs mit Öffnen-Passwort; Neu-Erfassen (ändert Seiteninhalt) bleibt für alle geschützten verweigert.
 
 **Merksatz:** Bevor ein Schutz „aufgehoben“ wird, prüfen, ob sich das Ziel ohne Eingriff ins Original erreichen lässt - ein inkrementeller Anhang ändert die Metadaten und lässt das Original vollständig stehen.
+
+## 168. Löschen aus der Trefferliste beendete die Suche
+Peter (08.12.2026, beim Betatest): Nach der Suche „von:“ löschte er zwischen echten Dokumenten die importierten Mails - nach jedem Löschen waren Suchfeld und Dokumentenliste leer, er musste die Suche neu eingeben.
+
+**Ursache:** Zwei Dinge. `delete_file` kannte keine laufende Suche (anders als `verschiebe_auswahl`): nach `refresh_folder_tree` lud es den Ordner neu. Und `refresh_folder_tree` löscht die oberste Ebene des Baums; ist der Hauptordner selbst markiert (beim Suchen der Normalfall), stellt Tk dafür ein `<<TreeviewSelect>>` in die Warteschlange, das `selection_set` danach ein zweites. Das einmalige Such-Schutzschild (`ignore_next_select`) fing nur das erste ab, das zweite kam in `on_folder_select` als Klick an und rief `reset_search`. Ist ein Unterordner markiert, kommt nur ein Ereignis (Tk meldet das Löschen eines Vorfahren nicht) - darum fiel es beim Verschieben aus Unterordnern nie auf. Gemessen mit Tk 8.6.15.
+
+**Lösung:** `_select_and_open_path(..., laden=False)` schaltet zusätzlich `_still_bis_leerlauf` ein: Bis ein Zeitgeber `after(0)` läuft, zählt kein `<<TreeviewSelect>>` als Klick - der läuft erst, wenn die schon wartenden Ereignisse zugestellt sind. Die erste Fassung gab per `after_idle` frei und hielt nur in den Unit-Tests (dort war `after_idle` nachgebildet): Die neu ausgeführte Suche ruft über `aktivitaet.atme` `update_idletasks` auf, das die Leerlauf-Aufgabe sofort ausführt - die Ereignisse warteten da noch. Gefunden erst am laufenden Programm (Fernsteuerung, KID-Test); der Test arbeitet jetzt mit einem echten, unsichtbaren Tk-Baum. `delete_file` macht bei laufender Suche wie das Verschieben weiter: Ordner still markieren, Suche neu ausführen, die nachrutschende Zeile markieren (`_suche_nach_entfernen`). Nebenbei entscheidet „endgültig löschen“ jetzt nach den Dateien (liegen sie im Papierkorb?) statt nach dem links markierten Ordner - eine Suche mit markiertem Papierkorb hätte sonst Treffer der Sammlung endgültig löschen wollen.
+
+**Merksatz:** Ein Schutz „das nächste Ereignis ignorieren“ zählt Ereignisse, die Tk erst später zustellt - wie viele es werden, hängt davon ab, welche Zeile gerade markiert ist. Sicherer ist ein Fenster, das ein Zeitgeber schließt - nicht `after_idle`, denn `update_idletasks` irgendwo dazwischen führt Leerlauf-Aufgaben vorzeitig aus.
+
+## 169. Von Hand gewählter neuer Zielordner landete in 0_Unsicher
+Peter (08.12.2026, echte Sammlung): In der Ablage-Vorschau für ein Dokument aus 0_Unsicher\Ordner einen Zielordner eingetippt, den es noch nicht gab - die Zelle zeigte „… (neu) [von Hand]“, „Jetzt einsortieren“ schob das Dokument aber zurück nach 0_Unsicher, Hinweis „Zielordner … existiert nicht mehr (seit der Analyse umbenannt oder gelöscht?)“.
+
+**Ursache:** `_setze_zielordner` nahm den getippten Ordner zuerst in `self.ordnerliste` auf und rief danach `wende_zielordner_an(…, self.ordnerliste)` - der Ordner stand also schon in der Liste der vorhandenen, `ordner_neu` wurde `False`. „(neu)“ kam nur aus der eigenen Menge `neue_ordner` der Vorschau. `fuehre_entscheidung_aus` prüft bei `ordner_neu=False`, ob der Ordner noch existiert (Schutz gegen das stille Wiederanlegen eines inzwischen umbenannten Ordners, 05.09.2026), und stufte zurück. Derselbe Weg traf das zweite Dokument eines Absenders, dessen Ordner die Analyse im selben Lauf neu vorgeschlagen hatte (Varianten-Zusammenführung nimmt ihn in die Ordnerliste auf), wenn es vor dem ersten einsortiert wurde.
+
+**Lösung:** `_setze_zielordner` bestimmt die vorhandenen Ordner, bevor es den neuen aufnimmt (ohne die Ordner aus `neue_ordner`). Und vor jedem Einsortieren setzt `mit_neuem_ordner` `ordner_neu`, wenn der Zielordner in `neue_ordner` steht - gleich, auf welchem Weg er dahin kam.
+
+**Merksatz:** Zeigen zwei Stellen „neu“ aus verschiedenen Quellen an, glaubt der Anwender der Anzeige und der Code seiner eigenen Quelle - beide aus derselben Wahrheit ableiten.
+
+## 170. Richtig gelesener Absender als „Kürzel“ verworfen
+Peter (09.12.2026, echte Sammlung): Die Beitragsrechnung eines Versicherers mit Markennamen in Binnenschreibung („MusterDirekt“) lag in 0_Unsicher\Absender mit „Absender nur als Kürzel erkannt“ - obwohl die KI den Namen genau so gelesen hatte, wie er im Briefkopf steht.
+
+**Ursache:** `ordner_finden.absender_ist_kuerzel` sollte nur Abkürzungen wie „Bay. LfSt“ abfangen, hielt aber JEDES Wort mit einem Großbuchstaben mitten im Wort für eine Abkürzung (`_BINNENVERSAL`). Das trifft Markennamen in Binnenschreibung - und „GmbH“ selbst (b-H): Jedes „XYZ GmbH“ mit kurzem Namen galt als Kürzel. Im Vollautomatik-Lauf vom 08.12. waren alle 24 „Kürzel“-Fälle solche Fehlalarme (nach Wortform gezählt, ohne Namen).
+
+**Lösung:** Rechtsformen (GmbH, AG, KG, …) zählen nicht mit; Binnenschreibung gilt nur als Abkürzung, wenn ein Teil keinen Vokal hat („LfSt“, „BayLfSt“), Markennamen haben überall Vokale (`_binnen_kuerzel`). An den 24 Fällen: 0 bleiben Kürzel; am Korpus keine Änderung (dort kam keiner vor).
+
+**Merksatz:** Eine Regel gegen eine Ausnahme braucht Gegenbeispiele im Test - „GmbH“ hätte jeder Test mit einer echten Firmenzeile sofort gezeigt.
+
+## 171. Kontoauszug-Ordner zog fremde Rechnungen an (Ordner-Steckbrief)
+Derselbe Fund: Neben dem „Kürzel“ verwies der Ordner-Steckbrief die Beitragsrechnung auf einen Kontoauszug-Ordner („1 Merkmal wie in …\Kontoauszug“).
+
+**Ursache:** Das gemeinsame Merkmal war die Gläubiger-ID des Versicherers. Ein Kontoauszug druckt sie bei jeder Lastschrift mit; zwei Auszüge im Ordner genügten (`MIN_DOKUMENTE` 2, Anteil 100 %), und der Steckbrief hielt die fremde Kennung für ein Merkmal des Kontoauszug-Ordners. Ebenso IBANs von Empfängern einer Sammelüberweisung.
+
+**Lösung:** `ordner_steckbrief.ohne_listen_kennungen`: Stehen in EINEM Dokument mindestens `LISTE_AB` (3) verschiedene Kennungen derselben Art (Gläubiger-ID, IBAN, USt-IdNr.), gehören sie Dritten und zählen weder beim Lernen (`hinzu`) noch beim Vorschlag. Gezählt werden Kennungen, nicht Schreibweisen. Gemessen an der echten Sammlung (nur Zahlen): 78 von 1.972 abgelegten Dokumenten betroffen, kein Ordner verliert seinen Steckbrief (mit Grenze 2 verlöre einer), der falsche Verweis ist weg; Korpus unverändert.
+
+**Merksatz:** Ein Dokument, das viele Kennungen derselben Art nennt, ist eine Liste über andere - kein Steckbrief seines Absenders.
+
+## 172. Begleitet erfassen: nach dem Ablegen stand die erste Listenzeile im Hauptfenster
+Peter (10.12.2026, echte Sammlung, 0_Unsicher\Absender): Nach „Ablegen“ zeigte der Prüfplatz Dokument 10, das Hauptfenster aber das oberste der Liste - die rote Warnung von #168ff. stand da. Seine Vermutung: Liste nach Datum, Prüfplatz nach Dateiname. Erster Fund vom 08.12. (damals ohne Warnung) war derselbe.
+
+**Ursache:** Das Ablegen baut den Ordnerbaum neu auf, die Markierung ist weg; `zeige_dokument` wechselt dann in den Ordner (`_select_and_open_path`) und lädt die Liste neu. Der Neuaufbau wählt die Zeile von `current_preview_path` - das war noch das eben abgelegte, verschwundene Dokument, also wählte er die erste Zeile und zeigte sie. Das Wunschdokument wählte erst ein nachgereichtes `after_idle`. Ein zweiter, über `<<TreeviewSelect>>` nachgereichter Neuaufbau und das Zeichnen der Vorschau (das Leerlauf-Aufgaben vorzieht) konnten die Reihenfolge drehen - dann gewann die erste Zeile. Im Nachbau (8 bzw. 50 kleine Muster-PDFs, echte App auf dem Test-Desktop) trat es nie auf, bei Peters großen Scans regelmäßig.
+
+**Lösung:** `zeige_dokument` merkt das Ziel VOR dem Ordnerwechsel in `current_preview_path` (wie `_merke_nachbar_als_naechste_auswahl` beim Verschieben) - jeder Neuaufbau wählt dann gleich die richtige Zeile. Zusätzlich holt der Prüfplatz sein Dokument in den ersten 3 s nach dem Weiterschalten einmal selbst zurück (`SELBST_ZURUECK_S`, ins Protokoll), erst eine spätere Abweichung warnt. Und auf Peters Wunsch sortiert die Dokumentenliste beim begleiteten Erfassen nach Dateiname wie der Prüfplatz; die Liste merkt sich ihre Sortierung seitdem über jeden Neuaufbau (`folder_manager.merke_sortierung`, Einstellung `liste_sortierung`) - vorher setzte jeder Ordnerwechsel auf Datum zurück.
+
+**Merksatz:** Wer nach einem Neuaufbau eine bestimmte Zeile will, legt sie VOR dem Neuaufbau als Auswahl fest - „danach wählen“ verliert gegen jeden Neuaufbau, der später noch kommt.
+
+## 173. Begleitet erfassen: nach dem letzten Dokument stand das abgelegte noch in der Liste
+Peter (10.12.2026, gleich nach #172, 0_Unsicher\Absender): Der Prüfplatz meldete „Fertig“, links stand bei „Absender“ keine Zahl mehr - die Dokumentenliste und die Vorschau zeigten aber noch das eben abgelegte Dokument; links war kein Ordner markiert.
+
+**Ursache:** Nach jedem Ablegen rief der Prüfplatz nur `refresh_folder_tree()` - der baut den Baum neu und lässt die Ordnerwahl bewusst fallen (das Wiederwählen ist Sache des Aufrufers). Den Watchdog hielt `is_moving` still. Neu geladen wurde die Liste bisher nur, weil das NÄCHSTE Dokument über `zeige_dokument` den Ordner wieder wählte (genau der Weg aus #172). Nach dem letzten Dokument gibt es kein nächstes.
+
+**Lösung:** Der Prüfplatz ruft nach dem Ablegen `sync_ui()` (Baum neu, Ordner wieder gewählt, Liste neu) und legt vorher das nächste Dokument als `current_preview_path` fest, damit der Neuaufbau gleich dessen Zeile wählt (#172). Ein leerer Ordner leert Liste und Vorschau (`leere_dokumentanzeige`). Versteckter Nachbau mit der echten App: alter Code 1 Zeile, kein Ordner gewählt, Vorschau = abgelegtes Dokument; mit Fix 0 Zeilen, Ordner gewählt, Vorschau leer.
+
+**Nachtrag (gleicher Tag):** Die erste Fassung lud die Liste gleich nach dem Verschieben neu - während der Rückfrage „Gleicher Absender?“ (B4/B5, kommt nach dem Verschieben, vor dem Weiterschalten, damit das Alias schon für das nächste Dokument gilt) zeigte das Hauptfenster dann schon das nächste Dokument, und der Prüfplatz warnte rot „liegt nicht mehr an seinem Platz“. Jetzt lädt `_liste_nachladen` erst nach der Rückfrage unmittelbar vor `_weiter`, und `_beim_ablegen` hält die Abweichungsprüfung so lange still (auch gegen einen Neuaufbau durch den Watchdog).
+
+**Merksatz:** `refresh_folder_tree()` allein ist nur der halbe Neuaufbau - wer Dateien bewegt und den Watchdog per `is_moving` stummschaltet, muss die Liste selbst nachladen (`sync_ui`).
+
+## 174. Rotprobe ließ einen alten Start-Test zwei Minuten warten (Übergabe-Signal im selben Prozess)
+Etappe 18 Teil 1 (12.12.2026): Eine Rotprobe gab dem Übergabe-Signal (`einzelstart._ereignis_name`) testweise einen Namen ohne den Pfad der Sammlung. Der Lauf hing scheinbar minutenlang, Windows stürzte währenddessen ab (Zufall), die Probe-Änderung blieb im Quelltext stehen.
+
+**Ursache:** Die alten Start-Tests (`TestStart` in `test_einzelstart`) ersetzten nur `einzelstart.belege`, nicht `bitte_dienst_aufhoeren`. Mit dem Einheitsnamen fand der echte Aufruf das Ereignis, das ein Dienst-Test vorher im SELBEN Prozess angelegt hatte (echtes `DienstApp` mit `dienst_signal_anlegen`), hielt den Dienst für laufend und wartete in `warte_auf_uebergabe` die vollen 120 s - je Test.
+
+**Lösung:** Jeder Test, der `belege` ersetzt, ersetzt auch `bitte_dienst_aufhoeren`; Tests mit echtem `DienstApp` ersetzen `dienst_signal_anlegen`. Damit berühren nur die Signal-Tests selbst (`TestUebergabeSignal`, mit Aufräumen über `dienst_signal_freigeben`) das echte Windows-Ereignis. Rotproben mit `timeout` starten; nach einem Abbruch zuerst `git diff` auf Probe-Reste prüfen.
+
+**Merksatz:** Ein Windows-Objekt mit festem Namen lebt so lange wie der Prozess - in einem Testlauf sieht der nächste Test, was der vorige angelegt hat.

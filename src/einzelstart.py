@@ -80,6 +80,74 @@ def freigeben():
     _griff, _name_belegt = None, None
 
 
+# ---------------------------------------------------------------- Übergabe Dienst → Oberfläche (Etappe 18 Teil 1)
+# Ein benanntes Windows-Ereignis je Sammlung, wie die Sperre ohne Datei: Der Dienst legt es an und schaut zweimal je Sekunde
+# nach, ob es gesetzt ist; ein über die Verknüpfung gestartetes KID setzt es und wartet, bis die Sammlung frei ist.
+EREIGNIS_ZUSTAND_AENDERN = 0x0002
+WARTEN_OK = 0
+_signal = None
+
+
+def _ereignis_name(sammlung):
+    kanonisch = os.path.normcase(os.path.abspath(sammlung))
+    return "Local\\KID-Dienst-Uebergabe-" + hashlib.sha1(kanonisch.encode("utf-8")).hexdigest()
+
+
+def _kernel32_ereignis():
+    k = _kernel32()
+    k.CreateEventW.restype = wintypes.HANDLE
+    k.CreateEventW.argtypes = [wintypes.LPVOID, wintypes.BOOL, wintypes.BOOL, wintypes.LPCWSTR]
+    k.OpenEventW.restype = wintypes.HANDLE
+    k.OpenEventW.argtypes = [wintypes.DWORD, wintypes.BOOL, wintypes.LPCWSTR]
+    k.SetEvent.argtypes = [wintypes.HANDLE]
+    k.WaitForSingleObject.restype = wintypes.DWORD
+    k.WaitForSingleObject.argtypes = [wintypes.HANDLE, wintypes.DWORD]
+    return k
+
+
+def dienst_signal_anlegen(sammlung):
+    """Im Dienst: das Ereignis „bitte aufhören“ für diese Sammlung anlegen. :return: True, wenn es angelegt ist"""
+    global _signal
+    if sys.platform != "win32":
+        return False
+    griff = _kernel32_ereignis().CreateEventW(None, True, False, _ereignis_name(sammlung))
+    if not griff:
+        _log.warning("Übergabe-Signal des Dienstes nicht angelegt - die Verknüpfung kann ihn nicht ablösen.")
+        return False
+    _signal = griff
+    return True
+
+
+def dienst_signal_freigeben():
+    """Das Übergabe-Signal schließen (Tests; beim Ende des Prozesses erledigt das Windows)."""
+    global _signal
+    if _signal is not None:
+        _kernel32().CloseHandle(_signal)
+    _signal = None
+
+
+def dienst_soll_aufhoeren():
+    """Im Dienst, zweimal je Sekunde: True, wenn ein KID mit Oberfläche übernehmen will."""
+    if _signal is None:
+        return False
+    return _kernel32_ereignis().WaitForSingleObject(_signal, 0) == WARTEN_OK
+
+
+def bitte_dienst_aufhoeren(sammlung):
+    """Aus einem neu gestarteten KID: den Dienst dieser Sammlung bitten, aufzuhören. :return: True, wenn ein Dienst das
+    Signal angelegt hat (er läuft also), False ohne Dienst - dann belegt ein anderes KID mit Oberfläche die Sammlung"""
+    if sys.platform != "win32":
+        return False
+    k = _kernel32_ereignis()
+    griff = k.OpenEventW(EREIGNIS_ZUSTAND_AENDERN, False, _ereignis_name(sammlung))
+    if not griff:
+        return False
+    try:
+        return bool(k.SetEvent(griff))
+    finally:
+        k.CloseHandle(griff)
+
+
 def _finde_fenster(titel_anfang):
     """Griff des ersten sichtbaren Fensters, dessen Titel so beginnt, sonst None."""
     u = ctypes.WinDLL("user32")

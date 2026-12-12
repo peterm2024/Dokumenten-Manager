@@ -13,6 +13,7 @@ from pdf_handler import PDFHandler
 from tools.base_tool import BaseTool, ToolContext
 from ui_utils import UIUtils
 from text_quality import longest_consonant_run, looks_garbled  # noqa: F401 -- Re-Export, test_title_cleanup.py importiert beide weiterhin von hier
+from sprache import _
 
 try:
     import fitz  # PyMuPDF
@@ -251,7 +252,7 @@ class TitleCleanupTool(BaseTool):
 
     @property
     def name(self) -> str:
-        return "Titel-Aufräumen (OCR)"
+        return _("Titel-Aufräumen (OCR)")
 
     @property
     def menu_group(self) -> str:
@@ -259,7 +260,7 @@ class TitleCleanupTool(BaseTool):
 
     @property
     def menu_label(self) -> str:
-        return "Titel aufräumen (kaputte OCR-Titel)…"
+        return _("Titel aufräumen (kaputte OCR-Titel)…")
 
     @property
     def absicht(self) -> str:
@@ -355,7 +356,7 @@ class TitleCleanupWindow(tk.Toplevel):
             return
 
         found = []
-        for root_dir, _, files in app_paths.begehe(master):
+        for root_dir, _unter, files in app_paths.begehe(master):
             if app_paths.is_trash_path(root_dir, master):
                 continue
             for name in files:

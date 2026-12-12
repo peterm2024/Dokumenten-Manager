@@ -1,4 +1,5 @@
 import os
+from sprache import _
 import sys
 import tkinter as tk
 import webbrowser
@@ -9,7 +10,7 @@ import menue_hilfe
 
 APP_NAME = "Dokumenten-Manager (KI Edition)"
 # Release-Version (Git-Tag "v<Version>", GitHub-Release mit der gebauten EXE, siehe README "Release bauen")
-APP_VERSION = "0.9.40"
+APP_VERSION = "0.9.41"
 
 
 def build_stempel():
@@ -112,7 +113,9 @@ TAB_QUICKSTART = [
           "Ordnern, der Wortanfang genügt (\"status:einr\"), Status mit Leerzeichen stehen in "
           "Anführungszeichen (status:\"in arbeit\"), \"status:*\" zeigt alle mit irgendeinem Status. Das lässt "
           "sich mit Suchwörtern und Zeitraum kombinieren (\"status:einreichen Arzt\"). Schneller geht es per "
-          "Rechtsklick auf ein Dokument: \"Alle mit diesem Status zeigen\"."),
+          "Rechtsklick auf ein Dokument: \"Alle mit diesem Status zeigen\". \"datum:platzhalter\" zeigt alle "
+          "Dokumente, die statt des echten Datums noch das Platzhalter-Datum aus den Einstellungen tragen (orange "
+          "Zeilen). Beides musst du nicht auswendig wissen: Pfeil nach unten im Suchfeld öffnet die Suchhilfe."),
 
     ("h1", "⌨️	Tastenkürzel"),
 
@@ -218,7 +221,8 @@ TAB_FEATURES = [
     ("p", "Für eine neue oder große Sammlung: Tools → Vollautomatik → „Begleitet erfassen "
           "(Posteingang)…“ geht den Posteingang Dokument für Dokument durch. Das Programm schlägt "
           "Zielordner, Titel, Datum und Tags vor, du bestätigst oder korrigierst. Sobald die "
-          "Vorschläge meist stimmen, übernimmt die Vollautomatik den Rest."),
+          "Vorschläge meist stimmen, übernimmt die Vollautomatik den Rest. Dasselbe geht per Rechtsklick auf "
+          "0_Unsicher oder einen Ordner darin: So arbeitest du die vorgelegten Dokumente am Stück ab."),
 
     ("h2", "📖\tWiki: Nachschlagen, wer und was zur Sammlung gehört"),
     ("p", "Unter Tools → KI-Helfer → „Wiki…“ führst du ein Nachschlagewerk zu deiner Sammlung: "
@@ -455,7 +459,7 @@ class HelpWindow(tk.Toplevel):
     def __init__(self, parent, app, start_tab=0, modal=False):
         super().__init__(parent)
         self.app = app
-        self.title(f"Hilfe - {APP_NAME}")
+        self.title(_("Hilfe - {app}").format(app=APP_NAME))
         breite, hoehe = UIUtils.px(self, 680), UIUtils.px(self, 720)
         if modal:
             self._center_on_parent(parent, breite, hoehe)
@@ -487,7 +491,7 @@ class HelpWindow(tk.Toplevel):
         bottom = ttk.Frame(self)
         bottom.pack(fill=tk.X, padx=10, pady=(0, 10))
         self.var_show_on_start = tk.BooleanVar(value=bool(self.app.config.get("show_help_on_start", True)))
-        ttk.Checkbutton(bottom, text="Beim Start anzeigen", variable=self.var_show_on_start,
+        ttk.Checkbutton(bottom, text=_("Beim Start anzeigen"), variable=self.var_show_on_start,
                         command=self._apply_show_on_start).pack(side=tk.LEFT)
         # Seniorenmodus Schritt 5: die Vollautomatik direkt aus dem Start-Fenster schalten -
         # dieselbe Mechanik wie das Tool "Vollautomatik: automatisch ein/aus" (das
@@ -496,7 +500,7 @@ class HelpWindow(tk.Toplevel):
         self._aktualisiere_vollautomatik_knopf()
         self.btn_vollautomatik.pack(side=tk.LEFT, padx=(15, 0))
         if modal:
-            ttk.Button(bottom, text="Los geht's!", command=self.destroy, style="Accent.TButton").pack(side=tk.RIGHT)
+            ttk.Button(bottom, text=_("Los geht's!"), command=self.destroy, style="Accent.TButton").pack(side=tk.RIGHT)
 
         self.select_tab(start_tab)
 
@@ -524,7 +528,7 @@ class HelpWindow(tk.Toplevel):
     def _aktualisiere_vollautomatik_knopf(self):
         an = bool(self.app.config.get("auto_pilot_enabled", False))
         self.btn_vollautomatik.config(
-            text="Vollautomatik ausschalten" if an else "🚀 Vollautomatik einschalten")
+            text=_("Vollautomatik ausschalten") if an else _("🚀 Vollautomatik einschalten"))
         # Erststart (Peter 22.11.2026): der Schnellstart kommt jetzt VOR der Ordnerwahl - ohne Sammlung griffe der
         # Knopf ins Leere, darum ausgegraut, bis ein Dokumentenordner eingerichtet ist
         ordner = getattr(self.app, "master_folder", "")

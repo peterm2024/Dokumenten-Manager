@@ -124,6 +124,7 @@ class TestStart(unittest.TestCase):
             with patch("main.tk.Tk") as tk_fenster, patch("main.DokumentenVerwaltung") as gui, \
                     patch("app_paths.app_dir", return_value=ordner), \
                     patch("einzelstart.belege", return_value=False), \
+                    patch("einzelstart.bitte_dienst_aufhoeren", return_value=False), \
                     patch("einzelstart.hole_nach_vorn") as nach_vorn:
                 main.main()
             os.chdir(alt)
@@ -153,6 +154,7 @@ class TestStart(unittest.TestCase):
             with patch("main.tk.Tk"), patch("main.DokumentenVerwaltung", return_value=gui_wert), \
                     patch("app_paths.app_dir", return_value=ordner), patch.object(sys, "argv", argv), \
                     patch("einzelstart.belege", return_value=not belegt) as belege, \
+                    patch("einzelstart.bitte_dienst_aufhoeren", return_value=False), \
                     patch("einzelstart.hole_nach_vorn", side_effect=lambda titel: titel in nach_vorn), \
                     patch("main.messagebox.showinfo") as meldung, \
                     patch("fehlerfaenger.absturz_protokoll_starten"), patch("autostart.starte_dienst") as starte:
@@ -176,6 +178,104 @@ class TestStart(unittest.TestCase):
     def test_neustart_im_dienstmodus_wartet_auf_das_alte_kid(self):
         _, _, belege = self._main(["KID.exe", "--dienst", "--neustart"], True)
         self.assertGreater(belege.call_args.args[1], 0)
+
+
+BITTE = ("import sys; sys.path.insert(0, sys.argv[1]); import einzelstart; "
+         "print(einzelstart.bitte_dienst_aufhoeren(sys.argv[2]), flush=True)")
+
+
+@nur_windows("benanntes Windows-Ereignis (einzelstart)")
+class TestUebergabeSignal(unittest.TestCase):
+    """Etappe 18: Ein über die Verknüpfung gestartetes KID bittet den Dienst derselben Sammlung aufzuhören."""
+
+    def setUp(self):
+        self.sammlung = os.path.join(tempfile.gettempdir(), f"KID-Test-Uebergabe-{os.getpid()}-{self.id()}")
+        self.addCleanup(einzelstart.dienst_signal_freigeben)
+
+    def _bitte_aus_anderem_prozess(self, sammlung):
+        return subprocess.run([PYTHON, "-c", BITTE, SRC, sammlung], capture_output=True, text=True,
+                              timeout=60).stdout.strip()
+
+    def test_signal_kommt_aus_einem_anderen_prozess_an(self):
+        self.assertTrue(einzelstart.dienst_signal_anlegen(self.sammlung))
+        self.assertFalse(einzelstart.dienst_soll_aufhoeren())
+        self.assertEqual(self._bitte_aus_anderem_prozess(self.sammlung.upper()), "True")   # Schreibweise egal
+        self.assertTrue(einzelstart.dienst_soll_aufhoeren())
+
+    def test_ohne_dienst_gibt_es_niemanden_zu_bitten(self):
+        self.assertEqual(self._bitte_aus_anderem_prozess(self.sammlung), "False")
+        self.assertFalse(einzelstart.dienst_soll_aufhoeren())
+
+    def test_andere_sammlung_stoert_den_dienst_nicht(self):
+        self.assertTrue(einzelstart.dienst_signal_anlegen(self.sammlung))
+        self.assertEqual(self._bitte_aus_anderem_prozess(self.sammlung + "-andere"), "False")
+        self.assertFalse(einzelstart.dienst_soll_aufhoeren())
+
+
+class TestUebergabeBeimStart(unittest.TestCase):
+    """main.main() bei laufendem Dienst (Etappe 18 Teil 1) - ohne echte Fenster und Prozesse."""
+
+    def _main(self, argv, belegt, dienst_laeuft=False, uebergabe=True, app=None):
+        alt = os.getcwd()
+        self.addCleanup(os.chdir, alt)
+        with tempfile.TemporaryDirectory() as ordner:
+            with patch("main.tk.Tk"), patch("main.DokumentenVerwaltung", return_value=app or MagicMock(dienst_danach=False)) as gui, \
+                    patch("main.dienstmodus.DienstApp", return_value=app) as dienst_app, \
+                    patch("app_paths.app_dir", return_value=ordner), patch.object(sys, "argv", argv), \
+                    patch("einzelstart.belege", return_value=not belegt) as belege, \
+                    patch("einzelstart.bitte_dienst_aufhoeren", return_value=dienst_laeuft) as bitte, \
+                    patch("main.dienstmodus.warte_auf_uebergabe", return_value=uebergabe) as warte, \
+                    patch("einzelstart.hole_nach_vorn", return_value=False), \
+                    patch("main.messagebox.showinfo") as meldung, patch("fehlerfaenger.absturz_protokoll_starten"), \
+                    patch("autostart.starte_dienst") as starte_dienst, \
+                    patch("autostart.starte_oberflaeche") as starte_oberflaeche:
+                main.main()
+            os.chdir(alt)
+        return dict(gui=gui, dienst_app=dienst_app, belege=belege, bitte=bitte, warte=warte, meldung=meldung,
+                    starte_dienst=starte_dienst, starte_oberflaeche=starte_oberflaeche)
+
+    def test_verknuepfung_loest_den_dienst_ab_und_danach_laeuft_er_wieder(self):
+        r = self._main(["KID.exe"], belegt=True, dienst_laeuft=True)
+        r["warte"].assert_called_once()
+        r["gui"].assert_called_once()
+        r["meldung"].assert_not_called()
+        r["starte_dienst"].assert_called_once()
+
+    def test_antwortet_der_dienst_nicht_sagt_kid_was_zu_tun_ist(self):
+        r = self._main(["KID.exe"], belegt=True, dienst_laeuft=True, uebergabe=False)
+        r["gui"].assert_not_called()
+        self.assertIn("Dienst beenden", r["meldung"].call_args.args[1])
+        r["starte_dienst"].assert_not_called()
+
+    def test_belegt_von_einer_oberflaeche_bittet_niemanden(self):
+        r = self._main(["KID.exe"], belegt=True, dienst_laeuft=False)
+        r["warte"].assert_not_called()
+        r["gui"].assert_not_called()
+        r["starte_dienst"].assert_not_called()
+
+    def test_freie_sammlung_startet_ohne_uebergabe_und_ohne_dienst_danach(self):
+        r = self._main(["KID.exe"], belegt=False)
+        r["bitte"].assert_not_called()
+        r["gui"].assert_called_once()
+        r["starte_dienst"].assert_not_called()
+
+    def test_ein_zweiter_dienst_loest_den_ersten_nicht_ab(self):
+        r = self._main(["KID.exe", "--dienst"], belegt=True, dienst_laeuft=True)
+        r["bitte"].assert_not_called()
+        r["dienst_app"].assert_not_called()
+
+    def test_vom_dienst_gestartet_wartet_und_kehrt_danach_zurueck(self):
+        r = self._main(["KID.exe", "--vom-dienst"], belegt=False)
+        self.assertGreater(r["belege"].call_args.args[1], 0)
+        r["gui"].assert_called_once()
+        r["starte_dienst"].assert_called_once()
+
+    def test_knopf_im_dienst_startet_danach_die_oberflaeche(self):
+        for wunsch, anzahl in ((True, 1), (False, 0)):
+            r = self._main(["KID.exe", "--dienst"], belegt=False,
+                           app=MagicMock(gestartet=True, oberflaeche_danach=wunsch))
+            self.assertEqual(r["starte_oberflaeche"].call_count, anzahl)
+            r["starte_dienst"].assert_not_called()
 
 
 class TestSammlungWechseln(unittest.TestCase):

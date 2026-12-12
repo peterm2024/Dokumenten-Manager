@@ -12,6 +12,7 @@ import ablage_gedaechtnis
 import auto_pilot
 from tools.base_tool import BaseTool, ToolContext
 from ui_utils import UIUtils
+from sprache import _
 
 
 def zeilen(gedaechtnis):
@@ -24,7 +25,7 @@ def zeilen(gedaechtnis):
     ergebnis = []
     for name, schluessel, stimmen in gedaechtnis.eintraege():
         (haupt, n), weitere = stimmen[0], stimmen[1:]
-        gesamt = sum(z for _, z in stimmen)
+        gesamt = sum(z for _ordner, z in stimmen)
         anzahl = f"{n} von {gesamt}" if weitere else str(n)
         ergebnis.append((name, haupt, anzahl, gedaechtnis.zustand(name), schluessel, weitere))
     ergebnis.sort(key=lambda z: (z[3] != "gilt", z[0].lower()))
@@ -37,7 +38,7 @@ class GedaechtnisAnsichtTool(BaseTool):
 
     @property
     def name(self) -> str:
-        return "Ablage-Gedächtnis ansehen"
+        return _("Ablage-Gedächtnis ansehen")
 
     @property
     def menu_group(self) -> str:
@@ -45,7 +46,7 @@ class GedaechtnisAnsichtTool(BaseTool):
 
     @property
     def menu_label(self) -> str:
-        return "Ablage-Gedächtnis ansehen…"
+        return _("Ablage-Gedächtnis ansehen…")
 
     @property
     def absicht(self) -> str:

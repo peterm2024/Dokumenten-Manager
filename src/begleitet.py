@@ -9,14 +9,58 @@ erst, wenn das Dokument dran ist - dann gelten die eben angelegten Ordner und da
 Ohne Zweitmeinung (der Nutzer prüft ohnehin; ein Modellwechsel je Dokument kostete Sekunden).
 """
 
+import os
 from collections import Counter
 
 import ablage_gedaechtnis
+import app_paths
 import auto_pilot
 import ordner_aliase
+import ordner_finden
 
 VORAUS = 20     # so viele Dokumente liest der Prüfplatz im Voraus (Prognose „von den nächsten …“)
 OBJEKT_AB = 2   # B5: so oft dasselbe Objekt ohne Absender in denselben Ordner korrigiert, dann Objekt-Alias anbieten
+
+
+def gleiches_dokument(a, b):
+    """Zeigen beide Pfade auf dieselbe Datei? (Prüfplatz gegen Hauptfenster, Peter 08.12.2026: der Prüfplatz schlug
+    für Dokument 5 vor, das Hauptfenster zeigte ein anderes - wer dann ablegt, prüft das falsche.)"""
+    return bool(a and b) and (app_paths.pfad_schluessel(os.path.abspath(a))
+                              == app_paths.pfad_schluessel(os.path.abspath(b)))
+
+
+def ist_posteingang(master_folder, pfad):
+    """Ist `pfad` einer der Posteingänge der Sammlung (auto_pilot.finde_posteingaenge)?"""
+    schluessel = app_paths.pfad_schluessel(os.path.abspath(pfad))
+    return any(app_paths.pfad_schluessel(os.path.abspath(p)) == schluessel
+               for p in auto_pilot.finde_posteingaenge(master_folder))
+
+
+def ordner_erlaubt(master_folder, pfad):
+    """Darf „Begleitet erfassen“ im Rechtsklick dieses Ordners stehen? Der Posteingang, 0_Unsicher und jeder Ordner
+    darin (Peter 08.12.2026: „sollten wir auch für jeden Ordner in Unsicher ermöglichen. Auch per Rechtsklick“)."""
+    if not master_folder or not pfad:
+        return False
+    # Die Sammlung selbst („.“) und Ordner außerhalb („..“) treffen keinen der beiden Namen
+    rel = os.path.normpath(os.path.relpath(os.path.abspath(pfad), os.path.abspath(master_folder)))
+    oben = rel.split(os.sep)[0]
+    return oben.lower() == auto_pilot.UNSICHER_ORDNER.lower() or ist_posteingang(master_folder, pfad)
+
+
+def dokumente_im_ordner(master_folder, pfad):
+    """Die PDFs, die der Prüfplatz für diesen Ordner durchgeht: im Posteingang nur die oberste Ebene (wie die
+    Vollautomatik, sammle_posteingang_dokumente), in 0_Unsicher samt Unterordnern - nach Unterordner, dann Name."""
+    if ist_posteingang(master_folder, pfad):
+        try:
+            with os.scandir(pfad) as eintraege:
+                return sorted(e.path for e in eintraege
+                              if e.is_file() and e.name.lower().endswith(".pdf") and not e.name.startswith("."))
+        except OSError:
+            return []
+    dateien = []
+    for ordner, _unter, namen in app_paths.begehe(pfad):
+        dateien += [os.path.join(ordner, n) for n in namen if n.lower().endswith(".pdf") and not n.startswith(".")]
+    return sorted(dateien, key=lambda p: os.path.relpath(p, pfad).lower())
 
 
 def uebernimm(entscheidung, zielordner, titel, datum, tags, vorhandene_ordner, known_tags=None, kategorien=None):
@@ -28,6 +72,10 @@ def uebernimm(entscheidung, zielordner, titel, datum, tags, vorhandene_ordner, k
     :return: (Entscheidung, offene Probleme) - offene Probleme leer = ablegbar (sicher)
     """
     zielordner = " ".join(str(zielordner or "").split())
+    # Ein getippter neuer Ordner kommt in seine Buchstabengruppe wie bei „Verschieben nach…“ und in der Ablage-Vorschau
+    # (Peter 10.12.2026: „MAHAG“ landete oben in der Sammlung)
+    if zielordner and zielordner not in vorhandene_ordner:
+        zielordner = ordner_finden.neuer_ordner_rel(zielordner, vorhandene_ordner) or zielordner
     e = auto_pilot.wende_korrektur_an(entscheidung, titel=titel, datum=datum, tags=tags, known_tags=known_tags,
                                       kategorien=kategorien)
     # Tags dürfen leer bleiben (Peter 04.11.2026: „Dokumente, da benötige ich keine Tags - reine Archivierung“)

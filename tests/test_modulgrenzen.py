@@ -21,7 +21,7 @@ GUI_FREI = {
     "wissen", "wissen_ki", "zuletzt_benutzt", "ordner_steckbrief", "tag_katalog", "posteingang_sperre", "pruefdokumente",
     "benchmark", "eingangsstempel", "ordnernamen", "ordner_finden", "titel_datum", "tag_regeln", "ablage_ausfuehren",
     "pdf_handler", "dienst_ohne_bildschirm", "nummernformate", "vorgelesen", "nas_austausch", "nas_vorlesen",
-    "dokumentstatus", "ordner_tags",
+    "dokumentstatus", "ordner_tags", "sprache",
 }
 
 # PyMuPDF nur über pdf_handler; file_operations prüft nur, ob es installiert ist (CLAUDE.md, ruff-Abschnitt).
@@ -33,7 +33,7 @@ NUR_STANDARD = {"ollama_client", "app_paths", "config", "spell_correct", "scan_d
                 "mail_lesen", "mail_quellen", "sicher_speichern", "einzelstart", "autostart", "personen_namen",
                 "suchsyntax", "wissen", "wissen_ki", "ordner_steckbrief", "tag_katalog", "posteingang_sperre",
                 "eingangsstempel", "ordnernamen", "nummernformate", "vorgelesen", "dokumentstatus",
-                "ordner_tags"}
+                "ordner_tags", "sprache"}
 
 # Einzelne verbotene Kanten: (Modul, darf nicht importieren, Grund)
 VERBOTEN = [

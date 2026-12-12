@@ -10,6 +10,7 @@ from tkinter import filedialog, messagebox
 import bestaetigung
 import app_paths
 import aktivitaet
+from sprache import _, n_
 import auto_pilot
 import dokumentstatus
 import einzelstart
@@ -53,7 +54,20 @@ def ist_versteckte_systemdatei(entry):
     except (OSError, AttributeError):
         return False
 
-SICHERUNGSHINWEIS = (
+# Sortierung der Dokumentenliste (Peter 10.12.2026): bleibt über den Neuaufbau hinaus - vorher setzte jeder Ordnerwechsel
+# auf „Datum absteigend“ zurück. „Begleitet erfassen“ stellt auf Dateiname um (seine Reihenfolge).
+EINSTELLUNG_SORTIERUNG = "liste_sortierung"
+STANDARD_SORTIERUNG = ("datum", True)
+
+
+def gemerkte_sortierung(gespeichert, spalten):
+    """(Spalte, absteigend) aus der Einstellung - Unbekanntes ergibt den Standard."""
+    if isinstance(gespeichert, (list, tuple)) and len(gespeichert) == 2 and gespeichert[0] in spalten:
+        return gespeichert[0], bool(gespeichert[1])
+    return STANDARD_SORTIERUNG
+
+
+SICHERUNGSHINWEIS = _(
     "Hinweis: Titel, Tags und Datum werden direkt in die PDF-Dateien geschrieben (in deren "
     "Metadaten, der Inhalt bleibt unverändert). Zum Kennenlernen des Programms am besten mit "
     "Kopien der Dokumente arbeiten. Gelöschte Dateien landen im Papierkorb der Sammlung.")
@@ -90,7 +104,7 @@ def naechster_vorhandener_ordner(ordner, master_folder):
     return pfad or master_folder
 
 
-MENUE_ORDNER_LOESCHEN = "Löschen (nur wenn leer)"
+MENUE_ORDNER_LOESCHEN = _("Löschen (nur wenn leer)")
 _WINDOWS_REST = ("desktop.ini", "thumbs.db")    # legt der Explorer selbst an - zählt beim Löschen nicht als Inhalt
 
 
@@ -130,7 +144,7 @@ class FolderManager:
 
     def choose_master_folder(self):
         """Fragt per Dialog ein Hauptverzeichnis ab und übernimmt es (uebernimm_hauptordner)."""
-        path = filedialog.askdirectory()
+        path = filedialog.askdirectory(title=_("Sammlung öffnen"))
         if path:
             self.uebernimm_hauptordner(path)
 
@@ -158,8 +172,9 @@ class FolderManager:
         self.app.master_folder = path
         self.app.config.set("master_folder", path)
         if erstmals and enthaelt_pdfs(path):
-            messagebox.showinfo("Sammlung zum ersten Mal geöffnet",
-                                f"'{path}' wird jetzt als Sammlung verwaltet.\n\n" + SICHERUNGSHINWEIS)
+            messagebox.showinfo(_("Sammlung zum ersten Mal geöffnet"),
+                                _("'{pfad}' wird jetzt als Sammlung verwaltet.").format(pfad=path) + "\n\n"
+                                + SICHERUNGSHINWEIS)
 
         # KID-Daten-Ordner der neuen Sammlung einrichten (inkl. Migration von Altbeständen)
         for action in app_paths.migrate_legacy_layout(path):
@@ -182,9 +197,10 @@ class FolderManager:
         """Hat ein anderes KID diese Sammlung offen, wird sie hier nicht geöffnet (einzelstart.py). Die bisherige bleibt dann offen."""
         if einzelstart.belege(path):
             return True
-        messagebox.showwarning("Sammlung bereits geöffnet",
-                               f"'{path}' ist schon in einem anderen Fenster von KID geöffnet.\n\n"
-                               "Zwei Fenster auf derselben Sammlung kämen sich in die Quere. Bitte dort weiterarbeiten.")
+        messagebox.showwarning(_("Sammlung bereits geöffnet"),
+                               _("'{pfad}' ist schon in einem anderen Fenster von KID geöffnet.\n\n"
+                                 "Zwei Fenster auf derselben Sammlung kämen sich in die Quere. Bitte dort "
+                                 "weiterarbeiten.").format(pfad=path))
         return False
 
     def ersteinrichtung_anbieten(self):
@@ -207,12 +223,12 @@ class FolderManager:
         # alten - der folgende Automatik-Lauf sortierte in den Mischmasch ein).
         if os.path.isdir(kid) and os.listdir(kid):
             if messagebox.askyesno(
-                    "Willkommen!",
-                    f"Es ist noch kein Dokumentenordner eingerichtet - und '{kid}' existiert "
-                    f"bereits und ist nicht leer ({len(os.listdir(kid))} Einträge).\n\n"
-                    "Damit nichts durcheinandergerät, wird er nicht automatisch übernommen.\n\n"
-                    "Möchtest du jetzt selbst einen Dokumentenordner auswählen?\n"
-                    "(sonst später über Datei → Sammlung öffnen...)",
+                    _("Willkommen!"),
+                    _("Es ist noch kein Dokumentenordner eingerichtet - und '{pfad}' existiert "
+                      "bereits und ist nicht leer ({n} Einträge).\n\n"
+                      "Damit nichts durcheinandergerät, wird er nicht automatisch übernommen.\n\n"
+                      "Möchtest du jetzt selbst einen Dokumentenordner auswählen?\n"
+                      "(sonst später über Datei → Sammlung öffnen...)").format(pfad=kid, n=len(os.listdir(kid))),
                     icon="warning"):
                 self.choose_master_folder()
             return
@@ -220,13 +236,13 @@ class FolderManager:
         # Drei Wege (Nutzerwunsch 04.09.2026: den Zielordner auch selbst wählen können):
         # Ja = Standardordner anlegen, Nein = eigenen Ordner auswählen, Abbrechen = später.
         wahl = messagebox.askyesnocancel(
-            "Willkommen!",
-            "Es ist noch kein Dokumentenordner eingerichtet.\n\n"
-            f"Soll ich '{kid}' anlegen und fertig einrichten?\n"
-            "(mit Posteingang für den Scanner und der Standard-Ablagestruktur)\n\n"
-            "Ja  =  diesen Standardordner anlegen\n"
-            "Nein  =  einen eigenen Ordner auswählen\n"
-            "Abbrechen  =  später einrichten (Datei → Sammlung öffnen...)\n\n"
+            _("Willkommen!"),
+            _("Es ist noch kein Dokumentenordner eingerichtet.\n\n"
+              "Soll ich '{pfad}' anlegen und fertig einrichten?\n"
+              "(mit Posteingang für den Scanner und der Standard-Ablagestruktur)\n\n"
+              "Ja  =  diesen Standardordner anlegen\n"
+              "Nein  =  einen eigenen Ordner auswählen\n"
+              "Abbrechen  =  später einrichten (Datei → Sammlung öffnen...)").format(pfad=kid) + "\n\n"
             + SICHERUNGSHINWEIS)
         if wahl is None:
             return
@@ -240,7 +256,7 @@ class FolderManager:
         try:
             os.makedirs(kid, exist_ok=True)
         except OSError as e:
-            messagebox.showerror("Ersteinrichtung", f"Ordner konnte nicht angelegt werden:\n{e}")
+            messagebox.showerror(_("Ersteinrichtung"), _("Ordner konnte nicht angelegt werden:") + f"\n{e}")
             return
         self.uebernimm_hauptordner(kid)
         self.create_default_folders()
@@ -248,11 +264,13 @@ class FolderManager:
     def create_default_folders(self):
         """Erzeugt die Standard-Ordnerstruktur im Hauptverzeichnis anhand von folder_default.json (legt die Datei mit einer Fallback-Struktur an, falls sie noch fehlt oder beschädigt ist)."""
         if not self.app.master_folder or not os.path.isdir(self.app.master_folder):
-            messagebox.showwarning("Hinweis", "Bitte wähle zuerst einen Hauptordner über 'Datei -> Sammlung öffnen...' aus.")
+            messagebox.showwarning(_("Hinweis"), _("Bitte wähle zuerst einen Hauptordner über 'Datei -> Sammlung "
+                                                   "öffnen...' aus."))
             return
 
         existing_items = os.listdir(self.app.master_folder)
-        if existing_items and not bestaetigung.frage("Ordner anlegen", "Soll die Standard-Ordnerstruktur in diesem Verzeichnis angelegt werden?"):
+        if existing_items and not bestaetigung.frage(_("Ordner anlegen"), _("Soll die Standard-Ordnerstruktur in "
+                                                                           "diesem Verzeichnis angelegt werden?")):
             return
 
         # Pfad zur JSON-Konfigurationsdatei
@@ -295,7 +313,8 @@ class FolderManager:
                 with open(json_path, 'r', encoding='utf-8') as f:
                     structure_to_build = json.load(f)
             except Exception as e:
-                messagebox.showerror("Fehler", f"Die Datei {json_path} ist beschädigt:\n{e}\n\nEs wird die Fallback-Struktur verwendet.")
+                messagebox.showerror(_("Fehler"), _("Die Datei {datei} ist beschädigt:").format(datei=json_path)
+                                     + f"\n{e}\n\n" + _("Es wird die Fallback-Struktur verwendet."))
 
         try:
             self.app.monitor.stop_watching()
@@ -328,10 +347,10 @@ class FolderManager:
             
             self.refresh_folder_tree()
             # Erfolg ohne Meldungsfenster: Leiste + Log (Fenster-Durchsicht A2, Peter 21.11.2026)
-            aktivitaet.erledigt("Ordnerstruktur angelegt")
+            aktivitaet.erledigt(_("Ordnerstruktur angelegt"))
         except Exception as e:
             self.app.logger.error(f"Fehler beim Erstellen der Ordner: {e}")
-            messagebox.showerror("Fehler", f"Ordner konnten nicht erstellt werden:\n{e}")
+            messagebox.showerror(_("Fehler"), _("Ordner konnten nicht erstellt werden:") + f"\n{e}")
         finally:
             if self.app.master_folder and os.path.isdir(self.app.master_folder):
                 self.app.monitor.start_watching(self.app.master_folder)
@@ -433,7 +452,7 @@ class FolderManager:
             if os.path.exists(trash_folder):
                 count = len([f for f in os.listdir(trash_folder) if os.path.isfile(os.path.join(trash_folder, f))])
                 count_str = str(count) if count > 0 else ""
-                self.app.tree_folders.insert("", 0, text="🗑️ Papierkorb", values=(trash_folder, count_str), tags=("trash_folder",))    
+                self.app.tree_folders.insert("", 0, text=_("🗑️ Papierkorb"), values=(trash_folder, count_str), tags=("trash_folder",))    
 
         root_node = self.app.tree_folders.insert("", "end", text=os.path.basename(self.app.master_folder), values=(self.app.master_folder, ""), open=True)
         self._populate_tree(root_node, self.app.master_folder)
@@ -508,10 +527,28 @@ class FolderManager:
                         # das <<TreeviewSelect>> dieses selection_set fängt das Such-Schutzschild ab -
                         # sonst beendete es über on_folder_select die Suche (Peter 25.10.2026)
                         self.ignore_next_select = True
+                        self._still_bis_leerlauf()
                     return True
                 if self._select_and_open_path(target_path, item, laden):
                     return True
         return False
+
+    def _still_bis_leerlauf(self):
+        """Ordner-Ereignisse, die schon in der Warteschlange stehen, nicht als Klick werten. Tk stellt <<TreeviewSelect>>
+        nur in die Warteschlange; nach refresh_folder_tree kommen ZWEI, wenn die markierte Zeile selbst gelöscht wurde
+        (der Hauptordner, wie meist beim Suchen) - das einmalige Schutzschild fing nur das erste ab, das zweite beendete
+        die Suche (Peter 08.12.2026: nach jedem Löschen aus der Trefferliste Suche und Liste leer, FALLSTRICKE #168).
+        Freigegeben wird per Zeitgeber `after(0)`, NICHT per after_idle: Die Suche danach ruft über aktivitaet.atme
+        update_idletasks auf und hätte das Fenster geschlossen, bevor Tk die wartenden Ereignisse zustellt - ein
+        Zeitgeber läuft erst, wenn die Warteschlange abgearbeitet ist."""
+        self._still = True
+
+        def wieder_frei():
+            self._still = False
+        try:
+            self.app.root.after(0, wieder_frei)
+        except (AttributeError, RuntimeError, tk.TclError):
+            self._still = False
 
     def zeige_dokument(self, pfad):
         """
@@ -541,6 +578,10 @@ class FolderManager:
             gewaehlt = tree_folders.selection()
             aktuell = tree_folders.item(gewaehlt[0], "values")[0] if gewaehlt else ""
             if os.path.normcase(os.path.abspath(aktuell or master)) != os.path.normcase(ordner):
+                # Das Ziel VOR dem Neuaufbau merken: jeder Neuaufbau (auch der nachgereichte über <<TreeviewSelect>>)
+                # wählt dann gleich diese Zeile - sonst gewann je nach Zeitpunkt die erste Zeile der Liste (Peter
+                # 10.12.2026: Begleitet erfassen zeigte nach dem Ablegen ein anderes Dokument)
+                self.app.current_preview_path = os.path.join(master, os.path.relpath(pfad, master))
                 if not self._select_and_open_path(ordner):
                     return False
                 self.app.root.after_idle(self._waehle_dokumentzeile, pfad, 10)
@@ -599,7 +640,9 @@ class FolderManager:
             if getattr(self.app.folder_manager, 'ignore_next_select', False):
                 self.app.folder_manager.ignore_next_select = False # Einmal sperren, dann wieder frei
                 return # Abbruch: Der Such-Modus hat Vorrang!
-            
+            if event is not None and getattr(self.app.folder_manager, '_still', False):
+                return  # Nachzügler eines Neuaufbaus (_still_bis_leerlauf)
+
         # Klick auf einen Ordner, während die Liste Suchergebnisse zeigt: Suche beenden. Nur noch
         # getippter, nicht mit Return abgeschickter Text hält den Ordner nicht auf (Peter 01.11.2026)
         if event is not None and hasattr(self.app, 'search_manager') and self.app.search_manager.is_search_active():
@@ -622,7 +665,7 @@ class FolderManager:
         # Aktivitätsanzeige: Ordnername + Zähler, damit man auf einem langsamen Rechner
         # sieht, dass die Liste noch gefüllt wird (jede PDF wird einzeln geöffnet)
         ordnername = os.path.basename(path.rstrip("\\/")) or path
-        laufende_phase = aktivitaet.phase(f"Lese Ordner „{ordnername}\"…")
+        laufende_phase = aktivitaet.phase(_("Lese Ordner „{ordner}\"…").format(ordner=ordnername))
         laufende_phase.__enter__()
         gelesen = 0
         ohne_datum = {}  # Position in file_data_list -> Pfad: PDFs ohne gespeichertes Dokumentdatum
@@ -735,7 +778,7 @@ class FolderManager:
             laufende_phase.__exit__(None, None, None)
 
         file_data_list.sort(key=lambda x: x[0], reverse=True)
-        # Standard-Sortierung nach dem Neuaufbau ist Datum absteigend — Spaltenkopf-Anzeige angleichen
+        # Grundordnung Datum absteigend; eine gemerkte andere Sortierung folgt nach dem Einfügen (sortiere_nach_wahl)
         UIUtils.set_sort_indicator(self.app.tree_files, "datum", True)
 
         for (sortable_date, file_date, titel, splitted_tags, name, rel_path, is_untouched, jahr, scan_zeit, qualitaet, erfasst,
@@ -764,6 +807,7 @@ class FolderManager:
                 self.app.tree_files.selection_set(new_item)
                 self.app.tree_files.focus(new_item)
 
+        self.sortiere_nach_wahl()
         if not self.app.tree_files.selection():
             all_items = self.app.tree_files.get_children()
             if all_items:
@@ -779,6 +823,25 @@ class FolderManager:
         else:
             if hasattr(self.app, 'on_file_select'):
                 self.app.on_file_select(None)
+
+    def merke_sortierung(self, spalte, absteigend):
+        """Klick auf einen Spaltenkopf (UIUtils.sort_treeview): die Wahl gilt auch nach dem nächsten Neuaufbau."""
+        if [spalte, bool(absteigend)] != list(self.app.config.get(EINSTELLUNG_SORTIERUNG) or []):
+            self.app.config.set(EINSTELLUNG_SORTIERUNG, [spalte, bool(absteigend)])
+
+    def sortiere_nach_wahl(self, spalte=None, absteigend=None):
+        """Liste nach der gemerkten (oder der übergebenen, dann gemerkten) Sortierung ordnen; die gewählte Zeile bleibt
+        gewählt und wird ins Bild gescrollt."""
+        baum = self.app.tree_files
+        if spalte is None:
+            spalte, absteigend = gemerkte_sortierung(self.app.config.get(EINSTELLUNG_SORTIERUNG), baum["columns"])
+        if (spalte, absteigend) != STANDARD_SORTIERUNG:      # Datum absteigend hat der Neuaufbau schon
+            UIUtils.sort_treeview(baum, spalte, absteigend, self.merke_sortierung)
+        else:
+            self.merke_sortierung(spalte, absteigend)
+        auswahl = baum.selection()
+        if auswahl:
+            baum.see(auswahl[0])
 
     def on_tree_click(self, event):
         """Klickt der Nutzer exakt auf das Aufklapp-Dreieck, wird nur der Öffnen/Schließen-Zustand umgeschaltet, ohne die Zeile zu selektieren."""
@@ -806,14 +869,14 @@ class FolderManager:
             values = baum.item(iid, "values")
             self.kontext_pfad = values[0] if values else None
             if values and app_paths.is_trash_path(values[0], self.app.master_folder):
-                self.app.folder_context_menu.entryconfig("Neuer Unterordner...", state=tk.DISABLED)
-                self.app.folder_context_menu.entryconfig("Umbenennen (F2)", state=tk.DISABLED)
-                self.app.folder_context_menu.entryconfig("Zusammenführen mit…", state=tk.DISABLED)
+                self.app.folder_context_menu.entryconfig(_("Neuer Unterordner..."), state=tk.DISABLED)
+                self.app.folder_context_menu.entryconfig(_("Umbenennen (F2)"), state=tk.DISABLED)
+                self.app.folder_context_menu.entryconfig(_("Zusammenführen mit…"), state=tk.DISABLED)
                 self.app.folder_context_menu.entryconfig(ordner_tags_fenster.MENUE_ORDNER_TAGS, state=tk.DISABLED)
             else:
-                self.app.folder_context_menu.entryconfig("Neuer Unterordner...", state=tk.NORMAL)
-                self.app.folder_context_menu.entryconfig("Umbenennen (F2)", state=tk.NORMAL)
-                self.app.folder_context_menu.entryconfig("Zusammenführen mit…", state=tk.NORMAL)
+                self.app.folder_context_menu.entryconfig(_("Neuer Unterordner..."), state=tk.NORMAL)
+                self.app.folder_context_menu.entryconfig(_("Umbenennen (F2)"), state=tk.NORMAL)
+                self.app.folder_context_menu.entryconfig(_("Zusammenführen mit…"), state=tk.NORMAL)
                 self.app.folder_context_menu.entryconfig(ordner_tags_fenster.MENUE_ORDNER_TAGS, state=tk.NORMAL)
 
             self.app.folder_context_menu.entryconfig(
@@ -863,7 +926,7 @@ class FolderManager:
         parent_path = self._ordner_pfad(pfad)
         if not parent_path: return
 
-        new_name = UIUtils.ask_string("Neuer Ordner", "Name des neuen Ordners:", parent=self.app.root)
+        new_name = UIUtils.ask_string(_("Neuer Ordner"), _("Name des neuen Ordners:"), parent=self.app.root)
         if new_name:
             new_name = "".join(c for c in new_name if c not in r'\/:*?"<>|')
             new_path = os.path.join(parent_path, new_name)
@@ -873,7 +936,7 @@ class FolderManager:
                 self._neu_aufbauen_mit_auswahl()
                 self.app.logger.info(f"Neuer Ordner erstellt: {new_path}")
             except Exception as e:
-                messagebox.showerror("Fehler", f"Konnte Ordner nicht erstellen:\n{e}")
+                messagebox.showerror(_("Fehler"), _("Konnte Ordner nicht erstellen:") + f"\n{e}")
 
     def rename_folder(self, pfad=None):
         """Benennt den ausgewählten Ordner um; schützt den Hauptordner und den Papierkorb-Systemordner explizit vor Umbenennung."""
@@ -881,19 +944,20 @@ class FolderManager:
         if not old_path: return
 
         if old_path == self.app.master_folder or app_paths.is_trash_path(old_path, self.app.master_folder):
-            messagebox.showwarning("Hinweis", "Dieser System- oder Basisordner kann nicht umbenannt werden.")
+            messagebox.showwarning(_("Hinweis"), _("Dieser System- oder Basisordner kann nicht umbenannt werden."))
             return
 
         old_name = os.path.basename(old_path)
         parent_path = os.path.dirname(old_path)
         
-        new_name = UIUtils.ask_string("Ordner umbenennen", f"Neuer Name für '{old_name}':", initialvalue=old_name, parent=self.app.root)
+        new_name = UIUtils.ask_string(_("Ordner umbenennen"), _("Neuer Name für '{name}':").format(name=old_name),
+                                      initialvalue=old_name, parent=self.app.root)
         if new_name and new_name != old_name:
             new_name = "".join(c for c in new_name if c not in r'\/:*?"<>|')
             new_path = os.path.join(parent_path, new_name)
             
             if os.path.exists(new_path):
-                messagebox.showerror("Fehler", "Ein Ordner mit diesem Namen existiert bereits.")
+                messagebox.showerror(_("Fehler"), _("Ein Ordner mit diesem Namen existiert bereits."))
                 return
                 
             try:
@@ -903,7 +967,8 @@ class FolderManager:
                 self._neu_aufbauen_mit_auswahl(umbenannt=(old_path, new_path))
                 self.app.logger.info(f"Ordner umbenannt: {old_path} -> {new_path}")
             except Exception as e:
-                messagebox.showerror("Fehler", f"Konnte Ordner nicht umbenennen. Ist noch eine Datei darin geöffnet?\n{e}")
+                messagebox.showerror(_("Fehler"), _("Konnte Ordner nicht umbenennen. Ist noch eine Datei darin "
+                                                    "geöffnet?") + f"\n{e}")
             finally:
                 self.app.is_moving = False
 
@@ -932,25 +997,26 @@ class FolderManager:
         master = self.app.master_folder
         name = os.path.basename(quelle_abs)
         if quelle_abs == master or app_paths.is_trash_path(quelle_abs, master):
-            messagebox.showwarning("Hinweis", "Dieser System- oder Basisordner kann nicht zusammengeführt werden.")
+            messagebox.showwarning(_("Hinweis"), _("Dieser System- oder Basisordner kann nicht zusammengeführt "
+                                                   "werden."))
             return
         try:
             eintraege = sorted(os.listdir(quelle_abs))
         except OSError as e:
-            messagebox.showerror("Zusammenführen", f"Ordner nicht lesbar:\n{e}")
+            messagebox.showerror(_("Zusammenführen"), _("Ordner nicht lesbar:") + f"\n{e}")
             return
         if any(os.path.isdir(os.path.join(quelle_abs, e)) for e in eintraege):
             messagebox.showwarning(
-                "Zusammenführen",
-                f"'{name}' enthält Unterordner und wird deshalb nicht angefasst.\n"
-                "Bitte zuerst die Unterordner auflösen oder einzeln zusammenführen.")
+                _("Zusammenführen"),
+                _("'{name}' enthält Unterordner und wird deshalb nicht angefasst.\n"
+                  "Bitte zuerst die Unterordner auflösen oder einzeln zusammenführen.").format(name=name))
             return
 
         quelle_rel = os.path.relpath(quelle_abs, master)
         ordnerliste = [o for o in auto_pilot.sammle_ordnerliste(master) if o != quelle_rel]
         dialog = ZielordnerDialog(
             self.app.root, ordnerliste, "", name, mit_reichweite=False,
-            ueberschrift=f"'{name}' zusammenführen mit welchem vorhandenen Ordner?")
+            ueberschrift=_("'{name}' zusammenführen mit welchem vorhandenen Ordner?").format(name=name))
         self.app.root.wait_window(dialog)
         ziel_rel = dialog.ergebnis
         if not ziel_rel or ziel_rel == quelle_rel:
@@ -958,13 +1024,16 @@ class FolderManager:
         ziel_abs = os.path.join(master, ziel_rel)
         if not os.path.isdir(ziel_abs):
             # Zusammenführen heißt: in einen VORHANDENEN Ordner - für neue Namen gibt es "Umbenennen"
-            messagebox.showwarning("Zusammenführen", f"'{ziel_rel}' ist kein vorhandener Ordner.")
+            messagebox.showwarning(_("Zusammenführen"), _("'{ordner}' ist kein vorhandener Ordner.").format(
+                ordner=ziel_rel))
             return
         if not bestaetigung.frage(
-                "Zusammenführen",
-                f"{len(eintraege)} Datei(en) aus '{name}' nach '{ziel_rel}' verschieben und den "
-                f"leeren Ordner löschen?\n\n'{name}' wird zusätzlich als Zuordnung gemerkt "
-                "(einsehbar in der Ablage-Vorschau unter 'Gemerkte Zuordnungen…')."):
+                _("Zusammenführen"),
+                n_("Eine Datei aus '{name}' nach '{ziel}' verschieben und den leeren Ordner löschen?",
+                   "{n} Dateien aus '{name}' nach '{ziel}' verschieben und den leeren Ordner löschen?",
+                   len(eintraege)).format(n=len(eintraege), name=name, ziel=ziel_rel) + "\n\n"
+                + _("'{name}' wird zusätzlich als Zuordnung gemerkt (einsehbar in der Ablage-Vorschau unter "
+                    "'Gemerkte Zuordnungen…').").format(name=name)):
             return
 
         self.app.is_moving = True
@@ -990,15 +1059,18 @@ class FolderManager:
         try:
             ordner_aliase.speichere_alias(master, name, ziel_rel)
         except OSError as e:
-            messagebox.showwarning("Zusammenführen",
-                                   f"Dateien sind verschoben, aber die Zuordnung konnte nicht gemerkt werden:\n{e}")
+            messagebox.showwarning(_("Zusammenführen"),
+                                   _("Dateien sind verschoben, aber die Zuordnung konnte nicht gemerkt werden:")
+                                   + f"\n{e}")
         self.refresh_folder_tree()
         self._select_and_open_path(ziel_abs)
         self.app.logger.info(f"Ordner zusammengeführt: {quelle_rel} -> {ziel_rel} ({len(eintraege) - fehler} Datei(en))")
         if fehler:
-            messagebox.showwarning("Zusammenführen",
-                                   f"{fehler} Datei(en) konnten nicht verschoben werden (siehe Log) - "
-                                   f"'{name}' bleibt deshalb bestehen.")
+            messagebox.showwarning(_("Zusammenführen"),
+                                   n_("Eine Datei konnte nicht verschoben werden (siehe Log) - '{name}' bleibt "
+                                      "deshalb bestehen.",
+                                      "{n} Dateien konnten nicht verschoben werden (siehe Log) - '{name}' bleibt "
+                                      "deshalb bestehen.", fehler).format(n=fehler, name=name))
 
     def loesche_leeren_ordner(self, pfad=None):
         """Rechtsklick „Löschen (nur wenn leer)“ (Peter 08.12.2026: ein unnützer Ordner nach falscher Ablage). Ohne
@@ -1007,8 +1079,8 @@ class FolderManager:
         ordner = self._ordner_pfad(pfad)
         master = self.app.master_folder
         if not ordner or not ordner_loeschbar(ordner, master):
-            messagebox.showwarning("Ordner löschen", "Gelöscht werden nur leere Ordner - nicht die Sammlung selbst, "
-                                                     "0_Posteingang, 0_Unsicher oder der Papierkorb.")
+            messagebox.showwarning(_("Ordner löschen"), _("Gelöscht werden nur leere Ordner - nicht die Sammlung "
+                                                          "selbst, 0_Posteingang, 0_Unsicher oder der Papierkorb."))
             return
         rel = os.path.relpath(ordner, master)
         self.app.is_moving = True
@@ -1021,7 +1093,7 @@ class FolderManager:
                 os.remove(datei)
             os.rmdir(ordner)
         except OSError as e:
-            messagebox.showerror("Ordner löschen", f"Konnte den Ordner nicht löschen:\n{e}")
+            messagebox.showerror(_("Ordner löschen"), _("Konnte den Ordner nicht löschen:") + f"\n{e}")
             return
         finally:
             self.app.is_moving = False
@@ -1040,7 +1112,7 @@ class FolderManager:
             self._select_and_open_path(os.path.dirname(ordner))
         else:
             self._neu_aufbauen_mit_auswahl()
-        aktivitaet.erledigt(f"Ordner „{os.path.basename(ordner)}“ gelöscht")
+        aktivitaet.erledigt(_("Ordner „{name}“ gelöscht").format(name=os.path.basename(ordner)))
 
     def open_folder_in_explorer(self, pfad=None):
         path = self._ordner_pfad(pfad)

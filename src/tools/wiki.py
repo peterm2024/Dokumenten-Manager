@@ -59,6 +59,7 @@ from tools.wiki_schubladen import SchubladenFenster
 from tools.wiki_suche import BelegSuche
 from tools.wiki_uebersicht import UebersichtFenster
 from ui_utils import Tooltip, UIUtils
+from sprache import _, n_
 
 KID_IDS_HOECHSTENS = 50                                   # so viele markierte Dokumente liest der Rechtsklick an
 
@@ -88,20 +89,20 @@ def wiki_menue(eintraege, mit_beleg, n_dokumente, n_moeglich):
     :param n_dokumente: markierte PDFs; n_moeglich: davon außerhalb des Papierkorbs - nur sie können Beleg werden
     :return: [(Text, Aktion | [Untermenü], frei)], None = Trennlinie; Aktion = ("zeige" | "ki" | "neu" | "hinzu", Id)"""
     if not n_dokumente:
-        return [("Kein Dokument markiert", None, False)]
+        return [(_("Kein Dokument markiert"), None, False)]
     belegt = [e for e in eintraege if e["id"] in mit_beleg]
-    zeilen = [("Beleg in:", None, False)] if belegt else [("In keinem Wiki-Eintrag Beleg", None, False)]
+    zeilen = [(_("Beleg in:"), None, False)] if belegt else [(_("In keinem Wiki-Eintrag Beleg"), None, False)]
     zeilen += [(f"{e['art_name']}: {e['bezeichnung']}", ("zeige", e["id"]), True) for e in belegt]
     zeilen.append(None)
-    wovon = "dem Dokument" if n_dokumente == 1 else f"den {n_dokumente} Dokumenten"
-    zeilen.append(("Von der KI lesen lassen…", ("ki", None), n_moeglich > 0))
-    zeilen.append((f"Neuer Eintrag aus {wovon} (von Hand)…", ("neu", None), n_moeglich > 0))
+    zeilen.append((_("Von der KI lesen lassen…"), ("ki", None), n_moeglich > 0))
+    zeilen.append((n_("Neuer Eintrag aus dem Dokument (von Hand)…", "Neuer Eintrag aus den {n} Dokumenten (von Hand)…",
+                      n_dokumente).format(n=n_dokumente), ("neu", None), n_moeglich > 0))
     hinzu = []
     for e in eintraege:                                   # schon nach Schublade geordnet
         if not hinzu or hinzu[-1][0] != e["art_name"]:
             hinzu.append((e["art_name"], [], True))
         hinzu[-1][1].append((e["bezeichnung"], ("hinzu", e["id"]), not (n_dokumente == 1 and e["id"] in mit_beleg)))
-    zeilen.append(("Zu Eintrag hinzufügen", hinzu, n_moeglich > 0 and bool(hinzu)))
+    zeilen.append((_("Zu Eintrag hinzufügen"), hinzu, n_moeglich > 0 and bool(hinzu)))
     return zeilen
 
 
@@ -138,7 +139,7 @@ def angaben_zeilen(angaben):
     for a in angaben:
         verlauf = bool(a["merkmal"]) and not a["aktuell"]
         n = len(a["quellen"])
-        belege = f"viele ({n})" if n > wissen.MAX_BELEG_QUELLEN else (str(n) if n else "")
+        belege = _("viele ({n})").format(n=n) if n > wissen.MAX_BELEG_QUELLEN else (str(n) if n else "")
         zeilen.append((f"a:{a['id']}", ("" if verlauf else a["merkmal"], a["wert"], _datum(a["stand"]), belege),
                        ("verlauf",) if verlauf else ()))
     return zeilen
@@ -147,19 +148,21 @@ def angaben_zeilen(angaben):
 def quellen_text(angabe):
     """Was unter der Tabelle zur markierten Angabe steht: je Quelle Zitat, Dokument und Datum, die jüngste zuerst."""
     if not angabe["quellen"]:
-        return "Von Hand eingetragen"
+        return _("Von Hand eingetragen")
     zeilen = []
     for q in angabe["quellen"][:QUELLEN_HOECHSTENS]:
         wo = ", ".join(x for x in (q["titel"] or q["kid_id"], _datum(q["datum"])) if x)
         zeilen.append(f"„{q['zitat']}“ - {wo}" if q["zitat"] else wo)
     n = len(angabe["quellen"])
     if n > wissen.MAX_BELEG_QUELLEN:
-        return (f"In vielen Dokumenten belegt ({n}), zum Beispiel:\n" + "\n".join(zeilen)
-                + "\nAlle findet Rechtsklick → „In der Sammlung suchen“.")
+        return (_("In vielen Dokumenten belegt ({n}), zum Beispiel:").format(n=n) + "\n" + "\n".join(zeilen)
+                + "\n" + _("Alle findet Rechtsklick → „In der Sammlung suchen“."))
     rest = n - QUELLEN_HOECHSTENS
     if rest > 0:
-        zeilen.append(f"und {rest} weitere Dokument{'' if rest == 1 else 'e'}")
-    return "Im Dokument: " + "\n".join(zeilen) if len(zeilen) == 1 else "In den Dokumenten:\n" + "\n".join(zeilen)
+        zeilen.append(n_("und {n} weiteres Dokument", "und {n} weitere Dokumente", rest).format(n=rest))
+    if len(zeilen) == 1:
+        return _("Im Dokument: {quelle}").format(quelle=zeilen[0])
+    return _("In den Dokumenten:") + "\n" + "\n".join(zeilen)
 
 
 def suchtext_fuer(wert):
@@ -183,20 +186,20 @@ class AngabeDialog(tk.Toplevel):
         rahmen = ttk.Frame(self, padding=(15, 12, 15, 6))
         rahmen.pack(fill=tk.X)
         rahmen.columnconfigure(1, weight=1)
-        ttk.Label(rahmen, text="Merkmal:").grid(row=0, column=0, sticky="w", padx=(0, 6), pady=3)
+        ttk.Label(rahmen, text=_("Merkmal:")).grid(row=0, column=0, sticky="w", padx=(0, 6), pady=3)
         self.var_merkmal = tk.StringVar(value=merkmal)
         self.cmb_merkmal = ttk.Combobox(rahmen, textvariable=self.var_merkmal, values=list(merkmale), width=30)
         self.cmb_merkmal.grid(row=0, column=1, sticky="ew", pady=3)
-        ttk.Label(rahmen, text="Wert:").grid(row=1, column=0, sticky="w", padx=(0, 6), pady=3)
+        ttk.Label(rahmen, text=_("Wert:")).grid(row=1, column=0, sticky="w", padx=(0, 6), pady=3)
         self.var_wert = tk.StringVar(value=wert)
         self.ent_wert = ttk.Entry(rahmen, textvariable=self.var_wert, width=48)
         self.ent_wert.grid(row=1, column=1, sticky="ew", pady=3)
-        ttk.Label(rahmen, text="Ohne Merkmal wird der Wert eine freie Zeile.", foreground="gray40").grid(
+        ttk.Label(rahmen, text=_("Ohne Merkmal wird der Wert eine freie Zeile."), foreground="gray40").grid(
             row=2, column=1, sticky="w", pady=(2, 0))
         knoepfe = ttk.Frame(self)
         knoepfe.pack(pady=(6, 12))
-        ttk.Button(knoepfe, text="OK", command=self._ok, width=10).pack(side=tk.LEFT, padx=5)
-        ttk.Button(knoepfe, text="Abbrechen", command=self._abbrechen, width=10).pack(side=tk.LEFT, padx=5)
+        ttk.Button(knoepfe, text=_("OK"), command=self._ok, width=10).pack(side=tk.LEFT, padx=5)
+        ttk.Button(knoepfe, text=_("Abbrechen"), command=self._abbrechen, width=10).pack(side=tk.LEFT, padx=5)
         self.bind("<Return>", lambda _e: self._ok())
         self.bind("<Escape>", lambda _e: self._abbrechen())
         self.protocol("WM_DELETE_WINDOW", self._abbrechen)
@@ -231,7 +234,7 @@ class WikiFenster(tk.Toplevel):
         self.withdraw()                                   # erst aufbauen, dann zeigen (FALLSTRICKE #90)
         UIUtils.werkzeugfenster(self, app.root)           # über KID, nicht modal
         self.app = app
-        self.title("Wiki")
+        self.title(_("Wiki"))
         self.fremd = self._nimm_sperre()                  # Lebenszeichen eines anderen Rechners: nur lesen (5b)
         self.wissen = wissen.Wissen(app.master_folder, nur_lesen=self.nur_lesen)
         try:
@@ -296,8 +299,8 @@ class WikiFenster(tk.Toplevel):
         self._sperre_nach = self.after(posteingang_sperre.LEBENSZEICHEN_S * 1000, self._sperre_pruefen)
 
     def _nur_lesen_text(self):
-        return (f"Nur zum Lesen: Das Wiki wird gerade auf {posteingang_sperre.beschreibung(self.fremd)} bearbeitet. "
-                "Sobald es dort geschlossen ist, lässt es sich hier wieder bearbeiten.")
+        return _("Nur zum Lesen: Das Wiki wird gerade auf {wer} bearbeitet. Sobald es dort geschlossen ist, lässt es "
+                 "sich hier wieder bearbeiten.").format(wer=posteingang_sperre.beschreibung(self.fremd))
 
     def _zeige_sperre(self):
         """Hinweis oben und Knöpfe passend zu „nur lesen“."""
@@ -314,7 +317,7 @@ class WikiFenster(tk.Toplevel):
         """Für Aktionen, die schreiben würden: nur zum Lesen offen? Dann sagen und True."""
         if not self.nur_lesen:
             return False
-        mb.showinfo("Wiki", self._nur_lesen_text(), parent=parent or self)
+        mb.showinfo(_("Wiki"), self._nur_lesen_text(), parent=parent or self)
         return True
 
     def destroy(self):
@@ -334,15 +337,15 @@ class WikiFenster(tk.Toplevel):
         unten.pack(side=tk.BOTTOM, fill=tk.X, padx=rand, pady=(4, rand))
         # Bedeutungsfarbe wie der Hinweis im Benchmark; gezeigt nur zum Lesen (_zeige_sperre)
         self.lbl_nur_lesen = ttk.Label(self, foreground="#a33", wraplength=UIUtils.px(self, 940), justify=tk.LEFT)
-        ttk.Button(unten, text="Schließen", command=self._schliessen).pack(side=tk.RIGHT)
-        self.btn_loeschen = ttk.Button(unten, text="Löschen", command=self._loeschen)
+        ttk.Button(unten, text=_("Schließen"), command=self._schliessen).pack(side=tk.RIGHT)
+        self.btn_loeschen = ttk.Button(unten, text=_("Löschen"), command=self._loeschen)
         self.btn_loeschen.pack(side=tk.RIGHT, padx=6)
-        self.btn_legen = ttk.Button(unten, text="Zusammenlegen mit…", command=self._zusammenlegen_menue)
+        self.btn_legen = ttk.Button(unten, text=_("Zusammenlegen mit…"), command=self._zusammenlegen_menue)
         self.btn_legen.pack(side=tk.RIGHT)
-        Tooltip(self.btn_legen, "Ein anderer Eintrag meint dasselbe: Seine Angaben, Belege und Verbindungen kommen zu "
-                                "diesem Eintrag, der andere verschwindet.")
+        Tooltip(self.btn_legen, _("Ein anderer Eintrag meint dasselbe: Seine Angaben, Belege und Verbindungen kommen zu "
+                                "diesem Eintrag, der andere verschwindet."))
         self.menue_legen = tk.Menu(self, tearoff=0)
-        self.btn_speichern = ttk.Button(unten, text="Speichern", command=self._speichern, style="Accent.TButton")
+        self.btn_speichern = ttk.Button(unten, text=_("Speichern"), command=self._speichern, style="Accent.TButton")
         self.btn_speichern.pack(side=tk.RIGHT)
 
         teiler = self.teiler = ttk.PanedWindow(self, orient=tk.HORIZONTAL)
@@ -352,25 +355,25 @@ class WikiFenster(tk.Toplevel):
         teiler.add(links, weight=1)
         teiler.add(rechts, weight=3)
 
-        btn_ordner = ttk.Button(links, text="Ablageordner…", command=self._ablageordner)
+        btn_ordner = ttk.Button(links, text=_("Ablageordner…"), command=self._ablageordner)
         btn_ordner.pack(side=tk.BOTTOM, fill=tk.X, pady=(6, 0))
-        Tooltip(btn_ordner, "Je Ablageordner die Nummern, IBANs und Adressen, an denen die Vollautomatik seine "
-                            "Dokumente wiedererkennt (Ordner-Steckbrief) - falsche lassen sich ausschließen.")
-        btn_uebersicht = ttk.Button(links, text="Übersicht…", command=self._uebersicht)
+        Tooltip(btn_ordner, _("Je Ablageordner die Nummern, IBANs und Adressen, an denen die Vollautomatik seine "
+                            "Dokumente wiedererkennt (Ordner-Steckbrief) - falsche lassen sich ausschließen."))
+        btn_uebersicht = ttk.Button(links, text=_("Übersicht…"), command=self._uebersicht)
         btn_uebersicht.pack(side=tk.BOTTOM, fill=tk.X, pady=(6, 0))
-        Tooltip(btn_uebersicht, "Die Einträge einer Schublade als Tabelle, ihre Merkmale als Spalten - etwa alle "
-                                "Versicherungen mit Nummer und Beitrag.")
-        btn_lesen = self.btn_lesen = ttk.Button(links, text="Dokumente lesen…", command=self._dokumente_lesen)
+        Tooltip(btn_uebersicht, _("Die Einträge einer Schublade als Tabelle, ihre Merkmale als Spalten - etwa alle "
+                                "Versicherungen mit Nummer und Beitrag."))
+        btn_lesen = self.btn_lesen = ttk.Button(links, text=_("Dokumente lesen…"), command=self._dokumente_lesen)
         btn_lesen.pack(side=tk.BOTTOM, fill=tk.X, pady=(6, 0))
-        Tooltip(btn_lesen, "Je Ordner, welche Dokumente die KI fürs Wiki schon gelesen hat - und von dort weiterlesen.")
-        self.btn_neu = ttk.Button(links, text="Neuer Eintrag…", command=self._neu)
+        Tooltip(btn_lesen, _("Je Ordner, welche Dokumente die KI fürs Wiki schon gelesen hat - und von dort weiterlesen."))
+        self.btn_neu = ttk.Button(links, text=_("Neuer Eintrag…"), command=self._neu)
         self.btn_neu.pack(side=tk.BOTTOM, fill=tk.X, pady=(6, 0))
         self.var_filter = tk.StringVar()
         filt = ttk.Entry(links, textvariable=self.var_filter)
         filt.pack(fill=tk.X, pady=(0, 4))
-        Tooltip(filt, "Sucht in Bezeichnung, Notiz und Angaben, etwa nach einer Telefon- oder Kundennummer. Mehrere "
-                      "Wörter müssen alle vorkommen. Die passenden Angaben sind rechts markiert.")
-        self.var_filter.trace_add("write", lambda *_: self._fuelle_liste())
+        Tooltip(filt, _("Sucht in Bezeichnung, Notiz und Angaben, etwa nach einer Telefon- oder Kundennummer. Mehrere "
+                      "Wörter müssen alle vorkommen. Die passenden Angaben sind rechts markiert."))
+        self.var_filter.trace_add("write", lambda *_args: self._fuelle_liste())
         self.tree = ttk.Treeview(links, show="tree", selectmode="browse")
         self.tree.pack(fill=tk.BOTH, expand=True)
         self.tree.bind("<<TreeviewSelect>>", lambda _e: self._gewaehlt())
@@ -387,22 +390,22 @@ class WikiFenster(tk.Toplevel):
         self.rahmen_belege.pack(side=tk.BOTTOM, fill=tk.X, pady=(8, 0))
         kopf = ttk.Frame(self.rahmen_belege)
         kopf.pack(fill=tk.X)
-        ttk.Label(kopf, text="Belege").pack(side=tk.LEFT)
-        self.btn_beleg_weg = ttk.Button(kopf, text="Entfernen", command=self._beleg_weg)
+        ttk.Label(kopf, text=_("Belege")).pack(side=tk.LEFT)
+        self.btn_beleg_weg = ttk.Button(kopf, text=_("Entfernen"), command=self._beleg_weg)
         self.btn_beleg_weg.pack(side=tk.RIGHT)
-        Tooltip(self.btn_beleg_weg, "Das Dokument ist dann kein Beleg mehr. Angaben aus ihm bleiben stehen, verlieren "
-                                    "aber Dokument und Zitat.")
-        self.btn_beleg = ttk.Button(kopf, text="Markierte Dokumente hinzufügen", command=self._beleg_hinzu)
+        Tooltip(self.btn_beleg_weg, _("Das Dokument ist dann kein Beleg mehr. Angaben aus ihm bleiben stehen, verlieren "
+                                    "aber Dokument und Zitat."))
+        self.btn_beleg = ttk.Button(kopf, text=_("Markierte Dokumente hinzufügen"), command=self._beleg_hinzu)
         self.btn_beleg.pack(side=tk.RIGHT, padx=6)
-        Tooltip(self.btn_beleg, "Die im Hauptfenster markierten Dokumente werden Belege dieses Eintrags. "
-                                "Doppelklick auf einen Beleg zeigt ihn im Hauptfenster.")
-        self.btn_suchen = ttk.Button(kopf, text="Dokumente suchen…", command=self._suche_oeffnen)
+        Tooltip(self.btn_beleg, _("Die im Hauptfenster markierten Dokumente werden Belege dieses Eintrags. "
+                                "Doppelklick auf einen Beleg zeigt ihn im Hauptfenster."))
+        self.btn_suchen = ttk.Button(kopf, text=_("Dokumente suchen…"), command=self._suche_oeffnen)
         self.btn_suchen.pack(side=tk.RIGHT)
-        Tooltip(self.btn_suchen, "Passende Dokumente in der Sammlung suchen, anhaken und als Belege übernehmen")
-        self.btn_ki = ttk.Button(kopf, text="Von der KI lesen lassen…", command=self._belege_lesen)
+        Tooltip(self.btn_suchen, _("Passende Dokumente in der Sammlung suchen, anhaken und als Belege übernehmen"))
+        self.btn_ki = ttk.Button(kopf, text=_("Von der KI lesen lassen…"), command=self._belege_lesen)
         self.btn_ki.pack(side=tk.RIGHT, padx=(0, 6))
-        Tooltip(self.btn_ki, "Die KI liest die markierten Belege (ohne Markierung alle) und listet auf, wer und was "
-                             "darin vorkommt. Ins Wiki kommt nur, was du anhakst.")
+        Tooltip(self.btn_ki, _("Die KI liest die markierten Belege (ohne Markierung alle) und listet auf, wer und was "
+                             "darin vorkommt. Ins Wiki kommt nur, was du anhakst."))
         self.tree_belege = ttk.Treeview(self.rahmen_belege, show="tree", height=4, selectmode="extended")
         self.tree_belege.pack(fill=tk.X, pady=(4, 0))
         self.tree_belege.bind("<Double-1>", lambda _e: self._beleg_zeigen())
@@ -411,16 +414,16 @@ class WikiFenster(tk.Toplevel):
         self.rahmen_verbunden.pack(side=tk.BOTTOM, fill=tk.X, pady=(8, 0))
         kopf = ttk.Frame(self.rahmen_verbunden)
         kopf.pack(fill=tk.X)
-        ttk.Label(kopf, text="Verbunden mit").pack(side=tk.LEFT)
-        self.btn_trennen = ttk.Button(kopf, text="Trennen", command=self._trennen)
+        ttk.Label(kopf, text=_("Verbunden mit")).pack(side=tk.LEFT)
+        self.btn_trennen = ttk.Button(kopf, text=_("Trennen"), command=self._trennen)
         self.btn_trennen.pack(side=tk.RIGHT)
-        self.btn_verbinden = ttk.Button(kopf, text="Verbinden", command=self._verbinden)
+        self.btn_verbinden = ttk.Button(kopf, text=_("Verbinden"), command=self._verbinden)
         self.btn_verbinden.pack(side=tk.RIGHT, padx=6)
         self.var_ziel = tk.StringVar()
         self.cmb_ziel = ttk.Combobox(kopf, textvariable=self.var_ziel, state="readonly", width=40)
         self.cmb_ziel.pack(side=tk.RIGHT)
-        Tooltip(self.cmb_ziel, "Einen anderen Eintrag wählen, der mit diesem zu tun hat - etwa die Firma, die ein Haus "
-                               "betreut. Doppelklick auf eine Verbindung springt dorthin.")
+        Tooltip(self.cmb_ziel, _("Einen anderen Eintrag wählen, der mit diesem zu tun hat - etwa die Firma, die ein Haus "
+                               "betreut. Doppelklick auf eine Verbindung springt dorthin."))
         self.tree_verbunden = ttk.Treeview(self.rahmen_verbunden, show="tree", height=3, selectmode="browse")
         self.tree_verbunden.pack(fill=tk.X, pady=(4, 0))
         self.tree_verbunden.bind("<Double-1>", lambda _e: self._verbundenen_zeigen())
@@ -428,22 +431,22 @@ class WikiFenster(tk.Toplevel):
         formular = ttk.Frame(innen)
         formular.pack(fill=tk.X)
         formular.columnconfigure(1, weight=1)
-        ttk.Label(formular, text="Bezeichnung:").grid(row=0, column=0, sticky="w", pady=2, padx=(0, 6))
+        ttk.Label(formular, text=_("Bezeichnung:")).grid(row=0, column=0, sticky="w", pady=2, padx=(0, 6))
         self.var_bezeichnung = tk.StringVar()
         self.ent_bezeichnung = ttk.Entry(formular, textvariable=self.var_bezeichnung)
         self.ent_bezeichnung.grid(row=0, column=1, sticky="ew", pady=2)
-        ttk.Label(formular, text="Schublade:").grid(row=1, column=0, sticky="w", pady=2, padx=(0, 6))
+        ttk.Label(formular, text=_("Schublade:")).grid(row=1, column=0, sticky="w", pady=2, padx=(0, 6))
         self.var_art = tk.StringVar()
         zeile = ttk.Frame(formular)
         zeile.grid(row=1, column=1, sticky="w", pady=2)
         self.cmb_art = ttk.Combobox(zeile, textvariable=self.var_art, width=30)
         self.cmb_art.pack(side=tk.LEFT)
-        self.btn_schubladen = ttk.Button(zeile, text="Schubladen…", command=self._schubladen)
+        self.btn_schubladen = ttk.Button(zeile, text=_("Schubladen…"), command=self._schubladen)
         self.btn_schubladen.pack(side=tk.LEFT, padx=(6, 0))
-        Tooltip(self.btn_schubladen, "Schubladen umbenennen, zusammenlegen, neu anlegen oder leere löschen.")
-        Tooltip(self.cmb_art, "Unter welcher Überschrift der Eintrag links steht. Eine vorhandene wählen oder einen "
-                              "neuen Namen eintippen - dann entsteht beim Speichern eine neue Schublade.")
-        ttk.Label(formular, text="Notiz:").grid(row=2, column=0, sticky="nw", pady=2, padx=(0, 6))
+        Tooltip(self.btn_schubladen, _("Schubladen umbenennen, zusammenlegen, neu anlegen oder leere löschen."))
+        Tooltip(self.cmb_art, _("Unter welcher Überschrift der Eintrag links steht. Eine vorhandene wählen oder einen "
+                              "neuen Namen eintippen - dann entsteht beim Speichern eine neue Schublade."))
+        ttk.Label(formular, text=_("Notiz:")).grid(row=2, column=0, sticky="nw", pady=2, padx=(0, 6))
         self.txt_notiz = tk.Text(formular, height=3, wrap="word")
         self.txt_notiz.grid(row=2, column=1, sticky="ew", pady=2)
 
@@ -451,22 +454,22 @@ class WikiFenster(tk.Toplevel):
         self.rahmen_angaben.pack(fill=tk.BOTH, expand=True, pady=(8, 0))
         kopf = ttk.Frame(self.rahmen_angaben)
         kopf.pack(fill=tk.X)
-        ttk.Label(kopf, text="Angaben").pack(side=tk.LEFT)
-        self.btn_angabe_weg = ttk.Button(kopf, text="Entfernen", command=self._angabe_weg)
+        ttk.Label(kopf, text=_("Angaben")).pack(side=tk.LEFT)
+        self.btn_angabe_weg = ttk.Button(kopf, text=_("Entfernen"), command=self._angabe_weg)
         self.btn_angabe_weg.pack(side=tk.RIGHT)
-        self.btn_angabe_aendern = ttk.Button(kopf, text="Ändern…", command=self._angabe_aendern)
+        self.btn_angabe_aendern = ttk.Button(kopf, text=_("Ändern…"), command=self._angabe_aendern)
         self.btn_angabe_aendern.pack(side=tk.RIGHT, padx=6)
-        self.btn_angabe = ttk.Button(kopf, text="Hinzufügen…", command=self._angabe_hinzu)
+        self.btn_angabe = ttk.Button(kopf, text=_("Hinzufügen…"), command=self._angabe_hinzu)
         self.btn_angabe.pack(side=tk.RIGHT)
-        Tooltip(self.btn_angabe, "Ein Merkmal mit seinem Wert, etwa Telefon / 01234 56789 - oder von Hand eine freie "
-                                 "Zeile ohne Merkmal, etwa „Schlüssel liegt beim Nachbarn“")
+        Tooltip(self.btn_angabe, _("Ein Merkmal mit seinem Wert, etwa Telefon / 01234 56789 - oder von Hand eine freie "
+                                 "Zeile ohne Merkmal, etwa „Schlüssel liegt beim Nachbarn“"))
         self.lbl_zitat = ttk.Label(self.rahmen_angaben, foreground="gray40", wraplength=UIUtils.px(self, 680),
                                    justify=tk.LEFT)
         self.lbl_zitat.pack(side=tk.BOTTOM, anchor="w", pady=(2, 0))
         self.tree_angaben = ttk.Treeview(self.rahmen_angaben, columns=SPALTEN_ANGABEN, show="headings", height=5,
                                          selectmode="extended")
-        for spalte, titel, breite, dehnen in (("merkmal", "Merkmal", 170, False), ("wert", "Wert", 330, True),
-                                              ("stand", "Stand", 90, False), ("belege", "Belege", 60, False)):
+        for spalte, titel, breite, dehnen in (("merkmal", _("Merkmal"), 170, False), ("wert", _("Wert"), 330, True),
+                                              ("stand", _("Stand"), 90, False), ("belege", _("Belege"), 60, False)):
             self.tree_angaben.heading(spalte, text=titel, anchor="w")
             self.tree_angaben.column(spalte, width=UIUtils.px(self, breite), anchor="w", stretch=dehnen)
         self.tree_angaben.tag_configure("verlauf", foreground="gray50")       # älterer Wert eines Merkmals
@@ -538,9 +541,9 @@ class WikiFenster(tk.Toplevel):
         self.eintrag, self.neu = None, False
         self._leere_formular()
         self._stand = None
-        self.lbl_kopf.config(text="Wiki")
-        self.lbl_stand.config(text="Links einen Eintrag wählen oder unten einen neuen anlegen. Es steht nur drin, was "
-                                   "du selbst einträgst oder bestätigst.")
+        self.lbl_kopf.config(text=_("Wiki"))
+        self.lbl_stand.config(text=_("Links einen Eintrag wählen oder unten einen neuen anlegen. Es steht nur drin, was "
+                                   "du selbst einträgst oder bestätigst."))
         self._schalte(False)
 
     def _neu(self):
@@ -556,8 +559,8 @@ class WikiFenster(tk.Toplevel):
         self._leere_formular()
         self.var_art.set(vorwahl or (self.cmb_art.cget("values") or [""])[0])
         self._stand = self._formular()
-        self.lbl_kopf.config(text="Neuer Eintrag")
-        self.lbl_stand.config(text="Angaben, Verbindungen und Belege lassen sich nach dem Speichern hinzufügen.")
+        self.lbl_kopf.config(text=_("Neuer Eintrag"))
+        self.lbl_stand.config(text=_("Angaben, Verbindungen und Belege lassen sich nach dem Speichern hinzufügen."))
         self._schalte(True, teile=False)
         self.ent_bezeichnung.focus_set()
         return True
@@ -569,8 +572,8 @@ class WikiFenster(tk.Toplevel):
             return False
         self._mitbringen = list(pfade)
         n = len(pfade)
-        self.lbl_stand.config(text="Beim Speichern wird das Dokument Beleg dieses Eintrags." if n == 1 else
-                              f"Beim Speichern werden die {n} Dokumente Belege dieses Eintrags.")
+        self.lbl_stand.config(text=n_("Beim Speichern wird das Dokument Beleg dieses Eintrags.",
+                                      "Beim Speichern werden die {n} Dokumente Belege dieses Eintrags.", n).format(n=n))
         return True
 
     def zeige_eintrag(self, eintrag_id):
@@ -597,7 +600,7 @@ class WikiFenster(tk.Toplevel):
         self.txt_notiz.insert("1.0", eintrag["notiz"])
         self._stand = self._formular()
         self.lbl_kopf.config(text=f"{eintrag['art_name']}: {eintrag['bezeichnung']}")
-        self.lbl_stand.config(text=f"geändert {eintrag['geaendert'][:16].replace('T', ' ')}")
+        self.lbl_stand.config(text=_("geändert {zeit}").format(zeit=eintrag['geaendert'][:16].replace('T', ' ')))
         for iid, werte, tags in angaben_zeilen(eintrag["angaben"]):
             self.tree_angaben.insert("", tk.END, iid=iid, values=werte, tags=tags)
         for v in eintrag["verbunden"]:
@@ -645,8 +648,8 @@ class WikiFenster(tk.Toplevel):
         """Ungespeicherte Änderungen: speichern, verwerfen oder bleiben (bewusst nicht über bestaetigung.frage)."""
         if not self._geaendert():
             return True
-        antwort = mb.askyesnocancel("Wiki", "Die Änderungen an diesem Eintrag sind noch nicht gespeichert.\n\n"
-                                            "Jetzt speichern?", parent=self)
+        antwort = mb.askyesnocancel(_("Wiki"), _("Die Änderungen an diesem Eintrag sind noch nicht gespeichert.\n\n"
+                                            "Jetzt speichern?"), parent=self)
         if antwort is None:
             return False
         return self._speichern() if antwort else True
@@ -677,7 +680,8 @@ class WikiFenster(tk.Toplevel):
         for a in self.wissen.arten():
             if a["name"].casefold() == name.casefold():
                 return (a["id"] if a["id"] is not None else a["name"]), False
-        if name and not mb.askyesno("Wiki", f"Eine Schublade „{name}“ gibt es noch nicht.\n\nNeu anlegen?", parent=self):
+        if name and not mb.askyesno(_("Wiki"), _("Eine Schublade „{name}“ gibt es noch nicht.\n\nNeu anlegen?").format(
+                name=name), parent=self):
             return None, False
         return name, True
 
@@ -691,16 +695,16 @@ class WikiFenster(tk.Toplevel):
             return False
         if not neue_schublade and not isinstance(art, str) and self.wissen.gleichnamige(
                 art, stand["bezeichnung"], ausser=eigen) and not mb.askyesno(
-                "Wiki", f"In dieser Schublade gibt es schon einen Eintrag „{stand['bezeichnung'].strip()}“.\n\n"
-                        "Trotzdem speichern?", parent=self):
+                _("Wiki"), _("In dieser Schublade gibt es schon einen Eintrag „{name}“.\n\nTrotzdem speichern?").format(
+                    name=stand['bezeichnung'].strip()), parent=self):
             return False
         try:
             eintrag_id = self.wissen.speichere(art, stand["bezeichnung"], stand["notiz"], eintrag_id=eigen)
         except wissen.Eingabefehler as e:
-            mb.showwarning("Wiki", str(e), parent=self)
+            mb.showwarning(_("Wiki"), str(e), parent=self)
             return False
         except Exception as e:                            # noqa: BLE001 - Datei gesperrt o. ä.: sagen, nichts verlieren
-            mb.showerror("Wiki", f"Der Eintrag ließ sich nicht speichern:\n{e}", parent=self)
+            mb.showerror(_("Wiki"), _("Der Eintrag ließ sich nicht speichern:") + f"\n{e}", parent=self)
             return False
         self._log(f"Wiki: Eintrag {'angelegt' if eigen is None else 'geändert'}"
                   + (", neue Schublade" if neue_schublade else ""))
@@ -770,11 +774,13 @@ class WikiFenster(tk.Toplevel):
         if not self.eintrag:
             return
         e = self.eintrag
-        text = f"„{e['bezeichnung']}“ samt seinen Angaben und Belegen aus dem Wiki löschen?"
+        text = _("„{name}“ samt seinen Angaben und Belegen aus dem Wiki löschen?").format(name=e['bezeichnung'])
         if e["verbunden"]:
-            text += f"\n\nEr ist mit {len(e['verbunden'])} anderen Einträgen verbunden; die Verbindungen entfallen."
-        text += "\n\nDie Dokumente selbst bleiben unverändert."
-        if not mb.askyesno("Wiki", text, parent=self, icon="warning"):
+            text += "\n\n" + n_("Er ist mit {n} anderen Eintrag verbunden; die Verbindung entfällt.",
+                                "Er ist mit {n} anderen Einträgen verbunden; die Verbindungen entfallen.",
+                                len(e['verbunden'])).format(n=len(e['verbunden']))
+        text += "\n\n" + _("Die Dokumente selbst bleiben unverändert.")
+        if not mb.askyesno(_("Wiki"), text, parent=self, icon="warning"):
             return
         self.wissen.loesche(e["id"])
         self._log("Wiki: Eintrag gelöscht")
@@ -800,7 +806,7 @@ class WikiFenster(tk.Toplevel):
                 unter.add_command(label=e["bezeichnung"], command=lambda z=e: self.zusammenlegen(z["id"]))
             menue.add_cascade(label=f"{name} ({len(eintraege)})", menu=unter)
         if not gruppen:
-            menue.add_command(label="(kein anderer Eintrag)", state=tk.DISABLED)
+            menue.add_command(label=_("(kein anderer Eintrag)"), state=tk.DISABLED)
         try:
             menue.tk_popup(self.btn_legen.winfo_rootx(), self.btn_legen.winfo_rooty() - UIUtils.px(self, 30))
         finally:
@@ -812,16 +818,18 @@ class WikiFenster(tk.Toplevel):
         if not self.eintrag or anderer is None:
             return False
         e = self.eintrag
-        if not mb.askyesno("Wiki", f"„{anderer['bezeichnung']}“ ({anderer['art_name']}) mit diesem Eintrag zusammenlegen?\n\n"
-                           f"Seine {len(anderer['angaben'])} Angaben, {len(anderer['belege'])} Belege und "
-                           f"{len(anderer['verbunden'])} Verbindungen kommen zu „{e['bezeichnung']}“ ({e['art_name']}). "
-                           f"„{anderer['bezeichnung']}“ verschwindet, sein Name bleibt als Angabe „Auch: …“ stehen.\n\n"
-                           "Das lässt sich nicht rückgängig machen.", parent=self):
+        if not mb.askyesno(_("Wiki"), _("„{anderer}“ ({anderer_art}) mit diesem Eintrag zusammenlegen?\n\nSeine "
+                                        "{angaben} Angaben, {belege} Belege und {verbunden} Verbindungen kommen zu "
+                                        "„{eintrag}“ ({eintrag_art}). „{anderer}“ verschwindet, sein Name bleibt als "
+                                        "Angabe „Auch: …“ stehen.\n\nDas lässt sich nicht rückgängig machen.").format(
+                anderer=anderer['bezeichnung'], anderer_art=anderer['art_name'], angaben=len(anderer['angaben']),
+                belege=len(anderer['belege']), verbunden=len(anderer['verbunden']), eintrag=e['bezeichnung'],
+                eintrag_art=e['art_name']), parent=self):
             return False
         try:
             zahlen = self.wissen.eintraege_zusammenlegen(e["id"], anderer_id)
         except wissen.Eingabefehler as fehler:
-            mb.showwarning("Wiki", str(fehler), parent=self)
+            mb.showwarning(_("Wiki"), str(fehler), parent=self)
             return False
         self._log(f"Wiki: Einträge zusammengelegt ({zahlen['angaben']} Angaben, {zahlen['belege']} Belege, "
                   f"{zahlen['verbunden']} Verbindungen dazu)")
@@ -844,16 +852,16 @@ class WikiFenster(tk.Toplevel):
     def _angabe_hinzu(self):
         if not self.eintrag:
             return
-        angabe = self._frage_angabe("Angabe hinzufügen")
+        angabe = self._frage_angabe(_("Angabe hinzufügen"))
         if angabe is None:
             return
         try:
             neu = self.wissen.angabe_hinzu(self.eintrag["id"], angabe)
         except wissen.Eingabefehler as e:
-            mb.showwarning("Wiki", str(e), parent=self)
+            mb.showwarning(_("Wiki"), str(e), parent=self)
             return
         if neu is None:
-            mb.showinfo("Wiki", "Diese Angabe steht schon da.", parent=self)
+            mb.showinfo(_("Wiki"), _("Diese Angabe steht schon da."), parent=self)
             return
         self._neu_laden()
 
@@ -862,13 +870,13 @@ class WikiFenster(tk.Toplevel):
         if not self.eintrag or len(ids) != 1 or self._nur_lesen_gesagt():   # auch per Doppelklick
             return
         alt = next(a for a in self.eintrag["angaben"] if a["id"] == ids[0])
-        angabe = self._frage_angabe("Angabe ändern", alt["merkmal"], alt["wert"])
+        angabe = self._frage_angabe(_("Angabe ändern"), alt["merkmal"], alt["wert"])
         if angabe is None or wissen.teile_angabe(angabe) == (alt["merkmal"], alt["wert"]):
             return
         try:
             self.wissen.angabe_aendern(ids[0], angabe)
         except wissen.Eingabefehler as e:
-            mb.showwarning("Wiki", str(e), parent=self)
+            mb.showwarning(_("Wiki"), str(e), parent=self)
             return
         self._neu_laden()
 
@@ -881,12 +889,12 @@ class WikiFenster(tk.Toplevel):
             self.tree_angaben.selection_set(zeile)
         eine = len(self._markierte_angaben()) == 1
         menue = tk.Menu(self, tearoff=0)
-        menue.add_command(label="Ändern…", command=self._angabe_aendern,
+        menue.add_command(label=_("Ändern…"), command=self._angabe_aendern,
                           state=tk.NORMAL if eine and not self.nur_lesen else tk.DISABLED)
-        menue.add_command(label="Entfernen", command=self._angabe_weg,
+        menue.add_command(label=_("Entfernen"), command=self._angabe_weg,
                           state=tk.DISABLED if self.nur_lesen else tk.NORMAL)
         menue.add_separator()
-        menue.add_command(label="In der Sammlung suchen", command=self._angabe_suchen,
+        menue.add_command(label=_("In der Sammlung suchen"), command=self._angabe_suchen,
                           state=tk.NORMAL if eine else tk.DISABLED)
         menue.tk_popup(event.x_root, event.y_root)
 
@@ -918,7 +926,7 @@ class WikiFenster(tk.Toplevel):
         try:
             self.wissen.verbinde(self.eintrag["id"], ziel)
         except wissen.Eingabefehler as e:                 # das Ziel wurde inzwischen gelöscht
-            mb.showwarning("Wiki", str(e), parent=self)
+            mb.showwarning(_("Wiki"), str(e), parent=self)
         self._neu_laden()
 
     def _trennen(self):
@@ -939,7 +947,7 @@ class WikiFenster(tk.Toplevel):
             return
         pfade = markierte_pdfs(self.app)
         if not pfade:
-            mb.showinfo("Wiki", "Bitte im Hauptfenster ein oder mehrere Dokumente markieren.", parent=self)
+            mb.showinfo(_("Wiki"), _("Bitte im Hauptfenster ein oder mehrere Dokumente markieren."), parent=self)
             return
         self.belege_eintragen(self.eintrag["id"], pfade)
 
@@ -959,8 +967,11 @@ class WikiFenster(tk.Toplevel):
             neu += self.wissen.beleg_hinzu(eintrag_id, kid_id, dokument_titel(pfad))
         self._log(f"Wiki: {neu} Beleg(e) hinzugefügt")
         if ohne_id:
-            mb.showwarning("Wiki", f"{ohne_id} Dokument(e) ließen sich nicht als Beleg eintragen: Sie bekommen keine "
-                                   "Dokument-ID (schreibgeschützt oder gerade geöffnet?).", parent=parent or self)
+            mb.showwarning(_("Wiki"), n_("{n} Dokument ließ sich nicht als Beleg eintragen: Es bekommt keine Dokument-ID "
+                                         "(schreibgeschützt oder gerade geöffnet?).",
+                                         "{n} Dokumente ließen sich nicht als Beleg eintragen: Sie bekommen keine "
+                                         "Dokument-ID (schreibgeschützt oder gerade geöffnet?).", ohne_id).format(n=ohne_id),
+                           parent=parent or self)
         if self.eintrag and self.eintrag["id"] == eintrag_id:
             self._neu_laden()
         return neu
@@ -992,8 +1003,10 @@ class WikiFenster(tk.Toplevel):
         belege = [b for b in self.eintrag["belege"] if not markiert or f"b:{b['id']}" in markiert]
         dokumente, fehlt = dokumente_aus_belegen(self.app, belege)
         if not dokumente:
-            mb.showinfo("Wiki", f"{fehlt} Beleg(e) sind in der Sammlung nicht (mehr) zu finden." if fehlt else
-                        "Dieser Eintrag hat noch keine Belege.", parent=self)
+            mb.showinfo(_("Wiki"), n_("{n} Beleg ist in der Sammlung nicht (mehr) zu finden.",
+                                      "{n} Belege sind in der Sammlung nicht (mehr) zu finden.", fehlt).format(n=fehlt)
+                        if fehlt else
+                        _("Dieser Eintrag hat noch keine Belege."), parent=self)
             return
         self.dinge_lesen(dokumente)
 
@@ -1022,7 +1035,7 @@ class WikiFenster(tk.Toplevel):
         rel = index.pfad_zur_kid_id(beleg["kid_id"]) if beleg and index else None
         folder_manager = getattr(self.app, "folder_manager", None)
         if not rel or folder_manager is None or not folder_manager.zeige_dokument(os.path.join(self.app.master_folder, rel)):
-            mb.showinfo("Wiki", "Das Dokument ist in der Sammlung nicht (mehr) zu finden. Liegt es im Papierkorb?",
+            mb.showinfo(_("Wiki"), _("Das Dokument ist in der Sammlung nicht (mehr) zu finden. Liegt es im Papierkorb?"),
                         parent=self)
 
     # ---------------------------------------------------------------- Schließen, Protokoll
@@ -1043,7 +1056,7 @@ class WikiTool(BaseTool):
 
     @property
     def name(self) -> str:
-        return "Wiki"
+        return _("Wiki")
 
     @property
     def menu_group(self) -> str:
@@ -1051,7 +1064,7 @@ class WikiTool(BaseTool):
 
     @property
     def menu_label(self) -> str:
-        return "Wiki…"
+        return _("Wiki…")
 
     @property
     def absicht(self) -> str:
@@ -1073,7 +1086,7 @@ class WikiTool(BaseTool):
     def menu_hooks(self) -> list:
         return ["main_menu", "context_menu", "folder_menu"]
 
-    ordner_label = "Wiki: Dokumente lesen…"
+    ordner_label = _("Wiki: Dokumente lesen…")
     ordner_hilfe = ("Zeigt, welche Dokumente des Ordners (samt Unterordnern) die KI fürs Wiki schon gelesen hat, und liest "
                     "von dort weiter. Ins Wiki kommt nur, was du anhakst.")
 

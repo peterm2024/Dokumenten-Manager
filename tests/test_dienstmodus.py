@@ -60,8 +60,8 @@ class TestStatusfensterNurImDienstUeberAllem(unittest.TestCase):
     def test_topmost_nur_im_dienstmodus(self):
         import inspect
         quelle = inspect.getsource(vollautomatik_fenster.VollautomatikFenster.__init__)
-        teil = quelle.split("if self._dienst:")[1].split("else:")[0]
-        self.assertIn('self.attributes("-topmost", True)', teil)
+        teile = [t.split("else:")[0] for t in quelle.split("if self._dienst:")[1:]]    # seit Etappe 18 mehrere Blöcke
+        self.assertTrue(any('self.attributes("-topmost", True)' in t for t in teile))
         self.assertNotIn('-topmost', quelle.split("if self._dienst:")[0])
         self.assertIn("vorn_halten(app)", quelle)
 
@@ -347,6 +347,9 @@ class TestWartenAufDieSammlung(unittest.TestCase):
             p = patch.object(dienstmodus, name, ersatz)
             self.patches[name] = p.start()
             self.addCleanup(p.stop)
+        p = patch.object(dienstmodus.einzelstart, "dienst_signal_anlegen", return_value=False)   # kein echtes Signal
+        p.start()
+        self.addCleanup(p.stop)
         p = patch.object(dienstmodus.DienstApp, "_starte", autospec=True)
         self.starte = p.start()
         self.addCleanup(p.stop)
@@ -414,6 +417,66 @@ class TestWartenAufDieSammlung(unittest.TestCase):
         self.assertIn("noch 3 Minuten", dienstmodus.warte_text(121))
         self.assertIn("noch eine Minute", dienstmodus.warte_text(5))
 
+
+
+class TestUebergabeAnDieOberflaeche(unittest.TestCase):
+    """Etappe 18 Teil 1: Der Dienst gibt die Sammlung frei, wenn ein KID mit Oberfläche übernehmen will, und wechselt per
+    Knopf selbst dorthin. Ohne echtes Tk: `root.after` ruft der Test."""
+
+    def _app(self, laeuft=True, wartet=False):
+        app = dienstmodus.DienstApp.__new__(dienstmodus.DienstApp)
+        app.root, app.master_folder, app.logger = MagicMock(), "C:/Sammlung", MagicMock()
+        app.auto_pilot_service = MagicMock() if laeuft else None
+        app.warte_fenster = MagicMock() if wartet else None
+        app.oberflaeche_danach = False
+        app.beenden, app._warten_abbrechen = MagicMock(), MagicMock()
+        p = patch.object(dienstmodus.auto_pilot, "protokolliere")
+        self.protokoll = p.start()
+        self.addCleanup(p.stop)
+        return app
+
+    def _pruefe(self, app, gewuenscht):
+        with patch.object(dienstmodus.einzelstart, "dienst_soll_aufhoeren", return_value=gewuenscht):
+            app._uebergabe_pruefen()
+
+    def test_ohne_signal_schaut_er_wieder_nach(self):
+        app = self._app()
+        self._pruefe(app, False)
+        app.root.after.assert_called_once_with(dienstmodus.UEBERGABE_PRUEFEN_MS, app._uebergabe_pruefen)
+        app.beenden.assert_not_called()
+
+    def test_mit_signal_endet_er_wie_mit_dienst_beenden(self):
+        app = self._app()
+        self._pruefe(app, True)
+        app.beenden.assert_called_once()
+        app.root.after.assert_not_called()
+        self.assertIn("übergibt an die Oberfläche", self.protokoll.call_args.args[1])
+        self.assertFalse(app.oberflaeche_danach)              # die Oberfläche läuft schon - nichts nachstarten
+
+    def test_wartet_er_noch_auf_die_sammlung_hoert_er_einfach_auf(self):
+        app = self._app(laeuft=False, wartet=True)
+        self._pruefe(app, True)
+        app._warten_abbrechen.assert_called_once()
+        app.beenden.assert_not_called()
+
+    def test_knopf_wechselt_zur_oberflaeche(self):
+        app = self._app()
+        app.zur_oberflaeche()
+        self.assertTrue(app.oberflaeche_danach)
+        app.beenden.assert_called_once()
+
+    def test_startschalter(self):
+        self.assertTrue(dienstmodus.vom_dienst(["KID.exe", "--vom-dienst"]))
+        self.assertFalse(dienstmodus.vom_dienst(["KID.exe"]))
+        self.assertGreater(dienstmodus.wartezeit(["KID.exe", "--vom-dienst"]), 0)
+        self.assertEqual(dienstmodus.wartezeit(["KID.exe"]), 0)
+
+    def test_statusfenster_hat_im_dienst_den_knopf(self):
+        app = MagicMock(dienstmodus=True)
+        fenster = vollautomatik_fenster.VollautomatikFenster.__new__(vollautomatik_fenster.VollautomatikFenster)
+        fenster.app = app
+        fenster._zur_oberflaeche()
+        app.zur_oberflaeche.assert_called_once()
 
 if __name__ == "__main__":
     unittest.main()

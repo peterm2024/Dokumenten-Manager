@@ -12,6 +12,7 @@ import tkinter as tk
 import tkinter.font as tkfont
 
 from ui_utils import UIUtils
+from sprache import _
 
 EINSTELLUNG_AN = "kurzbefehle_anzeigen"
 EINSTELLUNG_POSITION = "kurzbefehle_position"
@@ -23,104 +24,107 @@ def _e(taste, wirkung, bindung=None):
 
 
 UEBERALL = [
-    _e("← / →", "Vorschau: Seite zurück / vor (nicht in Bäumen und Eingabefeldern)", ("root", "<Left>")),
-    _e("Bild↑ / Bild↓", "Vorschau: 3 Seiten zurück / vor (ebenso)", ("root", "<Prior>")),
-    _e("Pos1 / Ende", "Vorschau: erste / letzte Seite (nicht in Liste, Bäumen, Eingabefeldern)", ("root", "<Home>")),
-    _e("F1", "dieses Fenster ein / aus", ("root", "<F1>")),
-    _e("Menü: verweilen", "Erklärung zum Menüeintrag"),
-    _e("Doppelklick roter KI-Punkt", "KI-Server wecken (Suchleiste rechts)"),
+    _e(_("← / →"), _("Vorschau: Seite zurück / vor (nicht in Bäumen und Eingabefeldern)"), ("root", "<Left>")),
+    _e(_("Bild↑ / Bild↓"), _("Vorschau: 3 Seiten zurück / vor (ebenso)"), ("root", "<Prior>")),
+    _e(_("Pos1 / Ende"), _("Vorschau: erste / letzte Seite (nicht in Liste, Bäumen, Eingabefeldern)"), ("root", "<Home>")),
+    _e(_("F1"), _("dieses Fenster ein / aus"), ("root", "<F1>")),
+    _e(_("Menü: verweilen"), _("Erklärung zum Menüeintrag")),
+    _e(_("Doppelklick roter KI-Punkt"), _("KI-Server wecken (Suchleiste rechts)")),
 ]
 
 BEREICHE = {
-    "dokumentenliste": ("Dokumentenliste", [
-        _e("↑ / ↓", "anderes Dokument"),
-        _e("← / → / Bild↑ / Bild↓", "Vorschau blättern"),   # Bindung in einer Schleife (layout_builder)
-        _e("Pos1 / Ende", "erstes / letztes Dokument", ("tree_files", "<Home>")),
-        _e("Strg / Shift + Klick", "mehrere Dokumente markieren"),
-        _e("Shift + ↑ / ↓", "Markierung zeilenweise erweitern", ("tree_files", "<Shift-Down>")),
-        _e("Shift + Bild↑ / Bild↓", "Markierung seitenweise erweitern", ("tree_files", "<Shift-Next>")),
-        _e("Shift + Pos1 / Ende", "bis zum ersten / letzten Dokument markieren", ("tree_files", "<Shift-End>")),
-        _e("Strg+A", "alle Dokumente markieren", ("tree_files", "<Control-a>")),
-        _e("0 – 9", "oranges (vermutetes) Datum überschreiben", ("tree_files", "<Key>")),
-        _e("F2", "Datei umbenennen", ("tree_files", "<F2>")),
-        _e("Entf", "in den Papierkorb", ("tree_files", "<Delete>")),
-        _e("Return / Doppelklick", "im PDF-Programm öffnen", ("tree_files", "<Return>")),
-        _e("Ziehen auf Ordner", "verschieben", ("tree_files", "<ButtonRelease-1>")),
-        _e("Alt + Ziehen auf Dokument", "dessen Tags übertragen"),
-        _e("Rechtsklick", "Menü (auch KI-Werkzeuge)", ("tree_files", "<Button-3>")),
-        _e("Klick Spaltenkopf", "sortieren"),
-        _e("Rechtsklick Spaltenkopf", "Spalten ein- / ausblenden"),
-        _e("Doppelklick Spaltengrenze", "Spaltenbreite anpassen", ("tree_files", "<Double-1>")),
+    "dokumentenliste": (_("Dokumentenliste"), [
+        _e(_("↑ / ↓"), _("anderes Dokument")),
+        _e(_("← / → / Bild↑ / Bild↓"), _("Vorschau blättern")),   # Bindung in einer Schleife (layout_builder)
+        _e(_("Pos1 / Ende"), _("erstes / letztes Dokument"), ("tree_files", "<Home>")),
+        _e(_("Strg / Shift + Klick"), _("mehrere Dokumente markieren")),
+        _e(_("Shift + ↑ / ↓"), _("Markierung zeilenweise erweitern"), ("tree_files", "<Shift-Down>")),
+        _e(_("Shift + Bild↑ / Bild↓"), _("Markierung seitenweise erweitern"), ("tree_files", "<Shift-Next>")),
+        _e(_("Shift + Pos1 / Ende"), _("bis zum ersten / letzten Dokument markieren"), ("tree_files", "<Shift-End>")),
+        _e(_("Strg+A"), _("alle Dokumente markieren"), ("tree_files", "<Control-a>")),
+        _e(_("0 – 9"), _("oranges (vermutetes) Datum überschreiben"), ("tree_files", "<Key>")),
+        _e(_("F2"), _("Datei umbenennen"), ("tree_files", "<F2>")),
+        _e(_("Entf"), _("in den Papierkorb"), ("tree_files", "<Delete>")),
+        _e(_("Return / Doppelklick"), _("im PDF-Programm öffnen"), ("tree_files", "<Return>")),
+        _e(_("Ziehen auf Ordner"), _("verschieben"), ("tree_files", "<ButtonRelease-1>")),
+        _e(_("Alt + Ziehen auf Dokument"), _("dessen Tags übertragen")),
+        _e(_("Rechtsklick"), _("Menü (auch KI-Werkzeuge)"), ("tree_files", "<Button-3>")),
+        _e(_("Klick Spaltenkopf"), _("sortieren")),
+        _e(_("Rechtsklick Spaltenkopf"), _("Spalten ein- / ausblenden")),
+        _e(_("Doppelklick Spaltengrenze"), _("Spaltenbreite anpassen"), ("tree_files", "<Double-1>")),
     ]),
-    "ordnerbaum": ("Ordnerbaum", [
-        _e("Klick", "Ordner öffnen"),
-        _e("Klick auf ▷ / ← →", "auf- / zuklappen, ohne zu öffnen", ("tree_folders", "<Button-1>")),
-        _e("Pos1 / Ende", "erster / letzter Ordner", ("tree_folders", "<Home>")),
-        _e("F2", "Ordner umbenennen", ("tree_folders", "<F2>")),
-        _e("Rechtsklick", "Menü: neu, zusammenführen, auf-/zuklappen …", ("tree_folders", "<Button-3>")),
-        _e("Dokument hierher ziehen", "Dokument verschieben"),
+    "ordnerbaum": (_("Ordnerbaum"), [
+        _e(_("Klick"), _("Ordner öffnen")),
+        _e(_("Klick auf ▷ / ← →"), _("auf- / zuklappen, ohne zu öffnen"), ("tree_folders", "<Button-1>")),
+        _e(_("Pos1 / Ende"), _("erster / letzter Ordner"), ("tree_folders", "<Home>")),
+        _e(_("F2"), _("Ordner umbenennen"), ("tree_folders", "<F2>")),
+        _e(_("Rechtsklick"), _("Menü: neu, zusammenführen, auf-/zuklappen …"), ("tree_folders", "<Button-3>")),
+        _e(_("Dokument hierher ziehen"), _("Dokument verschieben")),
     ]),
-    "tagsuche": ("Tag-Suche", [
-        _e("Tippen", "Tag-Baum filtern", ("entry_tag_search", "<KeyRelease>")),
-        _e("Return", "in den Tag-Baum, dort Leertaste = zuweisen", ("entry_tag_search", "<Return>")),
-        _e("Esc", "Suche leeren", ("entry_tag_search", "<Escape>")),
-        _e("F2", "gefundenes Tag umbenennen", ("entry_tag_search", "<F2>")),
-        _e("Strg+I", "gefundenes Tag ignorieren", ("entry_tag_search", "<Control-i>")),
+    "tagsuche": (_("Tag-Suche"), [
+        _e(_("Tippen"), _("Tag-Baum filtern"), ("entry_tag_search", "<KeyRelease>")),
+        _e(_("Return"), _("in den Tag-Baum, dort Leertaste = zuweisen"), ("entry_tag_search", "<Return>")),
+        _e(_("Esc"), _("Suche leeren"), ("entry_tag_search", "<Escape>")),
+        _e(_("F2"), _("gefundenes Tag umbenennen"), ("entry_tag_search", "<F2>")),
+        _e(_("Strg+I"), _("gefundenes Tag ignorieren"), ("entry_tag_search", "<Control-i>")),
     ]),
-    "tagbaum": ("Tag-Baum", [
-        _e("Doppelklick / Leertaste", "Tag zuweisen / entfernen", ("tree_tags", "<space>")),
-        _e("Tippen", "springt in die Tag-Suche", ("tree_tags", "<KeyPress>")),
-        _e("F2", "Tag umbenennen", ("tree_tags", "<F2>")),
-        _e("Entf", "Tag löschen", ("tree_tags", "<Delete>")),
-        _e("Strg+I", "Tag ignorieren (KI schlägt es nicht mehr vor)", ("tree_tags", "<Control-i>")),
-        _e("Strg+X / Strg+V", "Tag ausschneiden / woanders einfügen", ("tree_tags", "<Control-x>")),
-        _e("Alt+↑ / Alt+↓", "Tag nach oben / unten", ("tree_tags", "<Alt-Up>")),
-        _e("Pos1 / Ende", "erstes / letztes Tag", ("tree_tags", "<Home>")),
-        _e("Rechtsklick", "Menü (neu, Kategorie, Synonym …)", ("tree_tags", "<Button-3>")),
+    "tagbaum": (_("Tag-Baum"), [
+        _e(_("Doppelklick / Leertaste"), _("Tag zuweisen / entfernen"), ("tree_tags", "<space>")),
+        _e(_("Tippen"), _("springt in die Tag-Suche"), ("tree_tags", "<KeyPress>")),
+        _e(_("F2"), _("Tag umbenennen"), ("tree_tags", "<F2>")),
+        _e(_("Entf"), _("Tag löschen"), ("tree_tags", "<Delete>")),
+        _e(_("Strg+I"), _("Tag ignorieren (KI schlägt es nicht mehr vor)"), ("tree_tags", "<Control-i>")),
+        _e(_("Strg+X / Strg+V"), _("Tag ausschneiden / woanders einfügen"), ("tree_tags", "<Control-x>")),
+        _e(_("Alt+↑ / Alt+↓"), _("Tag nach oben / unten"), ("tree_tags", "<Alt-Up>")),
+        _e(_("Pos1 / Ende"), _("erstes / letztes Tag"), ("tree_tags", "<Home>")),
+        _e(_("Rechtsklick"), _("Menü (neu, Kategorie, Synonym …)"), ("tree_tags", "<Button-3>")),
     ]),
-    "suchfeld": ("Suchfeld", [
-        _e("Return", "suchen (Tippen allein sucht nicht)", ("entry_search", "<Return>")),
-        _e("Feld leeren", "Suche zurücksetzen", ("entry_search", "<KeyRelease>")),
-        _e("\"zwei Wörter\"", "genau diese Wortfolge"),
-        _e("↓ / ↑, dann Return", "Tag-Vorschlag übernehmen"),
-        _e("Haken „Inhalt (OCR)“", "auch im Dokumenttext suchen"),
+    "suchfeld": (_("Suchfeld"), [
+        _e(_("Return"), _("suchen (Tippen allein sucht nicht)"), ("entry_search", "<Return>")),
+        _e(_("Feld leeren"), _("Suche zurücksetzen"), ("entry_search", "<KeyRelease>")),
+        _e(_("\"zwei Wörter\""), _("genau diese Wortfolge")),
+        _e(_("↓ / ↑, dann Return"), _("Tag-Vorschlag übernehmen")),
+        _e(_("↓ (ohne Tag-Vorschläge)"), _("Suchhilfe: Status, Platzhalter-Datum (→ Untermenü)"),
+           ("entry_search", "<Down>")),
+        _e(_("status:Offen  datum:platzhalter"), _("nur Dokumente mit diesem Status / mit Platzhalter-Datum")),
+        _e(_("Haken „Inhalt (OCR)“"), _("auch im Dokumenttext suchen")),
     ]),
-    "suchdatum": ("Zeitraum (Von / Bis)", [
-        _e("TT.MM.JJJJ", "genauer Tag", ("entry_date_from", "<KeyRelease>")),
-        _e("JJJJ", "ganzes Jahr, z.B. Von 2020 Bis 2022"),
-        _e("Return", "suchen", ("entry_date_from", "<Return>")),
+    "suchdatum": (_("Zeitraum (Von / Bis)"), [
+        _e(_("TT.MM.JJJJ"), _("genauer Tag"), ("entry_date_from", "<KeyRelease>")),
+        _e(_("JJJJ"), _("ganzes Jahr, z.B. Von 2020 Bis 2022")),
+        _e(_("Return"), _("suchen"), ("entry_date_from", "<Return>")),
     ]),
-    "titel": ("Titel", [
-        _e("Tippen", "wird automatisch gespeichert (Auto-Save)", ("entry_title", "<KeyRelease>")),
-        _e("Tab", "weiter zu den Tags"),
+    "titel": (_("Titel"), [
+        _e(_("Tippen"), _("wird automatisch gespeichert (Auto-Save)"), ("entry_title", "<KeyRelease>")),
+        _e(_("Tab"), _("weiter zu den Tags")),
     ]),
-    "tags": ("Tags-Feld", [
-        _e("Komma", "trennt die Tags"),
-        _e("↓ / ↑", "Vorschlag wählen"),
-        _e("Return / Tab", "Vorschlag übernehmen, sonst speichern", ("entry_tags", "<Return>")),
-        _e("Esc", "Vorschläge schließen"),
+    "tags": (_("Tags-Feld"), [
+        _e(_("Komma"), _("trennt die Tags")),
+        _e(_("↓ / ↑"), _("Vorschlag wählen")),
+        _e(_("Return / Tab"), _("Vorschlag übernehmen, sonst speichern"), ("entry_tags", "<Return>")),
+        _e(_("Esc"), _("Vorschläge schließen")),
     ]),
-    "datum": ("Datumsfeld", [
-        _e("Return", "Datum speichern, zurück in die Liste", ("date_entry", "<Return>")),
-        _e("Esc", "vermutetes Datum zurückholen", ("date_entry", "<Escape>")),
-        _e("Alt + ↓ / Klick auf „Datum ▼“", "Kalender aufklappen, Klick auf einen Tag speichert",
+    "datum": (_("Datumsfeld"), [
+        _e(_("Return"), _("Datum speichern, zurück in die Liste"), ("date_entry", "<Return>")),
+        _e(_("Esc"), _("vermutetes Datum zurückholen"), ("date_entry", "<Escape>")),
+        _e(_("Alt + ↓ / Klick auf „Datum ▼“"), _("Kalender aufklappen, Klick auf einen Tag speichert"),
            ("date_entry", "<Alt-Down>")),
-        _e("31.1.25 / 2025-01-31", "beide Schreibweisen gehen"),
-        _e("orange hinterlegt", "nur vermutet, noch nicht gespeichert"),
+        _e(_("31.1.25 / 2025-01-31"), _("beide Schreibweisen gehen")),
+        _e(_("orange hinterlegt"), _("nur vermutet, noch nicht gespeichert")),
     ]),
-    "vorschau": ("Vorschau", [
-        _e("Mausrad", "scrollen, am Seitenende blättern", ("canvas_preview", "<MouseWheel>")),
-        _e("← / → / Bild↑ / Bild↓", "1 / 3 Seiten zurück / vor (nach Klick in die Vorschau)", ("root", "<Next>")),
-        _e("Pos1 / Ende", "erste / letzte Seite (nach Klick in die Vorschau)", ("root", "<End>")),
-        _e("Strg + Mausrad", "zoomen", ("canvas_preview", "<Control-MouseWheel>")),
-        _e("Ziehen", "Seite verschieben", ("canvas_preview", "<ButtonPress-1>")),
-        _e("Doppelklick", "Zoom zurück (einpassen)", ("canvas_preview", "<Double-Button-1>")),
-        _e("Doppelklick rechter Greifer", "ganze Seite einpassen"),
+    "vorschau": (_("Vorschau"), [
+        _e(_("Mausrad"), _("scrollen, am Seitenende blättern"), ("canvas_preview", "<MouseWheel>")),
+        _e(_("← / → / Bild↑ / Bild↓"), _("1 / 3 Seiten zurück / vor (nach Klick in die Vorschau)"), ("root", "<Next>")),
+        _e(_("Pos1 / Ende"), _("erste / letzte Seite (nach Klick in die Vorschau)"), ("root", "<End>")),
+        _e(_("Strg + Mausrad"), _("zoomen"), ("canvas_preview", "<Control-MouseWheel>")),
+        _e(_("Ziehen"), _("Seite verschieben"), ("canvas_preview", "<ButtonPress-1>")),
+        _e(_("Doppelklick"), _("Zoom zurück (einpassen)"), ("canvas_preview", "<Double-Button-1>")),
+        _e(_("Doppelklick rechter Greifer"), _("ganze Seite einpassen")),
     ]),
-    "eigenschaften": ("Eigenschaften", [
-        _e("Rechtsklick", "Kopieren / Alles kopieren"),
-        _e("Verweilen", "abgeschnittenen Wert ganz zeigen"),
-        _e("Haken „Details“", "weitere Zeilen ein / aus"),
+    "eigenschaften": (_("Eigenschaften"), [
+        _e(_("Rechtsklick"), _("Kopieren / Alles kopieren")),
+        _e(_("Verweilen"), _("abgeschnittenen Wert ganz zeigen")),
+        _e(_("Haken „Details“"), _("weitere Zeilen ein / aus")),
     ]),
 }
 
@@ -144,7 +148,7 @@ WIDGETS = {
 def position_sichtbar(position, bildschirm_breite, bildschirm_hoehe, rand=100):
     """Liegt eine gemerkte Position '+x+y' noch auf dem Bildschirm? (Zweiter Monitor abgesteckt -> nein)"""
     try:
-        _, x, y = position.split("+")
+        _leer, x, y = position.split("+")
         x, y = int(x), int(y)
     except (AttributeError, ValueError):
         return False
@@ -242,7 +246,7 @@ class Kurzbefehle:
         if bereich:
             self.bereich = bereich
         f = tk.Toplevel(root)
-        f.title("Kurzbefehle")
+        f.title(_("Kurzbefehle"))
         f.transient(root)
         try:
             f.attributes("-toolwindow", True)
@@ -309,7 +313,7 @@ class Kurzbefehle:
         fett.configure(weight="bold")
         self._fett = fett   # Referenz halten, sonst räumt Python die Schrift ab
         breite = UIUtils.px(self.inhalt, 250)
-        tk.Label(self.inhalt, text=f"Hier: {titel}", font=fett, anchor="w").grid(
+        tk.Label(self.inhalt, text=_("Hier: {bereich}").format(bereich=titel), font=fett, anchor="w").grid(
             row=0, column=0, columnspan=2, sticky="w", pady=(0, UIUtils.px(self.inhalt, 4)))
         zeile = 1
         for eintrag in eintraege:
@@ -321,7 +325,7 @@ class Kurzbefehle:
         tk.Frame(self.inhalt, height=1, bg="#c8c8c8").grid(
             row=zeile, column=0, columnspan=2, sticky="ew", pady=UIUtils.px(self.inhalt, 6))
         zeile += 1
-        tk.Label(self.inhalt, text="Überall", fg="#777777", anchor="w").grid(row=zeile, column=0, sticky="w")
+        tk.Label(self.inhalt, text=_("Überall"), fg="#777777", anchor="w").grid(row=zeile, column=0, sticky="w")
         zeile += 1
         for eintrag in UEBERALL:
             tk.Label(self.inhalt, text=eintrag["taste"], fg="#777777", anchor="nw", justify="left").grid(

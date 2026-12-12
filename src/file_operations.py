@@ -7,17 +7,23 @@ import tkinter as tk
 from tkinter import messagebox, filedialog
 import bestaetigung
 import aktivitaet
+from sprache import _, n_
 
 import app_paths
 import papierkorb_herkunft
 import sicher_speichern
 import status_feld
+from ordner_finden import neuer_ordner_rel   # auch von tests/test_mehrere_verschieben.py hier geholt
 from pdf_handler import PDFHandler
 from ui_utils import UIUtils
 
 # Alt-Taste im event.state: Windows meldet Alt als 0x20000 (0x0008 ist dort NumLock), X11 als Mod1.
 ALT_MASKE = 0x20000 if platform.system() == "Windows" else 0x0008
-TAG_TRANSFER_HINWEIS = "Tags übertragen: beim Ziehen auf ein Dokument die Alt-Taste gedrückt halten"
+TAG_TRANSFER_HINWEIS = _("Tags übertragen: beim Ziehen auf ein Dokument die Alt-Taste gedrückt halten")
+# Gleicher Rat bei „Datei wird von einem anderen Prozess verwendet“ (Löschen, Wiederherstellen)
+RAT_ANDERER_PROZESS = _("Falls die Datei 'von einem anderen Prozess verwendet' wird: Ist sie in einem anderen "
+                        "Programm geöffnet — oder läuft der Dokumenten-Manager versehentlich doppelt (z.B. "
+                        "zweimal aus VS Code gestartet)?")
 
 
 
@@ -48,27 +54,7 @@ try:
 except ImportError:
     HAS_FITZ = False
 
-MENUE_VERSCHIEBEN_NACH = "Verschieben nach…"
-
-
-def neuer_ordner_rel(eingabe, ordnerliste):
-    """
-    Getippter, noch nicht vorhandener Ordner bei „Verschieben nach…“ (Peter 08.12.2026: „nach kurzer Rückfrage
-    erstellen“) -> Pfad relativ zur Sammlung. Jeder Teil wird bereinigt wie ein Ordnername der Vollautomatik (verbotene
-    Zeichen, „..“ fällt weg); ein einzelner Name kommt in seine Buchstabengruppe wie bei der automatischen Ablage.
-    "" = nichts Brauchbares getippt.
-    """
-    import re
-    from ordner_finden import bereinige_ordnername, finde_buchstabengruppe
-    teile = [bereinige_ordnername(t) for t in re.split(r"[\\/]", eingabe or "")]
-    teile = [t for t in teile if t]
-    if not teile:
-        return ""
-    if len(teile) == 1:
-        gruppe = finde_buchstabengruppe(teile[0], ordnerliste)
-        if gruppe:
-            teile.insert(0, gruppe)
-    return os.path.join(*teile)
+MENUE_VERSCHIEBEN_NACH = _("Verschieben nach…")
 
 
 def plane_verschieben(quellen, ziel_ordner):
@@ -157,7 +143,8 @@ class FileOperations:
         if not items or not ziel_ordner:
             return
         if app_paths.is_trash_path(ziel_ordner, self.app.master_folder):
-            messagebox.showwarning("Hinweis", "Bitte lösche Dateien über die 'Entf'-Taste oder das Rechtsklick-Menü.")
+            messagebox.showwarning(_("Hinweis"), _("Bitte lösche Dateien über die 'Entf'-Taste oder das "
+                                                   "Rechtsklick-Menü."))
             return
         quelle_von = {os.path.join(self.app.master_folder, tree.item(i, "values")[4]): i for i in items}
         plan = plane_verschieben(list(quelle_von), ziel_ordner)
@@ -168,7 +155,7 @@ class FileOperations:
         time.sleep(0.1)
         suche_aktiv = self.app.search_manager.is_search_active()
         if not suche_aktiv:
-            self._merke_nachbar_als_naechste_auswahl([quelle_von[q] for q, _ in plan])
+            self._merke_nachbar_als_naechste_auswahl([quelle_von[q] for q, _ziel in plan])
         verschoben, fehler = [], []
         self.app.is_moving = True
         try:
@@ -205,12 +192,13 @@ class FileOperations:
             self.app.is_moving = False
         name = os.path.basename(os.path.normpath(ziel_ordner))
         if fehler:
-            messagebox.showwarning("Verschieben", f"{len(verschoben)} Dokument(e) nach „{name}“ verschoben, "
-                                                  f"{len(fehler)} nicht (geöffnet oder gesperrt?):\n\n"
-                                                  + "\n".join(fehler[:10]))
+            messagebox.showwarning(_("Verschieben"), _("{n} von {gesamt} Dokumenten nach „{name}“ verschoben, "
+                                                       "{fehler} nicht (geöffnet oder gesperrt?):").format(
+                n=len(verschoben), gesamt=len(verschoben) + len(fehler), name=name, fehler=len(fehler))
+                + "\n\n" + "\n".join(fehler[:10]))
         elif verschoben:
-            aktivitaet.erledigt(f"{len(verschoben)} Dokument(e) nach „{name}“ verschoben" if len(verschoben) > 1
-                                else f"Dokument nach „{name}“ verschoben")
+            aktivitaet.erledigt(n_("Dokument nach „{name}“ verschoben", "{n} Dokumente nach „{name}“ verschoben",
+                                   len(verschoben)).format(n=len(verschoben), name=name))
 
     def verschieben_nach(self):
         """Rechtsklick „Verschieben nach…“: Ordner mit Tippfilter wählen (dieselbe Auswahl wie in der Ablage-Vorschau
@@ -223,8 +211,8 @@ class FileOperations:
         master = self.app.master_folder
         ordnerliste = auto_pilot.sammle_ordnerliste(master)
         dialog = ZielordnerDialog(self.app.root, ordnerliste, "", "", mit_reichweite=False,
-                                  ueberschrift=f"{anzahl} Dokument(e) verschieben nach:" if anzahl > 1
-                                  else "Dokument verschieben nach:", titel="Verschieben nach")
+                                  ueberschrift=n_("Dokument verschieben nach:", "{n} Dokumente verschieben nach:",
+                                                  anzahl).format(n=anzahl), titel=_("Verschieben nach"))
         self.app.root.wait_window(dialog)
         if not dialog.ergebnis:
             return
@@ -236,14 +224,16 @@ class FileOperations:
                 return
             ziel = app_paths.wirklicher_pfad(master, rel)
             if not os.path.isdir(ziel):
-                if not messagebox.askyesno("Verschieben nach", f"Den Ordner „{rel}“ gibt es noch nicht.\n\n"
-                                           f"Anlegen und {anzahl} Dokument(e) dorthin verschieben?",
+                frage = (_("Den Ordner „{ordner}“ gibt es noch nicht.").format(ordner=rel) + "\n\n"
+                         + n_("Anlegen und das Dokument dorthin verschieben?",
+                              "Anlegen und {n} Dokumente dorthin verschieben?", anzahl).format(n=anzahl))
+                if not messagebox.askyesno(_("Verschieben nach"), frage,
                                            parent=self.app.root):
                     return
                 try:
                     os.makedirs(ziel, exist_ok=True)
                 except OSError as e:
-                    messagebox.showerror("Verschieben nach", f"Konnte den Ordner nicht anlegen:\n{e}")
+                    messagebox.showerror(_("Verschieben nach"), _("Konnte den Ordner nicht anlegen:") + f"\n{e}")
                     return
                 self.app.logger.info(f"Neuer Ordner erstellt (Verschieben nach): {ziel}")
         self.verschiebe_auswahl(ziel)
@@ -336,7 +326,7 @@ class FileOperations:
 
             # --- Visuelles Feedback: Schwebendes Label erstellen ---
             try:
-                file_name = (f"{len(auswahl)} Dokumente" if in_auswahl
+                file_name = (_("{n} Dokumente").format(n=len(auswahl)) if in_auswahl
                              else self.app.tree_files.item(item, "values")[3])
 
                 self.drag_window = tk.Toplevel(self.app.root)
@@ -344,7 +334,7 @@ class FileOperations:
                 self.drag_window.attributes("-alpha", 0.85) # Leicht transparent
                 self.drag_window.attributes("-topmost", True) # Immer im Vordergrund
                 
-                self._drag_label = tk.Label(self.drag_window, text=f"📄 {file_name}", bg="#0078D7", fg="white",
+                self._drag_label = tk.Label(self.drag_window, text="📄 " + file_name, bg="#0078D7", fg="white",
                                             font=("Segoe UI", 9, "bold"), relief="flat", padx=8, pady=4)
                 self._drag_label.pack()
                 self._drag_text = f"📄 {file_name}"
@@ -388,7 +378,7 @@ class FileOperations:
 
         # Schwebendes Fensterchen sagt VOR dem Loslassen, was passieren wird: Tags übertragen
         # gibt es seit 15.09.2026 nur noch mit gedrückter Alt-Taste (Fehlgriff-Schutz).
-        self._drag_text_setzen("🏷 Tags übertragen →" if (event.state & ALT_MASKE and widget == self.app.tree_files)
+        self._drag_text_setzen(_("🏷 Tags übertragen →") if (event.state & ALT_MASKE and widget == self.app.tree_files)
                                else getattr(self, "_drag_text", ""))
 
     def _drag_text_setzen(self, text):
@@ -531,13 +521,13 @@ class FileOperations:
             
             import tkinter.messagebox as messagebox
             if not (source_path.lower().endswith(".pdf") and target_abs.lower().endswith(".pdf")):
-                messagebox.showerror("Fehler", "Tag-Transfer ist nur bei zwei PDF-Dateien möglich.")
+                messagebox.showerror(_("Fehler"), _("Tag-Transfer ist nur bei zwei PDF-Dateien möglich."))
                 return
 
             # Nichts zu übertragen: kurzer Hinweis wie bei der gelungenen Übertragung, kein blockierendes Fenster
             # (Peter 07.11.2026; im Release-Check blieb es unbemerkt offen und schluckte die nächsten Tasten)
             if not source_tags:
-                self._hinweis_kurz("Keine Tags übertragen: Das gezogene Dokument hat keine Tags")
+                self._hinweis_kurz(_("Keine Tags übertragen: Das gezogene Dokument hat keine Tags"))
                 return
             
             target_meta = PDFHandler.get_metadata(target_abs)
@@ -546,8 +536,8 @@ class FileOperations:
             # das Ziel hatte sie alle schon, der Drop schrieb unbemerkt dasselbe zurück)
             hinzu = neue_tags(target_tags, source_tags)
             if not hinzu:
-                self._hinweis_kurz("Keine Tags übertragen: Das Ziel hat sie schon alle "
-                                   f"({', '.join(vereinige_tags('', source_tags))})")
+                self._hinweis_kurz(_("Keine Tags übertragen: Das Ziel hat sie schon alle ({tags})").format(
+                    tags=", ".join(vereinige_tags("", source_tags))))
                 return
 
             custom_dict = {"keywords": ", ".join(vereinige_tags(target_tags, source_tags))}
@@ -560,7 +550,7 @@ class FileOperations:
             
             if PDFHandler.write_custom_metadata(target_abs, custom_dict):
                 self.app.logger.info(f"Tags übertragen: {source_path} -> {target_abs} ({', '.join(hinzu)})")
-                self._hinweis_kurz(f"Tags übertragen: {', '.join(hinzu)}")
+                self._hinweis_kurz(_("Tags übertragen: {tags}").format(tags=", ".join(hinzu)))
                 # Zielzeile direkt nachziehen: in einer Trefferliste baut on_folder_select nichts neu,
                 # die Zeile zeigte die alten Tags - und das Tags-Feld wird beim Anklicken AUS der Zeile
                 # gefüllt, Auto-Save hätte sie zurückgeschrieben (Peter 28.10.2026)
@@ -573,7 +563,7 @@ class FileOperations:
         except Exception as e:
             self.app.logger.error(f"Fehler bei Drag & Drop: {e}")
             import tkinter.messagebox as messagebox
-            messagebox.showerror("Fehler", f"Aktion fehlgeschlagen:\n{e}")
+            messagebox.showerror(_("Fehler"), _("Aktion fehlgeschlagen:") + f"\n{e}")
         finally:
             self.app.is_moving = False
 
@@ -584,14 +574,14 @@ class FileOperations:
         """Öffnet einen Datei-Auswahldialog und kopiert die gewählten PDFs in den aktuell markierten Ordner (Datum wird dabei automatisch vorgeschlagen, siehe _copy_single_file)."""
         selected_folders = self.app.tree_folders.selection()
         if not selected_folders:
-            messagebox.showinfo("Hinweis", "Bitte wähle zuerst einen Zielordner aus.")
+            messagebox.showinfo(_("Hinweis"), _("Bitte wähle zuerst einen Zielordner aus."))
             return
             
         target_folder = self.app.tree_folders.item(selected_folders[0], "values")[0]
         
         file_paths = filedialog.askopenfilenames(
-            title="Dateien hinzufügen",
-            filetypes=[("PDF Dokumente", "*.pdf")],
+            title=_("Dateien hinzufügen"),
+            filetypes=[(_("PDF Dokumente"), "*.pdf")],
             parent=self.app.root
         )
         
@@ -603,7 +593,7 @@ class FileOperations:
                 self.app.folder_manager.on_folder_select(None)
                 self.app.logger.info(f"{len(file_paths)} Dateien in {target_folder} importiert.")
             except Exception as e:
-                messagebox.showerror("Kopier-Fehler", f"Ein Fehler ist aufgetreten:\n{e}")
+                messagebox.showerror(_("Kopier-Fehler"), _("Ein Fehler ist aufgetreten:") + f"\n{e}")
             finally:
                 self.app.is_moving = False
 
@@ -681,21 +671,20 @@ class FileOperations:
         auswahl = self.app.tree_files.selection()
         if not auswahl: return
 
-        # Papierkorb check
-        selected_folder = self.app.tree_folders.selection()
-        is_in_trash = False
-        if selected_folder:
-            folder_path = self.app.tree_folders.item(selected_folder[0], "values")[0]
-            is_in_trash = app_paths.is_trash_path(folder_path, self.app.master_folder)
-
         files_to_delete = [
-            (item, os.path.join(self.app.master_folder, self.app.tree_files.item(item, "values")[4])) 
+            (item, os.path.join(self.app.master_folder, self.app.tree_files.item(item, "values")[4]))
             for item in auswahl
         ]
+        # Endgültig nur, was schon im Papierkorb liegt - nach den Dateien entschieden, nicht nach dem links markierten
+        # Ordner: Bei einer Suche mit markiertem Papierkorb hätte „Entf“ sonst Treffer der Sammlung endgültig gelöscht
+        is_in_trash = all(app_paths.is_trash_path(pfad, self.app.master_folder) for _item, pfad in files_to_delete)
+        suche_aktiv = self.app.search_manager.is_search_active()
 
         if is_in_trash:
             # Endgültig löschen
-            if messagebox.askyesno("Endgültig löschen", f"Möchtest du {len(files_to_delete)} Datei(en) unwiderruflich löschen?"):
+            if messagebox.askyesno(_("Endgültig löschen"), n_(
+                    "Möchtest du die Datei unwiderruflich löschen?",
+                    "Möchtest du {n} Dateien unwiderruflich löschen?", len(files_to_delete)).format(n=len(files_to_delete))):
                 self._merke_nachbar_als_naechste_auswahl(list(auswahl))
                 self.app.is_moving = True
                 try:
@@ -705,12 +694,14 @@ class FileOperations:
                             papierkorb_herkunft.vergiss(self.app.master_folder, pfad)
                     self.app.folder_manager.on_folder_select(None)
                 except Exception as e:
-                    messagebox.showerror("Fehler", f"Konnte Datei nicht löschen:\n{e}")
+                    messagebox.showerror(_("Fehler"), _("Konnte Datei nicht löschen:") + f"\n{e}")
                 finally:
                     self.app.is_moving = False
         else:
             # In den Papierkorb verschieben
-            if bestaetigung.frage("Löschen", f"Möchtest du {len(files_to_delete)} Datei(en) in den Papierkorb verschieben?"):
+            if bestaetigung.frage(_("Löschen"), n_(
+                    "Möchtest du die Datei in den Papierkorb verschieben?",
+                    "Möchtest du {n} Dateien in den Papierkorb verschieben?", len(files_to_delete)).format(n=len(files_to_delete))):
                 trash_dir = app_paths.trash_dir(self.app.master_folder)
                 os.makedirs(trash_dir, exist_ok=True)
 
@@ -730,19 +721,38 @@ class FileOperations:
                             papierkorb_herkunft.merke(self.app.master_folder, trash_target, pfad)
                             self._notify_tools_moved(pfad, trash_target)
                     self.app.folder_manager.refresh_folder_tree()
-                    if current_folder_path:
+                    if suche_aktiv:
+                        self._suche_nach_entfernen(current_folder_path)
+                    elif current_folder_path:
                         self.app.folder_manager._select_and_open_path(current_folder_path)
                     else:
                         self.app.folder_manager.on_folder_select(None)
                 except Exception as e:
                     messagebox.showerror(
-                        "Fehler",
-                        f"Verschieben in Papierkorb fehlgeschlagen:\n{e}\n\n"
-                        "Falls die Datei 'von einem anderen Prozess verwendet' wird: Ist sie in "
-                        "einem anderen Programm geöffnet — oder läuft der Dokumenten-Manager "
-                        "versehentlich doppelt (z.B. zweimal aus VS Code gestartet)?")
+                        _("Fehler"),
+                        _("Verschieben in Papierkorb fehlgeschlagen:") + f"\n{e}\n\n" + RAT_ANDERER_PROZESS)
                 finally:
                     self.app.is_moving = False
+
+    def _suche_nach_entfernen(self, ordner):
+        """Aus der Trefferliste gelöscht: Die Suche bleibt stehen und wird neu ausgeführt, die nachrutschende Zeile ist
+        markiert und wird angezeigt (Peter 08.12.2026: musste nach jedem Löschen die Suche neu eingeben). Den Nachbarn
+        hat _merke_nachbar_als_naechste_auswahl vorher in current_preview_path gelegt; selection_set löst die Anzeige
+        selbst aus (FALLSTRICKE #8)."""
+        if ordner:
+            self.app.folder_manager._select_and_open_path(ordner, laden=False)
+        self.app.search_manager.apply_filters()
+        naechste = getattr(self.app, "current_preview_path", None)
+        if not naechste:
+            return
+        rel = os.path.normcase(os.path.relpath(naechste, self.app.master_folder))
+        tree = self.app.tree_files
+        for iid in tree.get_children(""):
+            werte = tree.item(iid, "values")
+            if len(werte) > 4 and os.path.normcase(werte[4]) == rel:
+                tree.selection_set(iid)
+                tree.see(iid)
+                return
 
     def rename_file(self, event=None):
         """Fragt einen neuen Dateinamen ab, entfernt unzulässige Windows-Sonderzeichen und stellt sicher, dass die Endung .pdf erhalten bleibt."""
@@ -755,7 +765,8 @@ class FileOperations:
         old_name = os.path.basename(old_path)
         parent_dir = os.path.dirname(old_path)
         
-        new_name = UIUtils.ask_string("Datei umbenennen", f"Neuer Name für '{old_name}':", initialvalue=old_name, parent=self.app.root)
+        new_name = UIUtils.ask_string(_("Datei umbenennen"), _("Neuer Name für '{name}':").format(name=old_name),
+                                      initialvalue=old_name, parent=self.app.root)
         
         if new_name and new_name != old_name:
             new_name = "".join(c for c in new_name if c not in r'\/:*?"<>|')
@@ -764,7 +775,7 @@ class FileOperations:
                 
             new_path = os.path.join(parent_dir, new_name)
             if os.path.exists(new_path):
-                messagebox.showerror("Fehler", "Eine Datei mit diesem Namen existiert bereits.")
+                messagebox.showerror(_("Fehler"), _("Eine Datei mit diesem Namen existiert bereits."))
                 return
                 
             try:
@@ -777,7 +788,7 @@ class FileOperations:
                 self.app.folder_manager.on_folder_select(None)
                 self.app.logger.info(f"Datei umbenannt: {old_path} -> {new_path}")
             except Exception as e:
-                messagebox.showerror("Fehler", f"Umbenennen fehlgeschlagen. Ist die Datei noch geöffnet?\n{e}")
+                messagebox.showerror(_("Fehler"), _("Umbenennen fehlgeschlagen. Ist die Datei noch geöffnet?") + f"\n{e}")
             finally:
                 self.app.is_moving = False
 
@@ -829,14 +840,12 @@ class FileOperations:
             else:
                 self.app.folder_manager.on_folder_select(None)
             # Erfolg ohne Meldungsfenster: Leiste + Log (Fenster-Durchsicht A2, Peter 21.11.2026)
-            aktivitaet.erledigt("Wiederhergestellt nach: " + ", ".join(zielordner or ["Hauptordner"]))
+            aktivitaet.erledigt(_("Wiederhergestellt nach: {ordner}").format(
+                ordner=", ".join(zielordner or [_("Hauptordner")])))
         except Exception as e:
             messagebox.showerror(
-                "Fehler",
-                f"Wiederherstellen fehlgeschlagen:\n{e}\n\n"
-                "Falls die Datei 'von einem anderen Prozess verwendet' wird: Ist sie in "
-                "einem anderen Programm geöffnet — oder läuft der Dokumenten-Manager "
-                "versehentlich doppelt (z.B. zweimal aus VS Code gestartet)?")
+                _("Fehler"),
+                _("Wiederherstellen fehlgeschlagen:") + f"\n{e}\n\n" + RAT_ANDERER_PROZESS)
         finally:
             self.app.is_moving = False
 
@@ -871,10 +880,10 @@ class FileOperations:
             state_normal = tk.DISABLED if is_trash else tk.NORMAL
             state_trash = tk.NORMAL if is_trash else tk.DISABLED
 
-            self.app.file_context_menu.entryconfig("Umbenennen (F2)", state=state_normal)
-            self.app.file_context_menu.entryconfig("Löschen (Entf)", state=state_normal)
+            self.app.file_context_menu.entryconfig(_("Umbenennen (F2)"), state=state_normal)
+            self.app.file_context_menu.entryconfig(_("Löschen (Entf)"), state=state_normal)
             self.app.file_context_menu.entryconfig(MENUE_VERSCHIEBEN_NACH, state=state_normal)
-            self.app.file_context_menu.entryconfig("Wiederherstellen...", state=state_trash)
+            self.app.file_context_menu.entryconfig(_("Wiederherstellen..."), state=state_trash)
             # Status der angeklickten Zeile (nicht der ganzen Markierung) - ohne Status ausgegraut
             self._menue_status = status_feld.status_der_zeile(self.app.tree_files, iid)
             self.app.file_context_menu.entryconfig(status_feld.MENUE_STATUS_SUCHEN,

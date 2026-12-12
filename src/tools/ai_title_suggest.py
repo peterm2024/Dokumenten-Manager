@@ -15,6 +15,7 @@ from tag_autocomplete import TagAutocomplete
 from tools.title_cleanup import CandidatePickerDialog
 from ui_utils import UIUtils
 import ui_theme
+from sprache import _
 
 try:
     import fitz  # PyMuPDF
@@ -144,7 +145,7 @@ class AiTitleSuggestTool(BaseTool):
 
     @property
     def name(self) -> str:
-        return "Titel-Vorschlag (KI)"
+        return _("Titel-Vorschlag (KI)")
 
     @property
     def menu_group(self) -> str:
@@ -152,7 +153,7 @@ class AiTitleSuggestTool(BaseTool):
 
     @property
     def menu_label(self) -> str:
-        return "Titel vorschlagen (markierte Dokumente)…"
+        return _("Titel vorschlagen (markierte Dokumente)…")
 
     @property
     def absicht(self) -> str:

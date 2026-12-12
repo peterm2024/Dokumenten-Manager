@@ -30,6 +30,7 @@ import time
 
 import ollama_client
 import wissen
+from sprache import _, n_
 
 MAX_TEXT = 16000                      # Zeichen je Dokument an die KI
 MIN_TEXT = 30                         # darunter gilt ein Dokument als „ohne Text“ und wird nicht gefragt
@@ -134,9 +135,9 @@ def lies_json(prompt, base_url, model, timeout=TIMEOUT):
 def dauer_text(sekunden):
     """„etwa 30 Sekunden“ / „etwa 2 Minuten“."""
     if sekunden < 50:
-        return f"etwa {max(10, round(sekunden / 10) * 10)} Sekunden"
+        return _("etwa {n} Sekunden").format(n=max(10, round(sekunden / 10) * 10))
     minuten = max(1, round(sekunden / 60))
-    return f"etwa {minuten} Minute{'' if minuten == 1 else 'n'}"
+    return n_("etwa {n} Minute", "etwa {n} Minuten", minuten).format(n=minuten)
 
 
 # ---------------------------------------------------------------- N3: Was kommt im Dokument vor?
@@ -242,14 +243,16 @@ _ADRESSFORM = {"e-mail": _EMAIL, "webseite": _WEB}
 ETIKETT = re.compile(r"^(die |der |das |seine |ihre )?(\w*anschrift|\w*adresse|telefon\w*|fax\w*|\w+nummer|e-mail\S*|"
                      r"webseite|website|internet\w*)\b", re.I)
 _WERT = re.compile(r"\d|@|www\.|\.(de|com|net|org|eu|ch|at)\b", re.I)
-GRUENDE = {"leer": "ohne Text oder Zitat", "zugang": "Zugangsdaten", "zitat": "Zitat nicht im Dokument",
-           "zahl": "Zahl nicht im Zitat", "impressum": "Impressum oder Bankdaten", "lang": "zu lang",
-           "dokument": "das Dokument selbst", "name": "Name nicht im Dokument", "ohne": "ohne brauchbare Angabe",
-           "ueber": "Satz über das Dokument", "rolle": "gilt nur für dieses Dokument",
-           "etikett": "Beschriftung ohne Wert", "schreibweise": "E-Mail oder Webseite unlesbar", "merkmal": "Merkmal fehlt oder ist zu lang",
-           "satz": "Satz statt Wert", "wert": "Wert nicht im Zitat", "bezeichnung": "wiederholt die Bezeichnung",
-           "verbindung": "nennt ein anderes Ding (Verbinden)", "aufsicht": "Aufsichtsbehörde",
-           "kunde": "Kundennummer ohne eindeutige Firma"}
+# Anzeige im Fenster „Aus den Dokumenten“ (übersetzt, E4b); gezählt und protokolliert wird mit den Schlüsseln
+GRUENDE = {"leer": _("ohne Text oder Zitat"), "zugang": _("Zugangsdaten"), "zitat": _("Zitat nicht im Dokument"),
+           "zahl": _("Zahl nicht im Zitat"), "impressum": _("Impressum oder Bankdaten"), "lang": _("zu lang"),
+           "dokument": _("das Dokument selbst"), "name": _("Name nicht im Dokument"),
+           "ohne": _("ohne brauchbare Angabe"), "ueber": _("Satz über das Dokument"),
+           "rolle": _("gilt nur für dieses Dokument"), "etikett": _("Beschriftung ohne Wert"),
+           "schreibweise": _("E-Mail oder Webseite unlesbar"), "merkmal": _("Merkmal fehlt oder ist zu lang"),
+           "satz": _("Satz statt Wert"), "wert": _("Wert nicht im Zitat"), "bezeichnung": _("wiederholt die Bezeichnung"),
+           "verbindung": _("nennt ein anderes Ding (Verbinden)"), "aufsicht": _("Aufsichtsbehörde"),
+           "kunde": _("Kundennummer ohne eindeutige Firma")}
 
 
 def text_guete(text):

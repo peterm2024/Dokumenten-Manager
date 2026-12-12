@@ -251,6 +251,37 @@ def _bankbrief(ust_id):
     return f"Beispielbank AG, Bankplatz 2, 12345 Musterstadt\nUSt-IdNr. {ust_id}\nIhr Kontoauszug"
 
 
+class TestListenDokumente(unittest.TestCase):
+    """Peter 09.12.2026: Ein Kontoauszug-Ordner lernte die Gläubiger-ID eines Versicherers (jede Lastschrift steht mit
+    ihr im Auszug) und zog dessen Beitragsrechnung zur Rückfrage an sich. Fremde Kennungen einer Liste zählen nicht."""
+
+    KONTO = plattform.pfad("K - L\\Musterbank\\Kontoauszug")
+    IDS = ("DE98ZZZ09999999991", "DE98ZZZ09999999992", "DE98ZZZ09999999993")
+
+    def _auszug(self):
+        return "Kontoauszug\n" + "\n".join(f"Lastschrift Gläubiger-ID {g} Mandat 1" for g in self.IDS)
+
+    def test_kennungen_einer_liste_zaehlen_nicht(self):
+        s = osb.Steckbriefe()
+        for _ in range(2):
+            s.hinzu(self.KONTO, osb.merkmale(self._auszug()))
+        rechnung = osb.merkmale(f"Beitragsrechnung, Gläubiger-ID {self.IDS[0]}")
+        self.assertEqual(s.vorschlag(rechnung), (None, 0))
+
+    def test_zwei_kennungen_bleiben_merkmale(self):
+        # unter LISTE_AB: ein Absender mit zwei Konten bleibt erkennbar
+        s = osb.Steckbriefe()
+        zwei = "".join(f"IBAN DE12 3456 7890 1234 5678 9{i}\n" for i in (1, 2))
+        for _ in range(2):
+            s.hinzu(self.KONTO, osb.merkmale(zwei))
+        self.assertEqual(s.vorschlag(osb.merkmale("IBAN DE12 3456 7890 1234 5678 91"))[0], self.KONTO)
+
+    def test_schreibweisen_derselben_kennung_sind_eine(self):
+        menge = {("IBAN", "DE12 3456 7890 1234 5678 91"), ("IBAN", "DE12345678901234567891"),
+                 ("IBAN", "DE12 3456 7890 1234 5678 92")}
+        self.assertEqual(osb.ohne_listen_kennungen(menge), menge)
+
+
 class TestVerwechslungenDerTexterkennung(unittest.TestCase):
     """Einschub A (Peter 26.11.2026): Bei „Scan niedrig“ stand dieselbe USt-IdNr. als 0E000000099, OE000000099 und
     DEO00000099 in den Prüfbriefen - Anzeige „0E000000099“ und zwei halbe Merkmale statt einem."""

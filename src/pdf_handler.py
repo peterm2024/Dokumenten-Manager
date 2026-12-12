@@ -1,5 +1,6 @@
 import io
 import logging
+from sprache import _
 import os
 import re
 import secrets
@@ -183,7 +184,7 @@ class PDFHandler:
     @staticmethod
     def neue_kid_id():
         """Neue zufällige Dokument-ID im Format 'XXXX-XXXX' (z.B. 'K7M4-Q2XP')."""
-        zeichen = "".join(secrets.choice(PDFHandler.KID_ID_ZEICHEN) for _ in range(8))
+        zeichen = "".join(secrets.choice(PDFHandler.KID_ID_ZEICHEN) for _i in range(8))
         return f"{zeichen[:4]}-{zeichen[4:]}"
 
     @staticmethod
@@ -244,7 +245,7 @@ class PDFHandler:
             if seiten >= MAX_MAIL_SEITEN:
                 raise MailZuLang(f"Mail passt nicht auf {MAX_MAIL_SEITEN} Seiten")
             geraet = schreiber.begin_page(seite)
-            weiter, _ = story.place(seite + (50, 50, -50, -50))
+            weiter, _platz = story.place(seite + (50, 50, -50, -50))
             story.draw(geraet)
             schreiber.end_page()
             seiten += 1
@@ -326,7 +327,7 @@ class PDFHandler:
                 if seiten >= 20:
                     raise ValueError("HTML passt nicht auf 20 Seiten")
                 geraet = schreiber.begin_page(seite)
-                weiter, _ = story.place(seite + rand)
+                weiter, _platz = story.place(seite + rand)
                 story.draw(geraet)
                 schreiber.end_page()
                 seiten += 1
@@ -498,10 +499,10 @@ class PDFHandler:
         info = {"title": "", "keywords": "", "KID_DokumentenDatum": "", "KID_ScanZeitpunkt": "",
                 "seiten": 0, "schutz": "", "fehler": ""}
         if not HAS_PREVIEW:
-            info["fehler"] = "PyMuPDF ist nicht installiert."
+            info["fehler"] = _("PyMuPDF ist nicht installiert.")
             return info
         if not os.path.exists(filepath):
-            info["fehler"] = "Datei nicht gefunden."
+            info["fehler"] = _("Datei nicht gefunden.")
             return info
         try:
             with open(filepath, "rb") as f:
@@ -586,7 +587,7 @@ class PDFHandler:
                       KID_DokumentenDatum mitgespeichert (FALLSTRICKE #86).
         """
         if not HAS_PREVIEW:
-            return False, "PyMuPDF ist nicht installiert."
+            return False, _("PyMuPDF ist nicht installiert.")
 
         try:
             felder = {"title": title, "keywords": keywords}
@@ -596,9 +597,9 @@ class PDFHandler:
             erfolg = PDFHandler.write_custom_metadata(filepath, felder, still=still)
             
             if erfolg:
-                return True, "Metadaten erfolgreich gespeichert!"
+                return True, _("Metadaten erfolgreich gespeichert!")
             else:
-                return False, "Fehler beim Überschreiben der PDF-Datei."
+                return False, _("Fehler beim Überschreiben der PDF-Datei.")
         except Exception as e:
             return False, str(e)
 
@@ -894,7 +895,7 @@ class PDFHandler:
             if not kid_date:
                 # parse_kid_subject statt rohem replace(): das subject-Feld kann inzwischen
                 # mehrere KID-Felder enthalten (KID_DATE|KID_SCAN), siehe parse_kid_subject.
-                kid_date, _ = PDFHandler.parse_kid_subject(doc.metadata.get("subject", ""))
+                kid_date, _scan = PDFHandler.parse_kid_subject(doc.metadata.get("subject", ""))
             if kid_date:
                 try:
                     # Überlappende Treffer (z.B. "Mai 2026" innerhalb von "12. Mai 2026") werden auf die
@@ -1269,8 +1270,8 @@ class PDFHandler:
         except Exception as e:
             _log.error(f"Inkrementelles Speichern von {os.path.basename(pdf_path)} fehlgeschlagen: {e}")
             if not still:
-                _melde("Speicher-Fehler",
-                             f"Das geschützte PDF konnte nicht (inkrementell) gespeichert werden:\n{e}")
+                _melde(_("Speicher-Fehler"),
+                       _("Das geschützte PDF konnte nicht (inkrementell) gespeichert werden:") + f"\n{e}")
             return False
         finally:
             PDFHandler._entferne_leise(temp_path)
@@ -1304,8 +1305,8 @@ class PDFHandler:
         protection = PDFHandler.get_write_protection(pdf_path)
         if protection == "verschlüsselt":
             if not still:
-                _melde("PDF ist geschützt",
-                             f"Dieses PDF ist {protection} und wird nicht verändert:\n{os.path.basename(pdf_path)}")
+                _melde(_("PDF ist geschützt"),
+                       _("Dieses PDF ist verschlüsselt und wird nicht verändert:") + f"\n{os.path.basename(pdf_path)}")
             return False
         if protection in ("signiert", "schreibgeschützt"):
             # Schreibgeschützt (Rechte-Sperre des Erstellers, ohne Öffnen-Passwort) seit Peter 08.12.2026 wie signiert:
@@ -1336,10 +1337,10 @@ class PDFHandler:
             # als '...pdf.tmp' in der Dokumentenliste auf).
             PDFHandler._entferne_leise(app_paths.temp_neben(pdf_path))
             if not still:
-                _melde("Speicher-Fehler",
-                             f"Das PDF konnte nicht überschrieben werden:\n{os.path.basename(pdf_path)}\n\n{e}\n\n"
-                             "Ist die Datei gerade in einem anderen Programm (PDF-Anzeige, Explorer-Vorschau) "
-                             "geöffnet? Dann dort schließen und erneut speichern.")
+                _melde(_("Speicher-Fehler"),
+                       _("Das PDF konnte nicht überschrieben werden:") + f"\n{os.path.basename(pdf_path)}\n\n{e}\n\n"
+                       + _("Ist die Datei gerade in einem anderen Programm (PDF-Anzeige, Explorer-Vorschau) "
+                           "geöffnet? Dann dort schließen und erneut speichern."))
             return False
 
     # Überschreiben des Originals: unter Windows sperren PDF-Anzeigeprogramme, Explorer-Vorschau,
@@ -1458,6 +1459,34 @@ class PDFHandler:
                 return doc[0].get_text() if len(doc) else ""
         except Exception:
             return ""
+
+    @staticmethod
+    def zeilen_mit_lage(pdf_path, seite=0):
+        """
+        Textzeilen einer Seite mit Lage: [(text, x_mm, y_mm, schriftgröße)], x/y in Millimetern von links oben auf eine
+        A4-Seite umgerechnet (Scans sind selten genau A4). Grundlage für den Briefaufbau nach DIN 5008
+        (ordner_finden.ruecksende_name, Peter 09.12.2026). Leer bei Fehlern oder ohne Textebene.
+        """
+        if not HAS_PREVIEW or not os.path.exists(pdf_path):
+            return []
+        try:
+            with fitz.open(pdf_path) as doc:
+                if doc.page_count <= seite:
+                    return []
+                page = doc[seite]
+                mm = 72 / 25.4
+                skala = page.rect.height / (297 * mm) or 1
+                zeilen = []
+                for block in page.get_text("dict").get("blocks", []):
+                    for zeile in block.get("lines", []):
+                        spans = zeile.get("spans", [])
+                        text = "".join(s.get("text", "") for s in spans).strip()
+                        if text and spans:
+                            x0, y0 = zeile["bbox"][0], zeile["bbox"][1]
+                            zeilen.append((text, x0 / mm / skala, y0 / mm / skala, max(s.get("size", 0) for s in spans)))
+                return zeilen
+        except Exception:
+            return []
 
     @staticmethod
     def get_fulltext(pdf_path):

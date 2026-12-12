@@ -49,6 +49,7 @@ import wissen
 import wissen_ki
 from pdf_handler import PDFHandler
 from ui_utils import Tooltip, UIUtils
+from sprache import _, n_
 
 HAKEN, OHNE_HAKEN = "☑", "☐"
 
@@ -147,7 +148,8 @@ class Lauf:
             try:
                 antwort, _sek = wissen_ki.lies_json(prompt, self.base_url, self.model)
             except OSError as fehler:                          # Server weg: der ganze Lauf endet hier
-                self.postfach.put(("fehler", f"Der KI-Server antwortet nicht ({type(fehler).__name__})."))
+                self.postfach.put(("fehler", _("Der KI-Server antwortet nicht ({fehler}).").format(
+                    fehler=type(fehler).__name__)))
                 return
             except wissen_ki.UnbrauchbareAntwort:
                 zahlen["unbrauchbar"] += 1
@@ -178,7 +180,7 @@ class DingeFenster(tk.Toplevel):
         self.withdraw()                                   # erst aufbauen, dann zeigen (FALLSTRICKE #90)
         UIUtils.werkzeugfenster(self, wiki)
         self.wiki, self.app = wiki, wiki.app
-        self.title("Aus dem Dokument" if len(dokumente) == 1 else f"Aus {len(dokumente)} Dokumenten")
+        self.title(n_("Aus dem Dokument", "Aus {n} Dokumenten", len(dokumente)).format(n=len(dokumente)))
         self.dinge, self.ziel = [], {}                    # Dinge des Laufs; Nr. → vorhandener Eintrag (schon im Wiki)
         self._gelesen = []                                # Dokumente, die die KI in diesem Lauf gelesen hat
         self.ausgeblendet = []                            # ohne Neues: [(Dokumente, Id des Eintrags, vorgehakt)]
@@ -196,8 +198,8 @@ class DingeFenster(tk.Toplevel):
                          [a["name"] for a in wiki.wissen.arten()], [e["bezeichnung"] for e in wiki.wissen.liste()],
                          wiki.wissen.merkmale())
         weg = len(dokumente) - len(self.lauf.dokumente)
-        self._hinweis_menge = (f" (die ersten {wissen_ki.HOECHSTENS}; {weg} weitere bitte in einem zweiten Lauf)"
-                               if weg > 0 else "")
+        self._hinweis_menge = (" " + _("(die ersten {n}; {weitere} weitere bitte in einem zweiten Lauf)").format(
+            n=wissen_ki.HOECHSTENS, weitere=weg) if weg > 0 else "")
         if self._dienst is not None:
             self._dienst.pausieren()
             self._pausiert = True
@@ -211,24 +213,24 @@ class DingeFenster(tk.Toplevel):
         rand = UIUtils.px(self, 10)
         unten = ttk.Frame(self)                           # Knopfleiste VOR dem dehnbaren Inhalt mit side=BOTTOM
         unten.pack(side=tk.BOTTOM, fill=tk.X, padx=rand, pady=(4, rand))
-        self.btn_abbrechen = ttk.Button(unten, text="Abbrechen", command=self._schliessen)
+        self.btn_abbrechen = ttk.Button(unten, text=_("Abbrechen"), command=self._schliessen)
         self.btn_abbrechen.pack(side=tk.RIGHT)
-        self.btn_uebernehmen = ttk.Button(unten, text="Übernehmen", command=self._uebernehmen, state=tk.DISABLED)
+        self.btn_uebernehmen = ttk.Button(unten, text=_("Übernehmen"), command=self._uebernehmen, state=tk.DISABLED)
         self.btn_uebernehmen.pack(side=tk.RIGHT, padx=6)
-        self.btn_name = ttk.Button(unten, text="Bezeichnung ändern…", command=self._umbenennen, state=tk.DISABLED)
+        self.btn_name = ttk.Button(unten, text=_("Bezeichnung ändern…"), command=self._umbenennen, state=tk.DISABLED)
         self.btn_name.pack(side=tk.LEFT)
-        self.btn_ziel = ttk.Button(unten, text="Zuordnen…", command=self._zuordnen_menue, state=tk.DISABLED)
+        self.btn_ziel = ttk.Button(unten, text=_("Zuordnen…"), command=self._zuordnen_menue, state=tk.DISABLED)
         self.btn_ziel.pack(side=tk.LEFT, padx=(6, 0))
-        Tooltip(self.btn_ziel, "Den markierten Eintrag einem vorhandenen Wiki-Eintrag zuordnen (er wird dann ergänzt) "
-                               "oder als neuen Eintrag in eine andere Schublade legen.")
+        Tooltip(self.btn_ziel, _("Den markierten Eintrag einem vorhandenen Wiki-Eintrag zuordnen (er wird dann ergänzt) "
+                               "oder als neuen Eintrag in eine andere Schublade legen."))
         self.menue_ziel = tk.Menu(self, tearoff=0)
-        Tooltip(self.btn_name, "Den Namen des markierten Eintrags vor dem Übernehmen ändern (auch per Doppelklick). "
-                               "Heißt er dann wie ein vorhandener Eintrag, wird dieser ergänzt.")
+        Tooltip(self.btn_name, _("Den Namen des markierten Eintrags vor dem Übernehmen ändern (auch per Doppelklick). "
+                               "Heißt er dann wie ein vorhandener Eintrag, wird dieser ergänzt."))
         self.var_verbinden = tk.BooleanVar(value=True)
-        chk = ttk.Checkbutton(unten, text="Einträge aus demselben Dokument verbinden", variable=self.var_verbinden)
+        chk = ttk.Checkbutton(unten, text=_("Einträge aus demselben Dokument verbinden"), variable=self.var_verbinden)
         chk.pack(side=tk.LEFT, padx=12)
-        Tooltip(chk, "Die übernommenen Einträge stehen danach gegenseitig unter „Verbunden mit“ - etwa das Haus und "
-                     "die Firma, die dort etwas geprüft hat.")
+        Tooltip(chk, _("Die übernommenen Einträge stehen danach gegenseitig unter „Verbunden mit“ - etwa das Haus und "
+                     "die Firma, die dort etwas geprüft hat."))
         self.lbl_status = ttk.Label(self, foreground="gray40", wraplength=UIUtils.px(self, 960), justify=tk.LEFT)
         self.lbl_status.pack(fill=tk.X, padx=rand, pady=(rand, 2))
         self.balken = ttk.Progressbar(self, mode="determinate")
@@ -236,10 +238,10 @@ class DingeFenster(tk.Toplevel):
         rahmen = ttk.Frame(self)
         rahmen.pack(fill=tk.BOTH, expand=True, padx=rand)
         self.tree = ttk.Treeview(rahmen, columns=("wert", "zitat", "quelle"), selectmode="browse")
-        self.tree.heading("#0", text="Eintrag und Merkmal", anchor="w")
-        self.tree.heading("wert", text="Wert", anchor="w")
-        self.tree.heading("zitat", text="im Dokument", anchor="w")
-        self.tree.heading("quelle", text="Dokument", anchor="w")
+        self.tree.heading("#0", text=_("Eintrag und Merkmal"), anchor="w")
+        self.tree.heading("wert", text=_("Wert"), anchor="w")
+        self.tree.heading("zitat", text=_("im Dokument"), anchor="w")
+        self.tree.heading("quelle", text=_("Dokument"), anchor="w")
         for spalte, breite in (("#0", 340), ("wert", 240), ("zitat", 270), ("quelle", 110)):
             self.tree.column(spalte, width=UIUtils.px(self, breite), anchor="w")
         self.tree.tag_configure("ding", font=("", UIUtils.schriftgroesse(self, 0), "bold"))
@@ -269,8 +271,8 @@ class DingeFenster(tk.Toplevel):
                     return
                 elif meldung[0] == "fehler":
                     self._lauf_ende()
-                    self.lbl_status.config(text=meldung[1] + " Bitte prüfen, ob der KI-Server läuft, und es noch einmal "
-                                                             "versuchen.")
+                    self.lbl_status.config(text=meldung[1] + " " + _("Bitte prüfen, ob der KI-Server läuft, und es "
+                                                                       "noch einmal versuchen."))
                     self._log("Wiki-KI: Lauf abgebrochen, KI-Server antwortet nicht", "warning")
                     return
         except queue.Empty:
@@ -280,16 +282,18 @@ class DingeFenster(tk.Toplevel):
     def _melde_stand(self, n, gesamt, sekunden):
         self.balken.config(maximum=max(1, gesamt), value=n)
         je = sekunden / n if n else wissen_ki.SEKUNDEN_JE_DOKUMENT
-        was = "das Dokument" if gesamt == 1 else f"Dokument {n + 1} von {gesamt}"
-        self.lbl_status.config(text=f"Die KI liest {was}, noch {wissen_ki.dauer_text(je * (gesamt - n))}…"
-                                    f"{self._hinweis_menge}" + ("  - wird abgebrochen…" if self.lauf.abbrechen.is_set() else ""))
+        dauer = wissen_ki.dauer_text(je * (gesamt - n))
+        text = (_("Die KI liest das Dokument, noch {dauer}…").format(dauer=dauer) if gesamt == 1 else
+                _("Die KI liest Dokument {nr} von {gesamt}, noch {dauer}…").format(nr=n + 1, gesamt=gesamt, dauer=dauer))
+        self.lbl_status.config(text=text + self._hinweis_menge
+                               + ("  - " + _("wird abgebrochen…") if self.lauf.abbrechen.is_set() else ""))
 
     def _lauf_ende(self):
         self._laeuft = False
         if self._pausiert:
             self._pausiert = False
             self._dienst.fortsetzen()
-        self.btn_abbrechen.config(text="Schließen")
+        self.btn_abbrechen.config(text=_("Schließen"))
         self.balken.pack_forget()
 
     def _fertig(self, ergebnis):
@@ -312,26 +316,32 @@ class DingeFenster(tk.Toplevel):
         n_ohne = len(self.ausgeblendet)
         n_angaben = sum(len(d["angaben"]) for d in self.dinge)
         n_bekannt = sum(len(d["bekannt"]) for d in self.dinge)
-        teile = [f"{z['gelesen']} Dokument{'' if z['gelesen'] == 1 else 'e'} gelesen in {z['sekunden']} s",
-                 f"{len(self.dinge)} Eintr{'ag' if len(self.dinge) == 1 else 'äge'} mit {n_angaben} Angaben"]
+        teile = [n_("{n} Dokument gelesen in {s} s", "{n} Dokumente gelesen in {s} s", z['gelesen']).format(
+                     n=z['gelesen'], s=z['sekunden']),
+                 n_("{n} Eintrag mit {angaben} Angaben", "{n} Einträge mit {angaben} Angaben", len(self.dinge)).format(
+                     n=len(self.dinge), angaben=n_angaben)]
         if n_bekannt:
-            teile.append(f"{n_bekannt} Angabe{'' if n_bekannt == 1 else 'n'} schon im Wiki (nur weiterer Beleg)")
+            teile.append(n_("{n} Angabe schon im Wiki (nur weiterer Beleg)",
+                            "{n} Angaben schon im Wiki (nur weiterer Beleg)", n_bekannt).format(n=n_bekannt))
         if n_ohne:
-            teile.append(f"{n_ohne} Eintr{'ag' if n_ohne == 1 else 'äge'} ohne Neues ausgeblendet")
+            teile.append(n_("{n} Eintrag ohne Neues ausgeblendet", "{n} Einträge ohne Neues ausgeblendet",
+                            n_ohne).format(n=n_ohne))
         if n_abgelehnt:
-            teile.append(f"{n_abgelehnt} früher abgelehnte Angabe{'' if n_abgelehnt == 1 else 'n'} ausgeblendet")
+            teile.append(n_("{n} früher abgelehnte Angabe ausgeblendet", "{n} früher abgelehnte Angaben ausgeblendet",
+                            n_abgelehnt).format(n=n_abgelehnt))
         if sum(verworfen.values()):
-            teile.append(f"{sum(verworfen.values())} aussortiert (" + ", ".join(
-                f"{n}× {wissen_ki.GRUENDE[g]}" for g, n in verworfen.most_common()) + ")")
-        for schluessel, text in (("ohne_text", "ohne erkannten Text"), ("schlecht", "mit schlecht erkanntem Text"),
-                                 ("unbrauchbar", "KI-Antwort unbrauchbar"), ("fehler", "Fehler")):
+            teile.append(_("{n} aussortiert ({gruende})").format(n=sum(verworfen.values()), gruende=", ".join(
+                f"{n}× {wissen_ki.GRUENDE[g]}" for g, n in verworfen.most_common())))
+        for schluessel, vorlage in (("ohne_text", _("{n} ohne erkannten Text")),
+                                    ("schlecht", _("{n} mit schlecht erkanntem Text")),
+                                    ("unbrauchbar", _("{n} KI-Antwort unbrauchbar")), ("fehler", _("{n} Fehler"))):
             if z.get(schluessel):
-                teile.append(f"{z[schluessel]} {text}")
+                teile.append(vorlage.format(n=z[schluessel]))
         if z.get("abgebrochen"):
-            teile.append("abgebrochen")
-        self.lbl_status.config(text=" · ".join(teile) + (". Bitte prüfen und abwählen, was nicht ins Wiki soll."
-                                                         if self.dinge else ". Alles davon steht schon im Wiki." if n_ohne
-                                                         else ". Nichts gefunden, das sich belegen lässt."))
+            teile.append(_("abgebrochen"))
+        self.lbl_status.config(text=" · ".join(teile) + ". " + (_("Bitte prüfen und abwählen, was nicht ins Wiki soll.")
+                                                                if self.dinge else _("Alles davon steht schon im Wiki.")
+                                                                if n_ohne else _("Nichts gefunden, das sich belegen lässt.")))
         self._log(f"Wiki-KI: {z['gelesen']} gelesen in {z['sekunden']} s, {len(self.dinge)} Dinge, {n_angaben} Angaben, "
                   f"{len(self.ziel)} schon im Wiki, {n_ohne} ohne Neues, {n_bekannt} Angaben schon im Wiki, "
                   f"{n_abgelehnt} früher abgelehnt, "
@@ -450,7 +460,7 @@ class DingeFenster(tk.Toplevel):
         neu = tk.Menu(menue, tearoff=0)
         for a in self.wiki.wissen.arten():
             neu.add_command(label=a["name"], command=lambda n=a["name"]: self.zuordnen(i, schublade=n))
-        menue.add_cascade(label="Neuer Eintrag in", menu=neu)
+        menue.add_cascade(label=_("Neuer Eintrag in"), menu=neu)
         vorhanden = tk.Menu(menue, tearoff=0)
         gruppen = collections.OrderedDict()
         for e in self.wiki.wissen.liste():
@@ -460,7 +470,7 @@ class DingeFenster(tk.Toplevel):
             for e in eintraege:
                 unter.add_command(label=e["bezeichnung"], command=lambda z=e: self.zuordnen(i, ziel=z))
             vorhanden.add_cascade(label=name, menu=unter)
-        menue.add_cascade(label="Vorhandenen Eintrag ergänzen", menu=vorhanden,
+        menue.add_cascade(label=_("Vorhandenen Eintrag ergänzen"), menu=vorhanden,
                           state=tk.NORMAL if gruppen else tk.DISABLED)
         try:
             menue.tk_popup(self.btn_ziel.winfo_rootx(), self.btn_ziel.winfo_rooty() - UIUtils.px(self, 50))
@@ -485,14 +495,15 @@ class DingeFenster(tk.Toplevel):
         d, hinweise = self.dinge[i], []
         if i in self.ziel:
             z = self.ziel[i]
-            anders = "" if wissen_ki.kern(z["bezeichnung"]) == wissen_ki.kern(d["bezeichnung"]) else f" als „{z['bezeichnung']}“"
-            hinweise.append(f"schon im Wiki{anders}, " + ("wird ergänzt" if d["angaben"] else "nur weiterer Beleg"))
+            gleich = wissen_ki.kern(z["bezeichnung"]) == wissen_ki.kern(d["bezeichnung"])
+            wiki = _("schon im Wiki") if gleich else _("schon im Wiki als „{name}“").format(name=z['bezeichnung'])
+            hinweise.append(wiki + ", " + (_("wird ergänzt") if d["angaben"] else _("nur weiterer Beleg")))
         elif d["schublade"].casefold() not in {a["name"].casefold() for a in self.wiki.wissen.arten()}:
-            hinweise.append("neue Schublade")
+            hinweise.append(_("neue Schublade"))
         if d["schlecht"]:
-            hinweise.append("Text schlecht erkannt")
+            hinweise.append(_("Text schlecht erkannt"))
         elif d["aufgezaehlt"]:
-            hinweise.append("aus einer Aufzählung (z.B. Briefkopf)")
+            hinweise.append(_("aus einer Aufzählung (z.B. Briefkopf)"))
         return ", ".join(hinweise)
 
     @staticmethod
@@ -502,7 +513,7 @@ class DingeFenster(tk.Toplevel):
     def _ids(self, doks):
         """Dokument-ID statt Titel in der Spalte „Dokument“ (Peter 19.11.2026: kurz und eindeutig); bei mehreren die
         erste und die Zahl der übrigen - mehr passt nicht in die Spalte, alle stehen im Rechtsklick-Menü."""
-        return (self._kid_id(doks[0]) or "(noch ohne ID)") + (f" +{len(doks) - 1}" if len(doks) > 1 else "")
+        return (self._kid_id(doks[0]) or _("(noch ohne ID)")) + (f" +{len(doks) - 1}" if len(doks) > 1 else "")
 
     def _fuelle(self):
         self.tree.delete(*self.tree.get_children())
@@ -521,7 +532,7 @@ class DingeFenster(tk.Toplevel):
                                  text=f"{HAKEN if hakt else OHNE_HAKEN} {merkmal}",
                                  values=(wert, f"„{a['zitat']}“", ids(a)))
             for j, a in enumerate(d["bekannt"]):              # kein Haken: geht mit dem Eintrag als weiterer Beleg
-                self.tree.insert(f"d:{i}", tk.END, iid=f"b:{i}:{j}", tags=("aus",), text=f"✓ {a['merkmal']} (schon im Wiki)",
+                self.tree.insert(f"d:{i}", tk.END, iid=f"b:{i}:{j}", tags=("aus",), text=_("✓ {merkmal} (schon im Wiki)").format(merkmal=a['merkmal']),
                                  values=(a["wert"], f"„{a['zitat']}“", ids(a)))
         self._summe()
 
@@ -555,8 +566,8 @@ class DingeFenster(tk.Toplevel):
 
     def _summe(self):
         n = len(self.dinge_an)
-        ohne = "Nichts davon übernehmen" if self.dinge else "Übernehmen"
-        self.btn_uebernehmen.config(text=f"{n} Eintr{'ag' if n == 1 else 'äge'} übernehmen" if n else ohne,
+        ohne = _("Nichts davon übernehmen") if self.dinge else _("Übernehmen")
+        self.btn_uebernehmen.config(text=n_("{n} Eintrag übernehmen", "{n} Einträge übernehmen", n).format(n=n) if n else ohne,
                                     state=tk.NORMAL if self.dinge and not self._laeuft else tk.DISABLED,
                                     style="Accent.TButton" if n else "TButton")
         markiert = self.tree.selection()
@@ -586,7 +597,7 @@ class DingeFenster(tk.Toplevel):
         """Das Dokument im Hauptfenster zeigen, zum Vergleichen mit dem Zitat."""
         folder_manager = getattr(self.app, "folder_manager", None)
         if folder_manager is None or not folder_manager.zeige_dokument(os.path.join(self.app.master_folder, dok["rel_path"])):
-            mb.showinfo("Aus dem Dokument", "Das Dokument ist in der Sammlung nicht (mehr) zu finden.", parent=self)
+            mb.showinfo(_("Aus dem Dokument"), _("Das Dokument ist in der Sammlung nicht (mehr) zu finden."), parent=self)
 
     def _kopiere_id(self, dok):
         self.clipboard_clear()
@@ -599,8 +610,9 @@ class DingeFenster(tk.Toplevel):
         menue = tk.Menu(self, tearoff=0)
         if len(doks) == 1:
             dok = doks[0]
-            menue.add_command(label="Dokument zeigen", command=lambda: self._zeige(dok))
-            menue.add_command(label=f"Dokument-ID kopieren ({self._ids([dok])})", command=lambda: self._kopiere_id(dok),
+            menue.add_command(label=_("Dokument zeigen"), command=lambda: self._zeige(dok))
+            menue.add_command(label=_("Dokument-ID kopieren ({id})").format(id=self._ids([dok])),
+                              command=lambda: self._kopiere_id(dok),
                               state=tk.NORMAL if self._kid_id(dok) else tk.DISABLED)
             return menue
         zeigen, kopieren = tk.Menu(menue, tearoff=0), tk.Menu(menue, tearoff=0)
@@ -608,8 +620,8 @@ class DingeFenster(tk.Toplevel):
             zeigen.add_command(label=self._ids([dok]), command=lambda dok=dok: self._zeige(dok))
             kopieren.add_command(label=self._ids([dok]), command=lambda dok=dok: self._kopiere_id(dok),
                                  state=tk.NORMAL if self._kid_id(dok) else tk.DISABLED)
-        menue.add_cascade(label="Dokument zeigen", menu=zeigen)
-        menue.add_cascade(label="Dokument-ID kopieren", menu=kopieren)
+        menue.add_cascade(label=_("Dokument zeigen"), menu=zeigen)
+        menue.add_cascade(label=_("Dokument-ID kopieren"), menu=kopieren)
         return menue
 
     def _menue(self, event):
@@ -624,7 +636,7 @@ class DingeFenster(tk.Toplevel):
         if not markiert or not markiert[0].startswith("d:"):
             return
         i = int(markiert[0][2:])
-        name = simpledialog.askstring("Bezeichnung ändern", "Wie soll der Eintrag heißen?",
+        name = simpledialog.askstring(_("Bezeichnung ändern"), _("Wie soll der Eintrag heißen?"),
                                       initialvalue=self.dinge[i]["bezeichnung"], parent=self)
         name = " ".join((name or "").split())
         if not name or name == self.dinge[i]["bezeichnung"]:
@@ -691,7 +703,8 @@ class DingeFenster(tk.Toplevel):
                         zahlen["angaben"] += neu is not None
                         zahlen["quellen"] += neu is None and bool(kid)
             except wissen.Eingabefehler as fehler:
-                mb.showwarning("Aus dem Dokument", f"„{d['bezeichnung']}“ ließ sich nicht übernehmen:\n{fehler}", parent=self)
+                mb.showwarning(_("Aus dem Dokument"), _("„{name}“ ließ sich nicht übernehmen:").format(
+                    name=d['bezeichnung']) + f"\n{fehler}", parent=self)
                 continue
             erster = erster or eintrag_id
         # Was abgehakt blieb, ist abgelehnt - je Dokument gemerkt (schlecht erkannte, nie angehakte zählen nicht)
@@ -721,9 +734,12 @@ class DingeFenster(tk.Toplevel):
                   f"{zahlen['quellen']} weitere Quellen, {zahlen['belege']} Belege, {zahlen['verbunden']} Verbindungen, {zahlen['abgelehnt']} abgelehnt gemerkt")
         self._merke_gelesen()
         if zahlen["ohne_id"]:
-            mb.showwarning("Aus dem Dokument", f"{zahlen['ohne_id']} Dokument(e) ließen sich nicht als Beleg eintragen: "
-                                               "Sie bekommen keine Dokument-ID (schreibgeschützt oder gerade geöffnet?). "
-                                               "Die Angaben stehen ohne Zitat im Wiki.", parent=self)
+            mb.showwarning(_("Aus dem Dokument"), n_(
+                "{n} Dokument ließ sich nicht als Beleg eintragen: Es bekommt keine Dokument-ID (schreibgeschützt oder "
+                "gerade geöffnet?). Die Angaben stehen ohne Zitat im Wiki.",
+                "{n} Dokumente ließen sich nicht als Beleg eintragen: Sie bekommen keine Dokument-ID (schreibgeschützt "
+                "oder gerade geöffnet?). Die Angaben stehen ohne Zitat im Wiki.", zahlen['ohne_id']).format(
+                n=zahlen['ohne_id']), parent=self)
         if erster and w.winfo_exists():
             w.nach_aenderung(erster)
         self._schliessen()

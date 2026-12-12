@@ -231,7 +231,7 @@ class TestFeld(unittest.TestCase):
     def test_platzhalter_nur_anzeige(self):
         """Peter 05.12.2026: ohne Status grau „– kein Status –“ - ins PDF kommt er nie."""
         self.feld.zeige(self.a, "")
-        self.assertEqual(self.feld.entry.get(), dokumentstatus.LEER_IM_FELD)
+        self.assertEqual(self.feld.entry.get(), status_feld.LEER_IM_FELD)
         self.assertEqual(self.feld.eingabe(), "")
         self.feld._fokus_raus()                          # Verlassen speichert nichts
         self.feld.zeige(self.b, "")
@@ -239,7 +239,7 @@ class TestFeld(unittest.TestCase):
         self.feld._fokus_rein()
         self.assertEqual(self.feld.entry.get(), "")      # angeklickt: leer zum Tippen
         self.feld._fokus_raus()
-        self.assertEqual(self.feld.entry.get(), dokumentstatus.LEER_IM_FELD)
+        self.assertEqual(self.feld.entry.get(), status_feld.LEER_IM_FELD)
         self.feld.leeren()                               # kein Dokument: ganz leer
         self.assertEqual(self.feld.entry.get(), "")
 
@@ -434,7 +434,7 @@ class TestStatusFuerViele(unittest.TestCase):
         self.feld.zeige(self.b, "")
         status_feld.setze_status_fuer(self.app, {self.a: ""}, "Offen")
         self.assertEqual(self.feld.eingabe(), "")
-        self.assertEqual(self.feld.entry.get(), dokumentstatus.LEER_IM_FELD)
+        self.assertEqual(self.feld.entry.get(), status_feld.LEER_IM_FELD)
 
     def test_kein_status_fuer_alle(self):
         for pfad in (self.a, self.b):

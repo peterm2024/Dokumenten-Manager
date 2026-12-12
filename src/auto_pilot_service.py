@@ -35,6 +35,7 @@ Regeln, die hier gelten, weil KEIN Mensch danebensitzt:
 
 import os
 import aktivitaet
+from sprache import _
 import threading
 import time
 from datetime import datetime
@@ -341,7 +342,7 @@ class AutoPilotService:
         gedaechtnis = ablage_gedaechtnis.lade(index_manager, auto_pilot.ordner_fuer_zweitmeinung(ordnerliste),
                                               getattr(self.app, "logger", None))
         # Ordner-Steckbriefe (Etappe 9): beim ersten Mal liest der Abgleich den Volltext der ganzen Sammlung
-        with aktivitaet.phase("Vollautomatik: Ordner-Steckbriefe aus dem Volltext…"):
+        with aktivitaet.phase(_("Vollautomatik: Ordner-Steckbriefe aus dem Volltext…")):
             steckbriefe = ordner_steckbrief.lade(
                 index_manager, auto_pilot.ordner_fuer_zweitmeinung(ordnerliste),
                 # Der Dienst öffnet das Wiki nie, er liest nur den Spiegel (Etappe 16 Schritt 5a)
@@ -476,7 +477,7 @@ class AutoPilotService:
                 else:
                     self._status("texterkennung", pfad=pfad, nummer=nummer, gesamt=len(kandidaten))
                     start = time.monotonic()
-                    with aktivitaet.phase(f"Vollautomatik: Texterkennung {aktivitaet.kurz(name)}…"):
+                    with aktivitaet.phase(_("Vollautomatik: Texterkennung {name}…").format(name=aktivitaet.kurz(name))):
                         erfolg, meldung, _seiten = PDFHandler.recapture_document(pfad, tessdata,
                                                                                 should_stop=self._abbrechen)
                     if erfolg:
@@ -572,7 +573,8 @@ class AutoPilotService:
             try:
                 # Aktivitätsanzeige (thread-sicher, siehe aktivitaet.py): auch ohne offenes
                 # Statusfenster sieht man in der Menüleiste, dass die Vollautomatik arbeitet
-                with aktivitaet.phase(f"Vollautomatik liest {nummer} von {len(kandidaten)}: {aktivitaet.kurz(name)}…"):
+                with aktivitaet.phase(_("Vollautomatik liest {n} von {gesamt}: {name}…").format(
+                        n=nummer, gesamt=len(kandidaten), name=aktivitaet.kurz(name))):
                     gelesen = auto_pilot.lies_dokument(pfad, kontext["known_tags"], base_url, model,
                                                        kontext["kategorien"])
             except Exception as e:
@@ -600,13 +602,14 @@ class AutoPilotService:
         Phase 3 doch eine (das Gedächtnis zählt inzwischen weiter), holt entscheide_gelesen sie einzeln.
         """
         nummern = {gelesen["pdf_path"]: nummer for nummer, gelesen in stapel}
-        with aktivitaet.phase("Vollautomatik: Zweitmeinungen zur Ordnerwahl…") as phase:
+        with aktivitaet.phase(_("Vollautomatik: Zweitmeinungen zur Ordnerwahl…")) as phase:
             def vor_abruf(gelesen):
                 self._status("zweitmeinung", pfad=gelesen["pdf_path"], nummer=nummern[gelesen["pdf_path"]],
                              gesamt=gesamt)
-                phase.melde(f"Vollautomatik: Zweitmeinung zum Ordner für {aktivitaet.kurz(os.path.basename(gelesen['pdf_path']))}…")
+                phase.melde(_("Vollautomatik: Zweitmeinung zum Ordner für {name}…").format(
+                    name=aktivitaet.kurz(os.path.basename(gelesen["pdf_path"]))))
             return auto_pilot.zweitmeinungen_fuer_stapel(
-                [gelesen for _, gelesen in stapel], ordnerliste, base_url,
+                [gelesen for _nummer, gelesen in stapel], ordnerliste, base_url,
                 self._entscheidungsmodell, abbrechen=self._abbrechen, vor_abruf=vor_abruf,
                 **kontext)
 
@@ -632,8 +635,9 @@ class AutoPilotService:
         regeln = dict(vocabulary=vocabulary, aliase=aliase, known_tags=known_tags, kategorien=kategorien,
                       ignorierte_tags=ignorierte, tag_eltern=tag_eltern, synonyme=synonyme, gedaechtnis=gedaechtnis,
                       orte=self.orte, platzhalter=self._platzhalter())
-        with aktivitaet.phase(f"Vollautomatik legt ab {nummer} von {gesamt}: {aktivitaet.kurz(name)}…"
-                              if nummer else f"Vollautomatik legt ab: {aktivitaet.kurz(name)}…"):
+        with aktivitaet.phase(_("Vollautomatik legt ab {nummer} von {gesamt}: {name}…").format(
+                nummer=nummer, gesamt=gesamt, name=aktivitaet.kurz(name))
+                if nummer else _("Vollautomatik legt ab: {name}…").format(name=aktivitaet.kurz(name))):
             # Veraltete Zweitmeinung (neue Ordner seit Phase 2) holt entscheide_im_stapel neu
             entscheidung = auto_pilot.entscheide_im_stapel(
                 gelesen, ordnerliste, base_url,

@@ -7,7 +7,9 @@ from unittest.mock import patch
 
 import auto_pilot
 from tools.auto_filer import (AutoFilerInboxTool, AutoFilerPreviewWindow, AutoFilerTool, beste_zeile,
-                              korrektur_menue, ordner_zur_auswahl, zielordner_text)
+                              korrektur_menue, mit_neuem_ordner, ordner_vorschlaege, ordner_zur_auswahl,
+                              reichweite_texte, zielordner_aus_eingabe,
+                              zielordner_text)
 from ui_utils import UIUtils
 
 
@@ -332,6 +334,97 @@ class TestZielordnerVonHand(unittest.TestCase):
 
     def test_fuer_alle_des_absenders_zeigt_alias(self):
         self.assertEqual(self._waehle(fuer_alle=True), "Gas [Alias]")
+
+class TestNeuerOrdnerVonHand(unittest.TestCase):
+    """Peter 08.12.2026 (FALLSTRICKE #169): Ein von Hand gewählter NEUER Zielordner stand mit „(neu)“ da, „Jetzt
+    einsortieren“ schickte das Dokument aber nach 0_Unsicher - „Zielordner existiert nicht mehr“."""
+
+    def setUp(self):
+        self.master = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, self.master, True)
+        os.makedirs(os.path.join(self.master, "Strom"))
+        self.pdf = os.path.join(self.master, "0_Unsicher", "brief.pdf")
+        os.makedirs(os.path.dirname(self.pdf))
+        open(self.pdf, "wb").close()
+
+    def _entscheidung(self):
+        return {"pdf_path": self.pdf, "zielordner": "Strom", "ordner_neu": False, "ordner_per_alias": False,
+                "ordner_hinweis": "", "probleme": [], "sicher": True, "datum": "2026-01-01", "titel": "Brief",
+                "neuer_dateiname": "20260101_Brief.pdf", "absender": "Musterwerke GmbH", "objekte": []}
+
+    def _waehle(self, ordner):
+        gezeigt = {}
+        fenster = types.SimpleNamespace(
+            ergebnisse={"z1": self._entscheidung()}, aliase={}, ordnerliste=["Strom"], neue_ordner=set(),
+            app=types.SimpleNamespace(master_folder=self.master),
+            _zeige_entscheidung=lambda iid, e: gezeigt.__setitem__(iid, e))
+        AutoFilerPreviewWindow._setze_zielordner(fenster, "z1", ordner)
+        return gezeigt["z1"], fenster
+
+    def _einsortieren(self, entscheidung, neue_ordner):
+        mit_neuem_ordner(entscheidung, neue_ordner)
+        with patch("auto_pilot.PDFHandler.write_custom_metadata", return_value=True):
+            return auto_pilot.fuehre_entscheidung_aus(entscheidung, self.master, shutil.move)
+
+    def test_handwahl_neuer_ordner_wird_angelegt(self):
+        entscheidung, fenster = self._waehle("Telefon")
+        self.assertTrue(entscheidung["ordner_neu"])
+        self.assertEqual(zielordner_text(entscheidung, fenster.neue_ordner), "Telefon (neu) [von Hand]")
+        ergebnis = self._einsortieren(entscheidung, fenster.neue_ordner)
+        self.assertTrue(entscheidung["sicher"], entscheidung["probleme"])
+        self.assertEqual(ergebnis["neuer_pfad"], os.path.join(self.master, "Telefon", "20260101_Brief.pdf"))
+
+    def test_von_der_analyse_neu_vorgeschlagener_ordner_auch(self):
+        # Das zweite Dokument des Absenders sieht den Ordner schon in der Liste (Varianten-Zusammenführung)
+        entscheidung = dict(self._entscheidung(), zielordner="Telefon")
+        self._einsortieren(entscheidung, {"Telefon"})
+        self.assertTrue(entscheidung["sicher"], entscheidung["probleme"])
+        self.assertTrue(os.path.isdir(os.path.join(self.master, "Telefon")))
+
+    def test_getippter_name_kommt_in_seine_buchstabengruppe(self):
+        """Peter 08.12.2026: wie bei „Verschieben nach…“ - nicht oben in der Sammlung."""
+        ordner = ["A - B - C - D - E", "F - G - H - I - J", os.path.join("A - B - C - D - E", "Bank")]
+        self.assertEqual(zielordner_aus_eingabe("Dachdecker Muster", ordner, ordner),
+                         os.path.join("A - B - C - D - E", "Dachdecker Muster"))
+        self.assertEqual(zielordner_aus_eingabe(ordner[2], ordner, ordner), ordner[2])      # Listeneintrag bleibt
+        oben = ordner + ["Bauamt"]                     # vorhandener Ordner auf oberster Ebene: nicht in die Gruppe umlenken
+        self.assertEqual(zielordner_aus_eingabe("Bauamt", oben, oben), "Bauamt")
+        vorschlag = os.path.join("F - G - H - I - J", "Funk (Vorschlag)")                  # neu aus der Analyse
+        self.assertEqual(zielordner_aus_eingabe(vorschlag, ordner + [vorschlag], ordner), vorschlag)
+        self.assertEqual(zielordner_aus_eingabe("Zoll: Amt", [], []), "Zoll Amt")          # ohne Gruppen flach
+
+    def test_vorhandener_ordner_bleibt_vorhanden(self):
+        entscheidung, _ = self._waehle("Strom")
+        self.assertFalse(entscheidung["ordner_neu"])
+
+
+class TestZielordnerDialogTexte(unittest.TestCase):
+    """Peter 08.12.2026 zum Dialog „Zielordner wählen“: Vorschläge oben (Idee 3), „gilt für“ verständlicher (Idee 4)."""
+
+    ORDNER = ["A - B - C - D - E", os.path.join("A - B - C - D - E", "Bank"), os.path.join("A - B - C - D - E", "Bau")]
+
+    def test_aktuelles_ziel_und_die_ordner_aus_den_problemen(self):
+        e = {"zielordner": os.path.join("A - B - C - D - E", "Bank"), "ordner_neu": False, "probleme": [
+            f"{auto_pilot._PROBLEM_ZWEITMEINUNG} die KI hält '{self.ORDNER[2]}' für passender (94%) - anklicken",
+            f"{auto_pilot._PROBLEM_STECKBRIEF} 2 Merkmale (Nummern, Adressen) wie in '{self.ORDNER[2]}'",
+            f"{auto_pilot._PROBLEM_AEHNLICHER_ORDNER} 'Gibt es nicht' - passt er zu 'Muster'?",
+            "kein plausibles Dokumentdatum erkannt"]}
+        self.assertEqual(ordner_vorschlaege(e, self.ORDNER),
+                         [("Aktuell", self.ORDNER[1]), ("Zweitmeinung", self.ORDNER[2])])
+
+    def test_neuer_ordner_und_ohne_ziel(self):
+        neu = os.path.join("A - B - C - D - E", "Dachdecker")
+        self.assertEqual(ordner_vorschlaege({"zielordner": neu, "ordner_neu": True, "probleme": []},
+                                            self.ORDNER + [neu]), [("Neu", neu)])
+        self.assertEqual(ordner_vorschlaege({"zielordner": "", "probleme": []}, self.ORDNER), [])
+
+    def test_gilt_fuer_texte(self):
+        nur, alle = reichweite_texte("Musterwerke GmbH")
+        self.assertEqual(nur, "Nur für dieses Dokument")
+        self.assertIn("alle Dokumente von „Musterwerke GmbH“", alle)
+        self.assertIn("in dieser Liste gleich mit", alle)
+        self.assertIn("Gemerkte Zuordnungen", alle)
+
 
 if __name__ == "__main__":
     unittest.main()

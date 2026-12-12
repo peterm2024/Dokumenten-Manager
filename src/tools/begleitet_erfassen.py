@@ -29,20 +29,27 @@ import ollama_client
 import ordner_aliase
 import tag_ignorierliste
 from pdf_handler import PDFHandler
-from tools.auto_filer import ZielordnerDialog
+from tools.auto_filer import ZielordnerDialog, zielordner_aus_eingabe
 from tools.base_tool import BaseTool, ToolContext
 from ui_utils import UIUtils
+from sprache import _
 
 GRUEN, GELB = "#d9f2d9", "#fdf3d7"
+WARNUNG = "#f6d5d5"        # Hauptfenster zeigt ein anderes Dokument (Bedeutungsfarbe)
+ABWEICHUNG_AB = 5          # so viele Abfragen in Folge (je 100 ms), bevor die Warnung erscheint
+SELBST_ZURUECK_S = 3       # so lange nach dem Weiterschalten holt der Prüfplatz sein Dokument selbst zurück
 
 
 class BegleitetFenster(tk.Toplevel):
-    def __init__(self, app, pfade):
+    def __init__(self, app, pfade, ordner=None):
+        """:param ordner: None = der Posteingang (Menü), sonst der rechtsgeklickte Ordner in 0_Unsicher (Peter
+        08.12.2026) - dort gibt es kein „Rest der Vollautomatik geben“: die Vollautomatik liest nur den Posteingang."""
         super().__init__(app.root)
         self.withdraw()                              # erst aufbauen, dann zeigen (FALLSTRICKE #90)
         UIUtils.werkzeugfenster(self, app.root)      # über KID, nicht modal (Peter 04.11.2026)
         self.app = app
-        self.title("Begleitet erfassen")
+        self.ordner_rel = os.path.relpath(ordner, app.master_folder) if ordner else ""
+        self.title(f"Begleitet erfassen – {self.ordner_rel}" if self.ordner_rel else "Begleitet erfassen")
         self.pfade = list(pfade)
         self.nr = 0                                  # Index des aktuellen Dokuments in self.pfade
         self.gelesen = {}                            # Pfad -> gelesen (lies_dokument) oder Exception
@@ -71,6 +78,11 @@ class BegleitetFenster(tk.Toplevel):
         self._dienst = getattr(app, "auto_pilot_service", None)
         if self._dienst is not None:
             self._dienst.pausieren()                 # Prüfplatz und Vollautomatik nie gleichzeitig am Posteingang
+        # Dokumentenliste in der Reihenfolge des Prüfplatzes (Peter 10.12.2026: Liste nach Datum, Prüfplatz nach
+        # Dateiname - das passte nicht zusammen); bleibt gemerkt, bis ein anderer Spaltenkopf angeklickt wird
+        sortiere = getattr(getattr(app, "folder_manager", None), "sortiere_nach_wahl", None)
+        if callable(sortiere):
+            sortiere("name", False)
         self._baue()
         self.protocol("WM_DELETE_WINDOW", self._schliessen)
         self.update_idletasks()                      # Höhe nach dem Inhalt (vorher viel Leerraum)
@@ -95,13 +107,27 @@ class BegleitetFenster(tk.Toplevel):
         self.btn_unsicher.pack(side=tk.LEFT)
         ttk.Button(knoepfe, text="Schließen", command=self._schliessen).pack(side=tk.RIGHT)
         self.btn_rest = ttk.Button(knoepfe, text="Rest der Vollautomatik geben…", command=self._rest_abgeben)
-        self.btn_rest.pack(side=tk.RIGHT, padx=6)
+        if not self.ordner_rel:
+            self.btn_rest.pack(side=tk.RIGHT, padx=6)
 
         self.lbl_prognose = ttk.Label(inhalt, foreground="gray40")
         self.lbl_prognose.pack(side=tk.BOTTOM, fill=tk.X, padx=rand, pady=(6, 0))
 
         self.lbl_kopf = ttk.Label(inhalt, foreground="gray40")
         self.lbl_kopf.pack(fill=tk.X, padx=rand, pady=(rand, 4))
+        # Warnung, wenn das Hauptfenster ein anderes Dokument zeigt (Peter 08.12.2026) - nur bei Bedarf gepackt
+        self._rand = rand
+        self.abweichung = tk.Frame(inhalt, bg=WARNUNG)
+        self.lbl_abweichung = tk.Label(self.abweichung, bg=WARNUNG, anchor="w", justify=tk.LEFT,
+                                       wraplength=UIUtils.px(self, 480))
+        self.lbl_abweichung.pack(side=tk.LEFT, fill=tk.X, expand=True, padx=8, pady=4)
+        ttk.Button(self.abweichung, text="Wieder zeigen", command=self._wieder_zeigen).pack(side=tk.RIGHT, padx=4,
+                                                                                              pady=4)
+        self._abweichungen = 0
+        self._hinweis_bis = 0.0
+        self._gezeigt_um = 0.0           # wann das aktuelle Dokument ins Hauptfenster geschickt wurde
+        self._selbst_zurueck = False     # schon einmal selbst zurückgeholt (je Dokument einmal)
+        self._beim_ablegen = False       # zwischen Verschieben und Weiterschalten (Rückfrage offen): nicht warnen
         self.lbl_status = tk.Label(inhalt, anchor="w", justify=tk.LEFT, padx=8, pady=6, bg=GELB,
                                    wraplength=UIUtils.px(self, 600))
         self.lbl_status.pack(fill=tk.X, padx=rand)
@@ -187,6 +213,8 @@ class BegleitetFenster(tk.Toplevel):
         self._kopf()
         folder_manager = getattr(self.app, "folder_manager", None)
         if folder_manager is not None and os.path.exists(pfad):
+            if pfad != getattr(self, "_gezeigt_pfad", None):
+                self._gezeigt_pfad, self._gezeigt_um, self._selbst_zurueck = pfad, time.time(), False
             folder_manager.zeige_dokument(pfad)
         gelesen = self.gelesen.get(pfad)
         if gelesen is None:
@@ -194,7 +222,7 @@ class BegleitetFenster(tk.Toplevel):
             self._felder_sperren(True)
             return
         if isinstance(gelesen, Exception):
-            self._setze_status(f"Nicht lesbar: {gelesen} - „Überspringen“ lässt es im Posteingang.", GELB)
+            self._setze_status(f"Nicht lesbar: {gelesen} - „Überspringen“ lässt es, wo es ist.", GELB)
             self._felder_sperren(True)
             return
         self._setze_status("Wird entschieden …", GELB)
@@ -286,8 +314,9 @@ class BegleitetFenster(tk.Toplevel):
                                   self.entscheidung.get("absender") or "", mit_reichweite=False)
         self.wait_window(dialog)
         if dialog.ergebnis:
+            # ein neuer Name gleich mit seiner Buchstabengruppe, damit man sieht, wohin er kommt
             self.eingaben["ziel"].delete(0, tk.END)
-            self.eingaben["ziel"].insert(0, dialog.ergebnis)
+            self.eingaben["ziel"].insert(0, zielordner_aus_eingabe(dialog.ergebnis, self.ordnerliste, self.ordnerliste))
 
     def _ordnerliste_auffrischen(self):
         """Im Hauptfenster angelegte Ordner aufnehmen (nur ergänzen - der Entscheider-Thread liest dieselbe Liste)."""
@@ -299,7 +328,7 @@ class BegleitetFenster(tk.Toplevel):
             pass
 
     def _ablegen(self):
-        if self.entscheidung is None:
+        if self.entscheidung is None or self._erst_wieder_zeigen():
             return
         self._ordnerliste_auffrischen()
         e, offen = begleitet.uebernimm(
@@ -314,7 +343,10 @@ class BegleitetFenster(tk.Toplevel):
                 parent=self):
             return
         vorschlag = self.entscheidung
-        if self._fuehre_aus(e):
+        self._beim_ablegen = True          # bis zum Weiterschalten: das Dokument ist schon weg, das ist keine Abweichung
+        try:
+            if not self._fuehre_aus(e):
+                return
             self.abgelegt += 1
             frage = self.rueckfragen.nach_ablage(vorschlag, e, self.gedaechtnis, self.aliase)   # B4/B5
             absender = (e.get("absender") or "").strip()
@@ -327,7 +359,10 @@ class BegleitetFenster(tk.Toplevel):
             for tag, _kategorie in e.get("neue_tags", []):
                 if tag.lower() not in {k.lower() for k in self.known_tags}:
                     self.known_tags.append(tag)
-            self._weiter()
+            self._liste_nachladen()
+        finally:
+            self._beim_ablegen = False
+        self._weiter()
 
     def _rueckfrage(self, frage):
         """B4/B5: ja = Alias (wirkt ab dem nächsten Dokument, auch in der Vollautomatik), nein = in diesem Durchgang
@@ -345,10 +380,11 @@ class BegleitetFenster(tk.Toplevel):
         self._log("info", f"Begleitet erfassen: {frage['art']}-Alias -> {frage['ordner']}")
 
     def _zurueckstellen(self):
-        if self.entscheidung is None:
+        if self.entscheidung is None or self._erst_wieder_zeigen():
             return
         if self._fuehre_aus(begleitet.zurueckstellen(self.entscheidung)):
             self.zurueckgestellt += 1
+            self._liste_nachladen()
             self._weiter()
 
     def _ueberspringen(self):
@@ -375,10 +411,22 @@ class BegleitetFenster(tk.Toplevel):
             app.tool_manager.notify_file_moved(e["pdf_path"], ergebnis["neuer_pfad"])
         if e["sicher"] and hasattr(app, "tag_manager") and e.get("neue_tags"):
             app.tag_manager.add_tags_to_catalog(e["neue_tags"])   # von Hand eingetragen, ohne Warteliste (Etappe 6)
-        folder_manager = getattr(app, "folder_manager", None)
-        if folder_manager is not None:
-            folder_manager.refresh_folder_tree()                # neuer Ordner sofort links sichtbar
         return True
+
+    def _liste_nachladen(self):
+        """Nach dem Ablegen, unmittelbar vor dem Weiterschalten: Baum UND Liste neu, der Ordner bleibt gewählt (neuer
+        Ordner sofort links sichtbar). Nur den Baum neu aufzubauen ließ die Ordnerwahl fallen - die Liste lud erst das
+        nächste Dokument nach, nach dem letzten stand das abgelegte noch da (FALLSTRICKE #173). Das nächste Dokument
+        vorher als Auswahl merken, damit der Neuaufbau gleich dessen Zeile wählt statt der ersten (#172). Erst NACH
+        einer Rückfrage: sonst zeigte das Hauptfenster während „Gleicher Absender?“ schon das nächste Dokument
+        (Peter 10.12.2026)."""
+        folder_manager = getattr(self.app, "folder_manager", None)
+        if folder_manager is None:
+            return
+        naechstes = self.pfade[self.nr + 1] if self.nr + 1 < len(self.pfade) else None
+        if naechstes and os.path.exists(naechstes):
+            self.app.current_preview_path = naechstes
+        folder_manager.sync_ui()
 
     def _weiter(self):
         self.nr += 1
@@ -409,7 +457,8 @@ class BegleitetFenster(tk.Toplevel):
     def _fertig(self):
         self._setze_status(f"Fertig: {self.abgelegt} abgelegt, {self.zurueckgestellt} nach "
                            f"{auto_pilot.UNSICHER_ORDNER}, {self.uebersprungen} übersprungen.", GRUEN)
-        self.lbl_kopf.config(text="Der Posteingang ist durch.")
+        self.lbl_kopf.config(text=f"Der Ordner „{self.ordner_rel}“ ist durch." if self.ordner_rel
+                             else "Der Posteingang ist durch.")
         self.lbl_prognose.config(text="")
         self._felder_sperren(True)
 
@@ -425,7 +474,67 @@ class BegleitetFenster(tk.Toplevel):
             self._dienst = None
         self.destroy()
 
+    # ---------------------------------------------------------------- Hauptfenster zeigt dasselbe Dokument?
+    def _weicht_ab(self):
+        """Zeigt das Hauptfenster ein anderes Dokument als das, dessen Vorschlag hier steht? Ohne Hauptfenster (kein
+        folder_manager) gibt es nichts zu vergleichen."""
+        if self.nr >= len(self.pfade) or getattr(self.app, "folder_manager", None) is None:
+            return False
+        return not begleitet.gleiches_dokument(self.pfade[self.nr], getattr(self.app, "current_preview_path", None))
+
+    def _pruefe_anzeige(self):
+        """Je Abfrage (100 ms): Weicht das Hauptfenster eine halbe Sekunde lang ab, steht die Warnung da - einen
+        kurzen Neuaufbau der Liste nach dem Ablegen übersteht sie still. Ein Hinweis nach „Ablegen“ bleibt 4 s."""
+        if self._beim_ablegen:           # Rückfrage nach dem Ablegen offen: das Dokument ist absichtlich schon weg
+            return
+        abweichend = self._weicht_ab()
+        # Kurz nach dem Weiterschalten war es kein Mensch (Peter 10.12.2026: nach dem Ablegen stand die erste Zeile der
+        # Liste im Hauptfenster) - einmal still zurückholen; eine spätere Abweichung (Klick in die Liste) warnt
+        if abweichend and not self._selbst_zurueck and time.time() - self._gezeigt_um < SELBST_ZURUECK_S:
+            self._selbst_zurueck = True
+            self._wieder_zeigen()
+            self._log("info", "Begleitet erfassen: Hauptfenster zeigte ein anderes Dokument - zurückgeholt")
+            return
+        self._abweichungen = self._abweichungen + 1 if abweichend else 0
+        sichtbar = bool(self.abweichung.winfo_manager())
+        if self._abweichungen >= ABWEICHUNG_AB and not sichtbar:
+            self.lbl_abweichung.config(text=self._abweichung_text())
+            self.abweichung.pack(fill=tk.X, padx=self._rand, pady=(0, 4), before=self.lbl_status)
+        elif sichtbar and not abweichend and time.time() >= self._hinweis_bis:
+            self.abweichung.pack_forget()
+
+    def _abweichung_text(self):
+        name = os.path.basename(self.pfade[self.nr])
+        if not os.path.exists(self.pfade[self.nr]):
+            return f"„{name}“ liegt nicht mehr an seinem Platz (verschoben oder gelöscht?) - „Überspringen“ geht weiter."
+        return (f"Achtung: Das Hauptfenster zeigt ein anderes Dokument. Der Vorschlag hier gilt für „{name}“ - "
+                "„Wieder zeigen“ holt es zurück.")
+
+    def _wieder_zeigen(self):
+        folder_manager = getattr(self.app, "folder_manager", None)
+        if folder_manager is not None and self.nr < len(self.pfade) and os.path.exists(self.pfade[self.nr]):
+            folder_manager.zeige_dokument(self.pfade[self.nr])
+
+    def _erst_wieder_zeigen(self):
+        """Vor dem Ablegen: Zeigt das Hauptfenster ein anderes Dokument, wird NICHT abgelegt - erst das richtige
+        gezeigt und um einen zweiten Blick gebeten. :return: True = nicht ablegen"""
+        if not self._weicht_ab():
+            return False
+        self._wieder_zeigen()
+        name = os.path.basename(self.pfade[self.nr])
+        self.lbl_abweichung.config(text=f"Nicht abgelegt: Das Hauptfenster zeigte ein anderes Dokument. Jetzt ist "
+                                        f"„{name}“ zu sehen - bitte kurz prüfen und noch einmal ablegen.")
+        if not self.abweichung.winfo_manager():
+            self.abweichung.pack(fill=tk.X, padx=self._rand, pady=(0, 4), before=self.lbl_status)
+        self._hinweis_bis = time.time() + 4
+        return True
+
     # ---------------------------------------------------------------- Helfer
+    def ist_verwerfbar(self):
+        """Durch (alle Dokumente gesehen): ein neuer Aufruf für einen anderen Ordner darf dieses Fenster ersetzen
+        (UIUtils.einzelfenster); mittendrin bleibt es stehen."""
+        return self.nr >= len(self.pfade)
+
     def _gelesen_voraus(self):
         return sum(1 for p in self.pfade[self.nr + 1:] if p in self.gelesen)
 
@@ -448,6 +557,7 @@ class BegleitetFenster(tk.Toplevel):
     def _abholen(self):
         if not self.winfo_exists():
             return
+        self._pruefe_anzeige()
         while True:
             try:
                 fn, args = self._postfach.get_nowait()
@@ -472,7 +582,7 @@ class BegleitetErfassenTool(BaseTool):
 
     @property
     def name(self) -> str:
-        return "Vollautomatik: Begleitet erfassen"
+        return _("Vollautomatik: Begleitet erfassen")
 
     @property
     def menu_group(self) -> str:
@@ -480,7 +590,7 @@ class BegleitetErfassenTool(BaseTool):
 
     @property
     def menu_label(self) -> str:
-        return "Begleitet erfassen (Posteingang)…"
+        return _("Begleitet erfassen (Posteingang)…")
 
     @property
     def absicht(self) -> str:
@@ -500,7 +610,24 @@ class BegleitetErfassenTool(BaseTool):
 
     @property
     def menu_hooks(self) -> list:
-        return ["main_menu"]
+        return ["main_menu", "folder_menu"]
+
+    # Rechtsklick im Ordnerbaum (Peter 08.12.2026): Posteingang, 0_Unsicher und jeder Ordner darin
+    ordner_label = "Begleitet erfassen…"
+    ordner_hilfe = ("Geht die Dokumente dieses Ordners (in 0_Unsicher samt Unterordnern) Dokument für Dokument durch: "
+                    "Vorschlag prüfen, korrigieren, mit Return ablegen. Nur im Posteingang und in 0_Unsicher.")
+
+    def ordner_moeglich(self, app, pfad):
+        """Nur Posteingang und 0_Unsicher (samt Unterordnern), und nur, wenn dort Dokumente liegen."""
+        return begleitet.ordner_erlaubt(app.master_folder, pfad) and bool(
+            begleitet.dokumente_im_ordner(app.master_folder, pfad))
+
+    def oeffne_ordner(self, app, pfad):
+        pfade = begleitet.dokumente_im_ordner(app.master_folder, pfad)
+        if not pfade:
+            return
+        ordner = None if begleitet.ist_posteingang(app.master_folder, pfad) else pfad
+        self.fenster = self.oeffne_fenster(lambda: BegleitetFenster(app, pfade, ordner), eingabe=pfade)
 
     @property
     def required_input(self) -> str:

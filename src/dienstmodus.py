@@ -21,12 +21,19 @@ Sperre über Rechnergrenzen (Schritt 4, posteingang_sperre.py): Beim Start Hinwe
 in den Daten-Ordner, jede Minute aufgefrischt (`dienst_ohne_bildschirm.Lebenszeichen`); überwacht schon ein KID auf einem anderen Rechner, startet der Dienst
 nicht. Beim Beenden verschwinden beide Dateien.
 
+Übergabe an die Oberfläche (Etappe 18 Teil 1, Peter 12.12.2026): Startet jemand KID über die Verknüpfung, während der
+Dienst läuft, setzt das neue KID das Übergabe-Signal der Sammlung (`einzelstart`); der Dienst sieht es binnen einer halben
+Sekunde, beendet sich wie mit „Dienst beenden“, und das neue KID öffnet die Oberfläche (`warte_auf_uebergabe`). Beim
+Schließen der Oberfläche startet main.py wieder den Dienst. Dasselbe vom Dienst aus: Knopf „Zur Standardansicht wechseln“
+im Statusfenster (`zur_oberflaeche`, neuer Prozess mit `--vom-dienst`).
+
 Nach der Anmeldung ist ein Netzlaufwerk oft noch nicht da: Ist die eingerichtete Sammlung nicht erreichbar, wartet der
 Dienst bis zu `WARTEN_S` Sekunden darauf (Peter 25.11.2026: „soll warten, zumindest eine Zeit lang“), mit einem kleinen
 Fenster auf dem Schirm. Erst danach meldet er einen Fehler.
 """
 
 import os
+from sprache import _, n_
 import queue
 import threading
 import time
@@ -37,6 +44,7 @@ from tkinter import messagebox, ttk
 import app_paths
 import auto_pilot
 import autostart
+import einzelstart
 import fehlerfaenger
 import ollama_client
 import posteingang_sperre
@@ -52,10 +60,14 @@ from folder_monitor import FolderMonitor
 from index_manager import IndexManager
 from ui_utils import UIUtils
 
-TITEL = "KID – Hintergrund-Automatik"
+TITEL = _("KID – Hintergrund-Automatik")
+# Fenstersuche in main.py: auch ein Dienst, der noch in der anderen Sprache gestartet wurde (Sprache gilt ab Neustart)
+TITEL_ALLE = (TITEL, "KID – Hintergrund-Automatik")
 SCHALTER = autostart.SCHALTER
 WARTEN_S = 600          # so lange auf eine nicht erreichbare Sammlung warten
 PRUEFEN_S = 5           # Pause zwischen zwei Versuchen
+UEBERGABE_PRUEFEN_MS = 500      # so oft schaut der Dienst nach dem Übergabe-Signal
+UEBERGABE_WARTEN_S = 120        # so lange wartet die Oberfläche höchstens, bis der Dienst die Sammlung freigibt
 
 
 def ist_dienststart(argv):
@@ -64,8 +76,43 @@ def ist_dienststart(argv):
 
 
 def wartezeit(argv):
-    """Sekunden, die der Start auf die Sammlung wartet: nur nach „Jetzt im Dienstmodus starten“, bis das alte KID zu ist."""
-    return 20 if autostart.NEUSTART in (argv or [])[1:] else 0
+    """Sekunden, die der Start auf die Sammlung wartet: nach „Jetzt im Dienstmodus starten“ bzw. „Zur Standardansicht
+    wechseln“, bis das alte KID zu ist."""
+    if autostart.NEUSTART in (argv or [])[1:]:
+        return 20
+    return UEBERGABE_WARTEN_S if vom_dienst(argv) else 0
+
+
+def vom_dienst(argv):
+    """True, wenn die Oberfläche aus dem Dienst heraus gestartet wurde (danach wieder in den Dienst)."""
+    return autostart.VOM_DIENST in (argv or [])[1:]
+
+
+def warte_auf_uebergabe(root, sammlung, sekunden=UEBERGABE_WARTEN_S):
+    """Verknüpfung bei laufendem Dienst (Etappe 18): kleines Fenster, bis der Dienst die Sammlung freigibt.
+    :return: True, wenn sie jetzt diesem KID gehört"""
+    fenster = tk.Toplevel(root)
+    fenster.withdraw()                        # unsichtbar aufbauen, dann zeigen (FALLSTRICKE #90)
+    fenster.title(TITEL)
+    rand = UIUtils.px(fenster, 16)
+    ttk.Label(fenster, text=_("KID übernimmt von der Hintergrund-Automatik …")).pack(anchor="w", padx=rand, pady=(rand, 4))
+    ttk.Label(fenster, text=_("Gleich öffnet sich das gewohnte Fenster. Nach dem Schließen legt KID wieder im "
+                              "Hintergrund ab."), foreground="gray40", wraplength=UIUtils.px(fenster, 420),
+              justify="left").pack(anchor="w", padx=rand, pady=(0, rand))
+    fenster.update_idletasks()
+    b, h = fenster.winfo_reqwidth(), fenster.winfo_reqheight()
+    fenster.geometry(f"+{max(0, (fenster.winfo_screenwidth() - b) // 2)}+{max(0, (fenster.winfo_screenheight() - h) // 2)}")
+    fenster.deiconify()
+    ende = time.monotonic() + sekunden
+    try:
+        while time.monotonic() < ende:
+            if einzelstart.belege(sammlung):
+                return True
+            root.update()
+            time.sleep(0.2)
+        return False
+    finally:
+        fenster.destroy()
 
 
 class WarteFenster(tk.Toplevel):
@@ -77,10 +124,10 @@ class WarteFenster(tk.Toplevel):
         self.title(TITEL)
         self.protocol("WM_DELETE_WINDOW", abbrechen)
         rand = UIUtils.px(self, 16)
-        ttk.Label(self, text="Warte auf die Dokumenten-Sammlung").pack(anchor="w", padx=rand, pady=(rand, 4))
+        ttk.Label(self, text=_("Warte auf die Dokumenten-Sammlung")).pack(anchor="w", padx=rand, pady=(rand, 4))
         self.lbl = ttk.Label(self, foreground="gray40", justify="left", wraplength=UIUtils.px(self, 420))
         self.lbl.pack(anchor="w", padx=rand)
-        ttk.Button(self, text="Abbrechen", command=abbrechen).pack(anchor="e", padx=rand, pady=rand)
+        ttk.Button(self, text=_("Abbrechen"), command=abbrechen).pack(anchor="e", padx=rand, pady=rand)
         self.zeige(WARTEN_S)
         self.update_idletasks()
         b, h = self.winfo_reqwidth(), self.winfo_reqheight()
@@ -95,8 +142,9 @@ class WarteFenster(tk.Toplevel):
 def warte_text(rest_s):
     """Ohne Ordnernamen - der Schirm steht offen."""
     minuten = max(1, -(-int(rest_s) // 60))
-    return ("Sie ist noch nicht erreichbar (Netzlaufwerk?). KID versucht es von selbst weiter, noch "
-            f"{'eine Minute' if minuten == 1 else f'{minuten} Minuten'}.")
+    return n_("Sie ist noch nicht erreichbar (Netzlaufwerk?). KID versucht es von selbst weiter, noch eine Minute.",
+              "Sie ist noch nicht erreichbar (Netzlaufwerk?). KID versucht es von selbst weiter, noch {n} Minuten.",
+              minuten).format(n=minuten)
 
 
 class DienstApp(Lebenszeichen):
@@ -124,15 +172,19 @@ class DienstApp(Lebenszeichen):
         self.auto_pilot_service = None
         self.warte_fenster = None
         self.gestartet = False
+        self.oberflaeche_danach = False      # „Zur Standardansicht wechseln“: main.py startet danach die Oberfläche
 
         if not self.master_folder:
-            messagebox.showerror(TITEL, "Es ist keine Dokumenten-Sammlung eingerichtet.\n\n"
-                                        "Bitte KID einmal normal starten und die Sammlung wählen, dann erneut im "
-                                        "Dienstmodus starten.")
+            messagebox.showerror(TITEL, _("Es ist keine Dokumenten-Sammlung eingerichtet.\n\n"
+                                          "Bitte KID einmal normal starten und die Sammlung wählen, dann erneut im "
+                                          "Dienstmodus starten."))
             root.destroy()
             return
         ui_theme.wende_an(root)      # dasselbe helle Design wie mit Oberfläche (Etappe 11) - vor dem ersten Fenster
         UIUtils.mindestgroesse_ueberall(root)        # B5: Mindestgröße wie mit Oberfläche
+        # Etappe 18: ein über die Verknüpfung gestartetes KID darf den Dienst ablösen - auch, solange er noch wartet
+        if einzelstart.dienst_signal_anlegen(self.master_folder):
+            root.after(UEBERGABE_PRUEFEN_MS, self._uebergabe_pruefen)
         if os.path.isdir(self.master_folder):
             self._starte()
         else:
@@ -166,14 +218,15 @@ class DienstApp(Lebenszeichen):
             except Exception:                 # main.py fängt nur den sofortigen Start ab - hier ginge der Fehler sonst verloren
                 text = traceback.format_exc()
                 pfad = fehlerfaenger.startfehler_sichern(text, app_paths.app_dir())
-                messagebox.showerror(TITEL, "Der Dienstmodus konnte nicht gestartet werden.\n\n"
-                                            f"{text.strip().splitlines()[-1]}" + (f"\n\n{pfad}" if pfad else ""))
+                messagebox.showerror(TITEL, _("Der Dienstmodus konnte nicht gestartet werden.") + "\n\n"
+                                     + text.strip().splitlines()[-1] + (f"\n\n{pfad}" if pfad else ""))
                 self.root.destroy()
         elif rest <= 0:
             self._warten_zu()
-            messagebox.showerror(TITEL, f"Die Dokumenten-Sammlung ist seit {WARTEN_S // 60} Minuten nicht erreichbar:\n"
-                                        f"{self.master_folder}\n\nDer Dienstmodus startet deshalb nicht. Bitte Netzlaufwerk "
-                                        "und Verbindung prüfen und KID erneut starten.")
+            messagebox.showerror(TITEL, _("Die Dokumenten-Sammlung ist seit {n} Minuten nicht erreichbar:\n{pfad}\n\n"
+                                          "Der Dienstmodus startet deshalb nicht. Bitte Netzlaufwerk und Verbindung "
+                                          "prüfen und KID erneut starten.").format(n=WARTEN_S // 60,
+                                                                                    pfad=self.master_folder))
             self.gestartet = False
             self.root.destroy()
         else:
@@ -206,8 +259,8 @@ class DienstApp(Lebenszeichen):
         if fremd:
             wer = posteingang_sperre.beschreibung(fremd)
             self.logger.warning(f"Dienstmodus nicht gestartet: Posteingang wird schon von KID auf {wer} überwacht.")
-            messagebox.showinfo(TITEL, f"Diesen Posteingang überwacht schon KID auf {wer}.\n\n"
-                                       "Der Dienstmodus startet deshalb hier nicht.")
+            messagebox.showinfo(TITEL, _("Diesen Posteingang überwacht schon KID auf {wer}.\n\n"
+                                         "Der Dienstmodus startet deshalb hier nicht.").format(wer=wer))
             root.destroy()
             return
         self.posteingang = auto_pilot.finde_posteingang(self.master_folder)
@@ -229,6 +282,28 @@ class DienstApp(Lebenszeichen):
         self.auto_pilot_service.start()               # öffnet auch das Statusfenster (vollautomatik_fenster)
         threading.Thread(target=self._lebenszeichen, name="Posteingang-Sperre", daemon=True).start()
         self.gestartet = True
+
+    # ---------------------------------------------------------------- Übergabe an die Oberfläche (Etappe 18)
+    def _uebergabe_pruefen(self):
+        """Zweimal je Sekunde: Will ein KID mit Oberfläche übernehmen, endet der Dienst wie mit „Dienst beenden“."""
+        if not einzelstart.dienst_soll_aufhoeren():
+            self.root.after(UEBERGABE_PRUEFEN_MS, self._uebergabe_pruefen)
+            return
+        if self.warte_fenster is not None:            # wartete noch auf die Sammlung: einfach aufhören
+            self._warten_abbrechen()
+            return
+        if self.auto_pilot_service is None:           # nicht (mehr) gestartet
+            self.root.quit()
+            return
+        auto_pilot.protokolliere(self.master_folder, "DIENST    übergibt an die Oberfläche (Verknüpfung)", self.logger)
+        self.beenden()
+
+    def zur_oberflaeche(self):
+        """Knopf „Zur Standardansicht wechseln“: Dienst beenden, danach startet main.py die Oberfläche (sie wartet auf die
+        Sammlung und startet beim Schließen wieder den Dienst)."""
+        self.oberflaeche_danach = True
+        auto_pilot.protokolliere(self.master_folder, "DIENST    wechselt zur Oberfläche (Knopf)", self.logger)
+        self.beenden()
 
     def _oeffne_log(self):
         if os.path.exists(self.logger.log_file):

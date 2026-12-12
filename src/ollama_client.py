@@ -8,6 +8,7 @@ funktioniert die App auch ganz ohne KI-Server, degradiert dieses Feature nur
 import json
 import logging
 import aktivitaet
+from sprache import _
 import re
 import base64
 import urllib.request
@@ -158,7 +159,7 @@ def _generate(payload, base_url, timeout):
     )
     # Aktivitätsanzeige: KI-Antworten dauern auf schwacher Hardware lange - die
     # Menüleiste zeigt "KI antwortet… (14 s)", auch aus Hintergrund-Threads (aktivitaet.py)
-    with aktivitaet.phase(f"KI antwortet ({payload.get('model', '')})…", nebensache=True):
+    with aktivitaet.phase(_("KI antwortet ({modell})…").format(modell=payload.get("model", "")), nebensache=True):
         try:
             with urllib.request.urlopen(req, timeout=wirksamer_timeout(timeout)) as resp:
                 return json.loads(resp.read().decode("utf-8"))
@@ -621,7 +622,7 @@ def waehle_ordner(image_bytes, ordner, base_url=DEFAULT_URL, model="clef-flash:9
     bild = base64.b64encode(image_bytes).decode("ascii")
     schluessel = list(fragen)
     antworten = {}
-    with aktivitaet.phase(f"KI wählt den Ordner ({model})…", nebensache=True):
+    with aktivitaet.phase(_("KI wählt den Ordner ({modell})…").format(modell=model), nebensache=True):
         # Mehr als ORDNERWAHL_MAX_FRAGEN nimmt der Server je Anfrage nicht (HTTP 400, Lauf1b 04.12.2026 mit 338
         # Ordnern). Die Wahrscheinlichkeit eines Ordners hängt etwas von den mitgefragten Ordnern und ihrer
         # Reihenfolge ab (bis 0,19, FALLSTRICKE #164) - die Liste ist sortiert, das Ergebnis also wiederholbar.

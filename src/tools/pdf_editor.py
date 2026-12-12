@@ -6,6 +6,7 @@ from pdf_handler import PDFHandler
 from tools.base_tool import BaseTool, ToolContext
 from ui_utils import UIUtils
 import ui_theme
+from sprache import _
 
 try:
     import fitz  # PyMuPDF
@@ -23,7 +24,7 @@ class PDFEditorTool(BaseTool):
         self.editor_window = None
 
     @property
-    def name(self) -> str: return "Mini-PDF-Editor"
+    def name(self) -> str: return _("Mini-PDF-Editor")
 
     @property
     def menu_group(self) -> str:
@@ -31,7 +32,7 @@ class PDFEditorTool(BaseTool):
 
     @property
     def menu_label(self) -> str:
-        return "Mini-PDF-Editor (Seiten drehen/löschen)…"
+        return _("Mini-PDF-Editor (Seiten drehen/löschen)…")
 
     @property
     def absicht(self) -> str:

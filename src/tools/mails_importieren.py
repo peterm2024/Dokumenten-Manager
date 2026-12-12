@@ -37,22 +37,23 @@ import mail_pst
 import mail_quellen
 import suchsyntax
 import vollautomatik_fenster
+from sprache import _, n_
 from tools.base_tool import BaseTool, ToolContext
 from ui_utils import Tooltip, UIUtils
 
 IMPORTIERT = "importiert"
-VON_HAND = "Datei oder Ordner von Hand wählen"
+VON_HAND = _("Datei oder Ordner von Hand wählen")
 KOPIE_MELDEN_ALLE = 16 * 1024 * 1024          # Bytes zwischen zwei Fortschrittsmeldungen beim Kopieren
 MAX_ZEILEN = 5000                             # mehr Zeilen machen die Liste träge; die Zahl der Treffer stimmt trotzdem
 HAKEN, OHNE_HAKEN = "☑", "☐"
 # Peter 18.11.2026: „erhalten“ statt „eingegangen“ (klang komisch) - im Fenster überall gleich
-RICHTUNGEN = ((None, "alle"), ("ein", "erhalten"), ("aus", "gesendet"))
-REITER = ("1. Woher?", "2. Suchen", "3. Übernehmen")
+RICHTUNGEN = ((None, _("alle")), ("ein", _("erhalten")), ("aus", _("gesendet")))
+REITER = (_("1. Woher?"), _("2. Suchen"), _("3. Übernehmen"))
 # Zeitraum im ersten Reiter (Peter 18.11.2026): Schnellwahl gleitend bis heute, füllt Von/Bis; "eigen" = von Hand
-SCHNELLWAHL = (("", "Alle"), ("woche", "Letzte Woche"), ("monat", "Letzter Monat"), ("quartal", "Letztes Quartal"),
-               ("halbjahr", "Letztes Halbjahr"), ("jahr", "Letztes Jahr"))
+SCHNELLWAHL = (("", _("Alle")), ("woche", _("Letzte Woche")), ("monat", _("Letzter Monat")),
+               ("quartal", _("Letztes Quartal")), ("halbjahr", _("Letztes Halbjahr")), ("jahr", _("Letztes Jahr")))
 EIGENER_ZEITRAUM = "eigen"
-PLATZHALTER_DATUM = "TT.MM.JJJJ"        # wie die Datumsfelder im Hauptfenster
+PLATZHALTER_DATUM = UIUtils.DATUM_PLATZHALTER        # wie die Datumsfelder im Hauptfenster
 ABHOLEN_SEKUNDEN = 0.05        # je Abholung aus dem Postfach, dann ist der Tk-Ereignis-Loop wieder dran (FALLSTRICKE #125)
 TEXT_BUENDEL_SEKUNDEN = 0.25   # Phase 2 schickt ihre Ergebnisse gebündelt, etwa viermal je Sekunde
 BALKEN_STIL = "Mail.Horizontal.TProgressbar"
@@ -65,7 +66,8 @@ TEXT_WECHSEL_SEKUNDEN = 0.001  # Wechseltakt der Rechenerlaubnis während Phase 
 
 def text_hinweis(n, gesamt):
     """Hinweis hinter der Trefferzahl, solange Phase 2 läuft - wird zweimal je Sekunde neu geschrieben."""
-    return f"Erst {100 * n // max(gesamt, 1)} % der Mailtexte sind durchsucht - weitere Treffer können dazukommen."
+    return _("Erst {anteil} % der Mailtexte sind durchsucht - weitere Treffer können dazukommen.").format(
+        anteil=100 * n // max(gesamt, 1))
 
 
 def warte_auf_vorrang(vorrang, halt):
@@ -95,50 +97,65 @@ def mit_vorrang(methode):
 
 def fortschritt_text(n, gesamt, sekunden):
     """„101 von 1702, noch ca. 16 min“; n = die Mail, die gerade dran ist. Die Restzeit erst nach einigen Mails."""
-    text = f"{n} von {gesamt}"
+    text = _("{n} von {gesamt}").format(n=n, gesamt=gesamt)
     if n <= 10 or not sekunden:
         return text
     rest = sekunden / (n - 1) * (gesamt - n + 1)
-    return f"{text}, noch ca. " + (f"{round(rest / 60)} min" if rest >= 60 else f"{max(1, int(rest))} s")
+    return _("{text}, noch ca. {zeit}").format(text=text, zeit=zeit_kurz(rest))
 
 
 def zeit_kurz(sekunden):
     """„31 s“ oder „16 min“."""
-    return f"{round(sekunden / 60)} min" if sekunden >= 60 else f"{max(1, int(sekunden))} s"
+    if sekunden >= 60:
+        return _("{n} min").format(n=round(sekunden / 60))
+    return _("{n} s").format(n=max(1, int(sekunden)))
 
 
 def stand_text(n, anteil, sekunden, gesamt=None, datei=""):
     """Fortschritt einer Phase des Einlesens (Peter 09.11.2026): „12400 Mails, Datei 2 von 5, noch ca. 40 s“ bzw.
     „3000 von 36000, noch ca. 5 min“. Die Restzeit erst, wenn sie sich schätzen lässt (ab 2 % und 2 s)."""
-    teile = [f"{n} Mails" if gesamt is None else f"{n} von {gesamt}"]
+    teile = [_("{n} Mails").format(n=n) if gesamt is None else _("{n} von {gesamt}").format(n=n, gesamt=gesamt)]
     if datei:
         teile.append(datei)
     if 0.02 <= anteil < 1 and sekunden >= 2:
-        teile.append("noch ca. " + zeit_kurz(sekunden * (1 - anteil) / anteil))
+        teile.append(_("noch ca. {zeit}").format(zeit=zeit_kurz(sekunden * (1 - anteil) / anteil)))
     return ", ".join(teile)
+
+
+def datei_text(lage):
+    """„Datei 2 von 5“ beim Einlesen eines Ordners mit mehreren Mail-Dateien, sonst leer."""
+    if lage.get("gesamt", 0) <= 1:
+        return ""
+    return _("Datei {nr} von {gesamt}").format(nr=lage["nr"], gesamt=lage["gesamt"])
 
 
 def fehlende_text(dateien):
     """Meldung, wenn Dateien eines Ordners nicht lesbar waren (F7): Die übrigen sind trotzdem eingelesen."""
-    liste = "\n".join(f"• {d}" for d in dateien[:10]) + (f"\n… und {len(dateien) - 10} weitere" if len(dateien) > 10 else "")
-    return (f"{len(dateien)} Datei(en) ließen sich nicht lesen und fehlen in der Liste:\n{liste}\n\nDie übrigen Mails "
-            "sind eingelesen. Ist eine .pst noch in Outlook geöffnet, Outlook schließen und neu einlesen.")
+    liste = "\n".join(f"• {d}" for d in dateien[:10])
+    if len(dateien) > 10:
+        liste += "\n" + _("… und {n} weitere").format(n=len(dateien) - 10)
+    return (n_("{n} Datei ließ sich nicht lesen und fehlt in der Liste:",
+               "{n} Dateien ließen sich nicht lesen und fehlen in der Liste:", len(dateien)).format(n=len(dateien))
+            + f"\n{liste}\n\n" + _("Die übrigen Mails sind eingelesen. Ist eine .pst noch in Outlook geöffnet, Outlook "
+                                   "schließen und neu einlesen."))
 
 
 def eigene_frage_text(funde, zeigen=12):
     """Rückfrage nach dem Einlesen: Absender aus den Ordnern „Gesendet“ als eigene Adressen übernehmen?"""
-    zeilen = [f"• {a} ({n} Mails)" for a, n in funde[:zeigen]]
+    zeilen = [f"• {a} (" + n_("{n} Mail", "{n} Mails", n).format(n=n) + ")" for a, n in funde[:zeigen]]
     if len(funde) > zeigen:
-        zeilen.append(f"… und {len(funde) - zeigen} weitere")
-    return ("In den gesendeten Mails stehen diese Absender, die noch nicht als eigene Adressen eingetragen sind:\n\n"
-            + "\n".join(zeilen) + "\n\nAls eigene Adressen übernehmen? Mails von dort gelten dann als gesendet.\n"
-            "(Nein: KID fragt nach diesen Adressen nicht wieder.)")
+        zeilen.append(_("… und {n} weitere").format(n=len(funde) - zeigen))
+    return (_("In den gesendeten Mails stehen diese Absender, die noch nicht als eigene Adressen eingetragen sind:")
+            + "\n\n" + "\n".join(zeilen) + "\n\n"
+            + _("Als eigene Adressen übernehmen? Mails von dort gelten dann als gesendet.\n"
+                "(Nein: KID fragt nach diesen Adressen nicht wieder.)"))
 
 
 def unlesbar_text(pfad):
     """Eine einzeln gewählte Mail-Datei ließ sich nicht öffnen (T20.26): verständlich statt der Rohmeldung von libpff."""
-    return (f"„{os.path.basename(pfad.rstrip(os.sep)) or pfad}“ ließ sich nicht lesen. Ist die Datei gerade in Outlook "
-            "geöffnet, Outlook schließen und erneut einlesen. Sonst ist sie beschädigt oder keine Mail-Datei.")
+    return _("„{datei}“ ließ sich nicht lesen. Ist die Datei gerade in Outlook geöffnet, Outlook schließen und erneut "
+             "einlesen. Sonst ist sie beschädigt oder keine Mail-Datei.").format(
+        datei=os.path.basename(pfad.rstrip(os.sep)) or pfad)
 
 
 def startordner(text):
@@ -176,25 +193,27 @@ def treffer_text(ergebnis, angezeigt, gesamt=None):
     n = len(ergebnis.treffer)
     newsletter = getattr(ergebnis, "newsletter", 0)
     if not n:
-        text = "Kein Treffer."
+        text = _("Kein Treffer.")
         if ergebnis.jahre:
-            text += f" Der Zeitraum {jahre_text(ergebnis.jahre)} kommt aus dem Suchtext."
+            text += " " + _("Der Zeitraum {jahre} kommt aus dem Suchtext.").format(jahre=jahre_text(ergebnis.jahre))
         if newsletter:
-            text += f" {newsletter} Newsletter sind ausgeblendet."
+            text += " " + n_("{n} Newsletter ist ausgeblendet.", "{n} Newsletter sind ausgeblendet.",
+                             newsletter).format(n=newsletter)
         return text
-    text = "1 Treffer" if n == 1 else f"{n} Treffer"
+    text = n_("{n} Treffer", "{n} Treffer", n).format(n=n)
     if gesamt:
-        text += f" unter {gesamt} Mails"
+        text += " " + _("unter {gesamt} Mails").format(gesamt=gesamt)
     if ergebnis.jahre:
-        text += f" (Zeitraum {jahre_text(ergebnis.jahre)} aus dem Suchtext)"
+        text += " " + _("(Zeitraum {jahre} aus dem Suchtext)").format(jahre=jahre_text(ergebnis.jahre))
     if ergebnis.schon_drin:
-        text += f", {ergebnis.schon_drin} schon in der Sammlung"
+        text += ", " + _("{n} schon in der Sammlung").format(n=ergebnis.schon_drin)
     if newsletter:
-        text += f", {newsletter} Newsletter ausgeblendet"
+        text += ", " + _("{n} Newsletter ausgeblendet").format(n=newsletter)
     if angezeigt < n:
-        text += f", die neuesten {angezeigt} stehen in der Liste"
+        text += ", " + _("die neuesten {n} stehen in der Liste").format(n=angezeigt)
     if ergebnis.varianten:
-        text += ". Auch gefunden als: " + ", ".join(f"{v} ({z})" for v, z in ergebnis.varianten.most_common(6))
+        text += ". " + _("Auch gefunden als:") + " " + ", ".join(
+            f"{v} ({z})" for v, z in ergebnis.varianten.most_common(6))
     return text
 
 
@@ -207,24 +226,33 @@ def kennzahlen(bestand):
     z = bestand.zahlen
     # Mit Zeitraum sind nicht alle gezählten Mails gelesen - „gelesen“ widersprach „außerhalb (nicht eingelesen)“
     # (Peter 18.11.2026: „insgesamt“)
-    teile = [f"{z['gesamt']} Mails " + ("insgesamt" if z["außerhalb des Zeitraums"] else "gelesen")]
-    for schluessel, text in (("ein", "erhalten"), ("aus", "gesendet"), ("doppelt", "doppelt"),
-                             ("schon importiert", "schon in der Sammlung"), ("unlesbar", "unlesbar"),
-                             ("außerhalb des Zeitraums", "außerhalb des Zeitraums (nicht eingelesen)"),
-                             (mail_import.DATEIEN_VOR_ZEITRAUM, "Datei(en) vor dem Zeitraum zuletzt geändert "
-                                                                "(nicht geöffnet)"),
-                             (mail_import.DATEI_NICHT_LESBAR, "Datei(en) nicht lesbar"),
-                             (mail_lesen.GELOESCHT, mail_lesen.GELOESCHT + " (übergangen)"),
-                             (mail_lesen.TEILWEISE, mail_lesen.TEILWEISE),
-                             (mail_lesen.ZAHL_FROM_IM_TEXT, "„From“-Zeilen im Mailtext (keine neue Mail)")):
+    # Die Schlüssel der Zahlen bleiben deutsch (mail_import zählt damit), übersetzt wird nur die Anzeige (E4)
+    teile = [(_("{n} Mails insgesamt") if z["außerhalb des Zeitraums"] else _("{n} Mails gelesen")).format(
+        n=z["gesamt"])]
+    for schluessel, vorlage in (
+            ("ein", lambda n: _("{n} erhalten")), ("aus", lambda n: _("{n} gesendet")),
+            ("doppelt", lambda n: _("{n} doppelt")), ("schon importiert", lambda n: _("{n} schon in der Sammlung")),
+            ("unlesbar", lambda n: _("{n} unlesbar")),
+            ("außerhalb des Zeitraums", lambda n: _("{n} außerhalb des Zeitraums (nicht eingelesen)")),
+            (mail_import.DATEIEN_VOR_ZEITRAUM, lambda n: n_("{n} Datei vor dem Zeitraum zuletzt geändert (nicht geöffnet)",
+                                                            "{n} Dateien vor dem Zeitraum zuletzt geändert (nicht geöffnet)", n)),
+            (mail_import.DATEI_NICHT_LESBAR, lambda n: n_("{n} Datei nicht lesbar", "{n} Dateien nicht lesbar", n)),
+            (mail_lesen.GELOESCHT, lambda n: _("{n} im Mail-Programm gelöscht (übergangen)")),
+            (mail_lesen.TEILWEISE, lambda n: _("{n} nur teilweise geladen")),
+            (mail_lesen.ZAHL_FROM_IM_TEXT, lambda n: _("{n} „From“-Zeilen im Mailtext (keine neue Mail)"))):
         if z[schluessel]:
-            teile.append(f"{z[schluessel]} {text}")
+            teile.append(vorlage(z[schluessel]).format(n=z[schluessel]))
     vorfilter = sum(v for k, v in z.items() if k.startswith("Vorfilter: "))
     if vorfilter:
-        teile.append(f"{vorfilter} ausgeblendet ("
-                     + ", ".join(f"{k[len('Vorfilter: '):]} {v}" for k, v in sorted(z.items()) if k.startswith("Vorfilter: "))
-                     + ")")
-    return ", ".join(teile) + ("  - ABGEBROCHEN" if z["abgebrochen"] else "")
+        arten = ", ".join(f"{VORFILTER_TEXTE.get(k[len('Vorfilter: '):], k[len('Vorfilter: '):])} {v}"
+                          for k, v in sorted(z.items()) if k.startswith("Vorfilter: "))
+        teile.append(_("{n} ausgeblendet ({arten})").format(n=vorfilter, arten=arten))
+    return ", ".join(teile) + ("  - " + _("ABGEBROCHEN") if z["abgebrochen"] else "")
+
+
+# Anzeige der Vorfilter-Gründe (mail_lesen.vorfilter); gezählt wird weiter mit dem deutschen Text
+VORFILTER_TEXTE = {"Spam- oder Papierkorb-Ordner": _("Spam- oder Papierkorb-Ordner"),
+                   mail_lesen.GRUND_ENTWURF: _("Entwürfe oder Vorlagen"), "Lesebestätigung": _("Lesebestätigung")}
 
 
 SEKUNDEN_JE_DOKUMENT = 15      # Vollautomatik, grobe Angabe wie im Fenster „Begleitet erfassen“
@@ -234,8 +262,10 @@ def dauer_text(sekunden):
     """„etwa 40 Minuten“, ab anderthalb Stunden in Stunden."""
     minuten = sekunden / 60
     if minuten < 1.5:
-        return "etwa eine Minute"
-    return f"etwa {round(minuten)} Minuten" if minuten < 90 else f"etwa {round(minuten / 60)} Stunden"
+        return _("etwa eine Minute")
+    if minuten < 90:
+        return _("etwa {n} Minuten").format(n=round(minuten))
+    return _("etwa {n} Stunden").format(n=round(minuten / 60))
 
 
 def uebernahme_text(v, ordner=None, anhaenge=True):
@@ -244,29 +274,43 @@ def uebernahme_text(v, ordner=None, anhaenge=True):
     :param ordner: gewähltes Ziel (relativ zur Sammlung) oder None = Posteingang mit Vollautomatik (Konzept F6)
     :param anhaenge: Haken „PDF-Anhänge als eigene Dokumente“"""
     if not v["mails"]:
-        return "Noch nichts angehakt. Suchen, dann die gewünschten Mails anhaken."
+        return _("Noch nichts angehakt. Suchen, dann die gewünschten Mails anhaken.")
     n_anh = v["anhaenge"] if anhaenge else 0
-    mails = "1 Mail" if v["mails"] == 1 else f"{v['mails']} Mails"
-    anh = "" if not n_anh else " und 1 PDF-Anhang" if n_anh == 1 else f" und {n_anh} PDF-Anhänge"
-    kommen = "kommt" if v["mails"] == 1 and not n_anh else "kommen"
+    wer = mails_und_anhaenge(v["mails"], n_anh)
+    einzeln = 1 if v["mails"] == 1 and not n_anh else 2         # „kommt“ oder „kommen“
     rest = ""
     if v["anhaenge"] and not anhaenge:
-        rest = (" Der PDF-Anhang bleibt" if v["anhaenge"] == 1 else f" Die {v['anhaenge']} PDF-Anhänge bleiben") + \
-            " nur in der Original-Mail im PDF."
+        rest = " " + n_("Der PDF-Anhang bleibt nur in der Original-Mail im PDF.",
+                        "Die {n} PDF-Anhänge bleiben nur in der Original-Mail im PDF.", v["anhaenge"]).format(
+            n=v["anhaenge"])
     if ordner:
-        return (f"{mails}{anh} {kommen} direkt in den Ordner „{ordner}“, ohne KI: Titel ist der Betreff, Datum und "
-                f"Absender stammen aus der Mail.{rest}")
+        return n_("{wer} kommt direkt in den Ordner „{ordner}“, ohne KI: Titel ist der Betreff, Datum und Absender "
+                  "stammen aus der Mail.",
+                  "{wer} kommen direkt in den Ordner „{ordner}“, ohne KI: Titel ist der Betreff, Datum und Absender "
+                  "stammen aus der Mail.", einzeln).format(wer=wer, ordner=ordner) + rest
     # Worte aus der Gegenprobe: „Sammelablage“, „Vollautomatik legt ab“ und „Posteingang“ hielt jeder für etwas anderes
-    teile = [f"{mails}{anh} {kommen} als PDF in die Sammlung.{rest}"]
+    teile = [n_("{wer} kommt als PDF in die Sammlung.", "{wer} kommen als PDF in die Sammlung.", einzeln).format(
+        wer=wer) + rest]
     if v["neue_ordner"]:
-        teile.append("Dafür entsteht etwa 1 neuer Ordner." if v["neue_ordner"] == 1
-                     else f"Dafür entstehen etwa {v['neue_ordner']} neue Ordner.")
+        teile.append(n_("Dafür entsteht etwa {n} neuer Ordner.", "Dafür entstehen etwa {n} neue Ordner.",
+                        v["neue_ordner"]).format(n=v["neue_ordner"]))
     if v["einzelne"]:
-        teile.append("1 einzelne Mail kommt in den Ordner „Einzelne Mails“." if v["einzelne"] == 1
-                     else f"{v['einzelne']} einzelne Mails kommen gemeinsam in den Ordner „Einzelne Mails“.")
+        teile.append(n_("{n} einzelne Mail kommt in den Ordner „Einzelne Mails“.",
+                        "{n} einzelne Mails kommen gemeinsam in den Ordner „Einzelne Mails“.", v["einzelne"]).format(
+            n=v["einzelne"]))
     dauer = dauer_text((v["mails"] + n_anh) * SEKUNDEN_JE_DOKUMENT)
-    teile.append(f"KID sortiert sie danach im Hintergrund ein, das dauert {dauer}. Den Stand siehst du oben rechts neben „Hilfe“.")
+    teile.append(_("KID sortiert sie danach im Hintergrund ein, das dauert {dauer}. Den Stand siehst du oben rechts "
+                   "neben „Hilfe“.").format(dauer=dauer))
     return " ".join(teile)
+
+
+def mails_und_anhaenge(mails, anhaenge):
+    """„3 Mails“ oder „3 Mails und 1 PDF-Anhang“ - ohne Anhänge ohne den zweiten Teil."""
+    text = n_("{n} Mail", "{n} Mails", mails).format(n=mails)
+    if not anhaenge:
+        return text
+    return _("{mails} und {anhaenge}").format(
+        mails=text, anhaenge=n_("{n} PDF-Anhang", "{n} PDF-Anhänge", anhaenge).format(n=anhaenge))
 
 
 def bekannt_pruefer(ordnerliste, gedaechtnis):
@@ -301,7 +345,7 @@ class MailImportFenster(tk.Toplevel):
         UIUtils.werkzeugfenster(self, app.root)      # über KID, nicht modal
         self.app = app
         self.master_folder = app.master_folder
-        self.title("Mails importieren")
+        self.title(_("Mails importieren"))
         self.journal = mail_import.Journal(self.master_folder)
         self.bestand = None
         self.bekannt = None
@@ -353,8 +397,8 @@ class MailImportFenster(tk.Toplevel):
 
         unten = ttk.Frame(inhalt)                    # Knopfleisten VOR dem dehnbaren Inhalt mit side=BOTTOM
         unten.pack(side=tk.BOTTOM, fill=tk.X, padx=rand, pady=(6, rand))
-        ttk.Button(unten, text="Schließen", command=self._schliessen).pack(side=tk.RIGHT)
-        self.btn_abbrechen = ttk.Button(unten, text="Abbrechen", command=self._abbrechen, state=tk.DISABLED)
+        ttk.Button(unten, text=_("Schließen"), command=self._schliessen).pack(side=tk.RIGHT)
+        self.btn_abbrechen = ttk.Button(unten, text=_("Abbrechen"), command=self._abbrechen, state=tk.DISABLED)
         self.btn_abbrechen.pack(side=tk.RIGHT, padx=6)
         self.fortschritt = ttk.Progressbar(unten, length=UIUtils.px(self, 220), mode="determinate", style=BALKEN_STIL)
         self.fortschritt.pack(side=tk.LEFT)
@@ -377,10 +421,10 @@ class MailImportFenster(tk.Toplevel):
     def _baue_schritt1(self, quelle):
         quelle.columnconfigure(1, weight=1)
         # Größte Sorge im Vortest: Sind die Mails danach weg? Darum oben und in normaler Schrift, nicht grau (E15)
-        ttk.Label(quelle, text="Deine Mails bleiben unberührt: KID liest nur und arbeitet aus einem Mail-Programm auf einer "
-                               "Kopie.", wraplength=UIUtils.px(self, 900), justify=tk.LEFT).grid(
+        ttk.Label(quelle, text=_("Deine Mails bleiben unberührt: KID liest nur und arbeitet aus einem Mail-Programm "
+                                 "auf einer Kopie."), wraplength=UIUtils.px(self, 900), justify=tk.LEFT).grid(
             row=0, column=0, columnspan=4, sticky="w", padx=6, pady=(2, 4))
-        ttk.Label(quelle, text="Mail-Programm:").grid(row=1, column=0, sticky="w", padx=6, pady=3)
+        ttk.Label(quelle, text=_("Mail-Programm:")).grid(row=1, column=0, sticky="w", padx=6, pady=3)
         self.var_programm = tk.StringVar(value=VON_HAND)
         self.cb_programm = ttk.Combobox(quelle, textvariable=self.var_programm, values=(VON_HAND,), state="readonly")
         self.cb_programm.grid(row=1, column=1, columnspan=3, sticky="ew", padx=(0, 6), pady=3)
@@ -391,26 +435,26 @@ class MailImportFenster(tk.Toplevel):
         self.rahmen_quellen = ttk.Frame(quelle)      # Häkchen, nur bei mehr als einem Konto oder einer Datei
         self.rahmen_quellen.grid(row=3, column=1, columnspan=3, sticky="ew", pady=(0, 3))
         self.rahmen_quellen.grid_remove()
-        lbl_hand = ttk.Label(quelle, text="Datei/Ordner:")
+        lbl_hand = ttk.Label(quelle, text=_("Datei/Ordner:"))
         lbl_hand.grid(row=4, column=0, sticky="w", padx=6, pady=3)
         self.ent_quelle = ttk.Entry(quelle)
         self.ent_quelle.grid(row=4, column=1, sticky="ew", pady=3)
-        btn_datei = ttk.Button(quelle, text="Datei…", command=self._datei_waehlen)
+        btn_datei = ttk.Button(quelle, text=_("Datei…"), command=self._datei_waehlen)
         btn_datei.grid(row=4, column=2, padx=(6, 0))
-        btn_ordner = ttk.Button(quelle, text="Ordner…", command=self._ordner_waehlen)
+        btn_ordner = ttk.Button(quelle, text=_("Ordner…"), command=self._ordner_waehlen)
         btn_ordner.grid(row=4, column=3, padx=6)
         self._zeile_von_hand = (lbl_hand, self.ent_quelle, btn_datei, btn_ordner)
-        lbl_eigene = ttk.Label(quelle, text="Eigene Adressen:")
+        lbl_eigene = ttk.Label(quelle, text=_("Eigene Adressen:"))
         lbl_eigene.grid(row=5, column=0, sticky="w", padx=6, pady=3)
         self.ent_eigene = ttk.Entry(quelle)
         self.ent_eigene.grid(row=5, column=1, columnspan=3, sticky="ew", padx=(0, 6), pady=3)
         self.ent_eigene.insert(0, ", ".join(self.journal.eigene))
-        erklaerung = ("Mit Komma getrennt, auch alte; „@beispiel.de“ steht für eine ganze Domain. Mails von dort gelten als "
-                      "gesendet, abgelegt werden sie beim Empfänger.")
+        erklaerung = _("Mit Komma getrennt, auch alte; „@beispiel.de“ steht für eine ganze Domain. Mails von dort gelten "
+                       "als gesendet, abgelegt werden sie beim Empfänger.")
         Tooltip(lbl_eigene, erklaerung)
         Tooltip(self.ent_eigene, erklaerung)
         self._baue_zeitraum(quelle, zeile=6)
-        self.btn_einlesen = ttk.Button(quelle, text="Mails einlesen", command=self._einlesen)
+        self.btn_einlesen = ttk.Button(quelle, text=_("Mails einlesen"), command=self._einlesen)
         self.btn_einlesen.grid(row=7, column=3, padx=6)
         # Peter 04.11. (T20.1): Quelle des letzten Laufs steht wieder da
         self.ent_quelle.insert(0, self.journal.zuletzt.get("quelle", ""))
@@ -418,14 +462,14 @@ class MailImportFenster(tk.Toplevel):
         self.rahmen_reste.grid(row=8, column=0, columnspan=4, sticky="ew", padx=6, pady=(0, 4))
         self.lbl_reste = ttk.Label(self.rahmen_reste)
         self.lbl_reste.pack(side=tk.LEFT)
-        ttk.Button(self.rahmen_reste, text="Kopie löschen", command=self._kopie_loeschen).pack(side=tk.LEFT, padx=8)
+        ttk.Button(self.rahmen_reste, text=_("Kopie löschen"), command=self._kopie_loeschen).pack(side=tk.LEFT, padx=8)
         self.rahmen_reste.grid_remove()
         # Peter 09.11.2026: der freie Platz zeigt, was beim Einlesen gerade passiert, zweimal je Sekunde
         self.rahmen_stand = ttk.Frame(quelle)
         self.rahmen_stand.grid(row=9, column=0, columnspan=4, sticky="ew", padx=6, pady=(10, 4))
         self.rahmen_stand.columnconfigure(2, weight=1)
         self.stand = {}
-        for zeile, (art, text) in enumerate((("liste", "Liste:"), ("text", "Text für die Suche:"))):
+        for zeile, (art, text) in enumerate((("liste", _("Liste:")), ("text", _("Text für die Suche:")))):
             ttk.Label(self.rahmen_stand, text=text).grid(row=zeile, column=0, sticky="w", pady=2)
             balken = ttk.Progressbar(self.rahmen_stand, length=UIUtils.px(self, 220), mode="determinate", maximum=100,
                                      style=BALKEN_STIL)
@@ -433,15 +477,15 @@ class MailImportFenster(tk.Toplevel):
             schrift = ttk.Label(self.rahmen_stand)
             schrift.grid(row=zeile, column=2, sticky="w", pady=2)
             self.stand[art] = (balken, schrift)
-        Tooltip(self.rahmen_stand, "Erst kommt die Liste aus Absender, Empfängern, Betreff und Datum - danach lässt sich "
-                                   "schon suchen. Den Text der Mails liest KID im Hintergrund nach; bis dahin findet "
-                                   "die Suche Wörter aus dem Text noch nicht überall.")
+        Tooltip(self.rahmen_stand, _("Erst kommt die Liste aus Absender, Empfängern, Betreff und Datum - danach lässt "
+                                     "sich schon suchen. Den Text der Mails liest KID im Hintergrund nach; bis dahin "
+                                     "findet die Suche Wörter aus dem Text noch nicht überall."))
         self.rahmen_stand.grid_remove()
 
     def _baue_zeitraum(self, quelle, zeile):
         """Zeitraum VOR dem Einlesen (Peter 18.11.2026): Mails außerhalb liest KID gar nicht erst ein. Schnellwahl
         gleitend bis heute, füllt Von/Bis; wer selbst tippt, wählt „eigen“ (kein Knopf markiert)."""
-        ttk.Label(quelle, text="Zeitraum:").grid(row=zeile, column=0, sticky="w", padx=6, pady=(6, 2))
+        ttk.Label(quelle, text=_("Zeitraum:")).grid(row=zeile, column=0, sticky="w", padx=6, pady=(6, 2))
         wahl = ttk.Frame(quelle)
         wahl.grid(row=zeile, column=1, columnspan=3, sticky="w", pady=(6, 2))
         self.var_zeitraum = tk.StringVar(value="")
@@ -450,13 +494,14 @@ class MailImportFenster(tk.Toplevel):
                             command=self._schnellwahl).pack(side=tk.LEFT, padx=(0, 12))
         felder = ttk.Frame(quelle)
         felder.grid(row=zeile + 1, column=1, columnspan=2, sticky="w", pady=3)
-        ttk.Label(felder, text="Von:").pack(side=tk.LEFT)
+        ttk.Label(felder, text=_("Von:")).pack(side=tk.LEFT)
         self.ent_ab = ttk.Entry(felder, width=11)
         self.ent_ab.pack(side=tk.LEFT, padx=(5, 10))
-        ttk.Label(felder, text="Bis:").pack(side=tk.LEFT)
+        ttk.Label(felder, text=_("Bis:")).pack(side=tk.LEFT)
         self.ent_bis = ttk.Entry(felder, width=11)
         self.ent_bis.pack(side=tk.LEFT, padx=5)
-        hinweis = "TT.MM.JJJJ, auch nur Jahr (2024) oder Monat (03.2024); leer = offen. Mails außerhalb liest KID nicht ein."
+        hinweis = _("TT.MM.JJJJ, auch nur Jahr (2024) oder Monat (03.2024); leer = offen. Mails außerhalb liest KID "
+                    "nicht ein.")
         for feld in (self.ent_ab, self.ent_bis):
             feld.bind("<FocusIn>", lambda _e, f=feld: UIUtils.clear_placeholder(f, PLATZHALTER_DATUM))
             feld.bind("<FocusOut>", lambda _e, f=feld: UIUtils.add_placeholder(f, PLATZHALTER_DATUM))
@@ -501,22 +546,22 @@ class MailImportFenster(tk.Toplevel):
     def _baue_schritt2(self, schritt):
         zeile = ttk.Frame(schritt)
         zeile.pack(fill=tk.X, padx=6, pady=(2, 3))
-        ttk.Label(zeile, text="Suche:").pack(side=tk.LEFT)
+        ttk.Label(zeile, text=_("Suche:")).pack(side=tk.LEFT)
         self.ent_suche = ttk.Entry(zeile)
         self.ent_suche.pack(side=tk.LEFT, fill=tk.X, expand=True, padx=6)
-        self.btn_suchen = ttk.Button(zeile, text="Suchen", command=self._suche)
+        self.btn_suchen = ttk.Button(zeile, text=_("Suchen"), command=self._suche)
         self.btn_suchen.pack(side=tk.LEFT)
-        Tooltip(self.ent_suche, "Sucht in Betreff, Absender, Empfängern, Text und Namen der Anhänge. Mehrere Wörter: alle "
-                                "müssen vorkommen. Ein Tippfehler je Wort wird verziehen, ab 9 Buchstaben zwei; "
-                                "\"in Anführungszeichen\" gilt genau. Eine Jahreszahl wie 2024 gilt als Zeitraum "
-                                "innerhalb der eingelesenen Mails.")
+        Tooltip(self.ent_suche, _("Sucht in Betreff, Absender, Empfängern, Text und Namen der Anhänge. Mehrere Wörter: "
+                                  "alle müssen vorkommen. Ein Tippfehler je Wort wird verziehen, ab 9 Buchstaben zwei; "
+                                  "\"in Anführungszeichen\" gilt genau. Eine Jahreszahl wie 2024 gilt als Zeitraum "
+                                  "innerhalb der eingelesenen Mails."))
         filter_ = ttk.Frame(schritt)
         filter_.pack(fill=tk.X, padx=6, pady=3)
         # Der Zeitraum steht seit 18.11.2026 im ersten Reiter und wirkt schon beim Einlesen
-        ttk.Label(filter_, text="Von/An:").pack(side=tk.LEFT)
+        ttk.Label(filter_, text=_("Von/An:")).pack(side=tk.LEFT)
         self.ent_von_an = ttk.Entry(filter_, width=22)
         self.ent_von_an.pack(side=tk.LEFT, padx=4)
-        Tooltip(self.ent_von_an, "Name oder Adresse von Absender oder Empfänger, zum Beispiel „vivafone“")
+        Tooltip(self.ent_von_an, _("Name oder Adresse von Absender oder Empfänger, zum Beispiel „vivafone“"))
         self.var_richtung = tk.StringVar(value="")
         for wert, text in RICHTUNGEN:
             ttk.Radiobutton(filter_, text=text, value=wert or "", variable=self.var_richtung,
@@ -524,31 +569,31 @@ class MailImportFenster(tk.Toplevel):
         haken = ttk.Frame(schritt)
         haken.pack(fill=tk.X, padx=6, pady=(0, 3))
         self.var_anhang = tk.BooleanVar(value=False)
-        ttk.Checkbutton(haken, text="nur mit Anhang", variable=self.var_anhang, command=self._suche).pack(side=tk.LEFT)
+        ttk.Checkbutton(haken, text=_("nur mit Anhang"), variable=self.var_anhang, command=self._suche).pack(side=tk.LEFT)
         self.var_vorfilter = tk.BooleanVar(value=False)
-        chk = ttk.Checkbutton(haken, text="auch Spam, Papierkorb und Entwürfe", variable=self.var_vorfilter,
+        chk = ttk.Checkbutton(haken, text=_("auch Spam, Papierkorb und Entwürfe"), variable=self.var_vorfilter,
                               command=self._suche)
         chk.pack(side=tk.LEFT, padx=12)
-        Tooltip(chk, "Diese Mails sind sonst ausgeblendet, ebenso Lesebestätigungen.")
+        Tooltip(chk, _("Diese Mails sind sonst ausgeblendet, ebenso Lesebestätigungen."))
         self.var_newsletter = tk.BooleanVar(value=False)       # Peter 12.11.2026: standardmäßig eingeblendet
-        chk = ttk.Checkbutton(haken, text="Newsletter ausblenden", variable=self.var_newsletter, command=self._suche)
+        chk = ttk.Checkbutton(haken, text=_("Newsletter ausblenden"), variable=self.var_newsletter, command=self._suche)
         chk.pack(side=tk.LEFT)
-        Tooltip(chk, "Erkannt am Abmeldelink im Mailkopf, an Absendern wie newsletter@… oder …@news… und am Wort "
-                     "„Newsletter“ im Betreff; dazu, was per Rechtsklick als Newsletter gilt. Achtung: Auch Shops "
-                     "schicken Rechnungen mit Abmeldelink.")
+        Tooltip(chk, _("Erkannt am Abmeldelink im Mailkopf, an Absendern wie newsletter@… oder …@news… und am Wort "
+                       "„Newsletter“ im Betreff; dazu, was per Rechtsklick als Newsletter gilt. Achtung: Auch Shops "
+                       "schicken Rechnungen mit Abmeldelink."))
         for feld in (self.ent_suche, self.ent_von_an):
             feld.bind("<Return>", lambda _e: self._suche())
 
         kopf = ttk.Frame(schritt)
         kopf.pack(fill=tk.X, padx=6, pady=(4, 2))
-        ttk.Button(kopf, text="Keine", command=self._keine).pack(side=tk.RIGHT)
-        ttk.Button(kopf, text="Alle anhaken", command=self._alle_anhaken).pack(side=tk.RIGHT, padx=6)
+        ttk.Button(kopf, text=_("Keine"), command=self._keine).pack(side=tk.RIGHT)
+        ttk.Button(kopf, text=_("Alle anhaken"), command=self._alle_anhaken).pack(side=tk.RIGHT, padx=6)
         self.lbl_treffer = ttk.Label(kopf, wraplength=UIUtils.px(self, 720), justify=tk.LEFT)
         self.lbl_treffer.pack(side=tk.LEFT, fill=tk.X, expand=True)
 
         weiter = ttk.Frame(schritt)
         weiter.pack(side=tk.BOTTOM, fill=tk.X, padx=6)
-        self.btn_weiter = ttk.Button(weiter, text=f"Weiter zu „{REITER[2]}“", command=lambda: self.reiter.select(2))
+        self.btn_weiter = ttk.Button(weiter, text=_("Weiter zu „{reiter}“").format(reiter=REITER[2]), command=lambda: self.reiter.select(2))
         self.btn_weiter.pack(side=tk.RIGHT)
         self.txt_vorschau = tk.Text(schritt, height=6, wrap="word", relief=tk.FLAT, padx=6, pady=4,
                                     background=self.cget("background"))
@@ -556,15 +601,16 @@ class MailImportFenster(tk.Toplevel):
         self.txt_vorschau.tag_configure("kopf", foreground="gray30")
         self.txt_vorschau.config(state=tk.DISABLED)
         ttk.Label(schritt, foreground="gray40",
-                  text="Klick auf das Kästchen oder Leertaste: anhaken. Graue Zeilen sind schon in der Sammlung, "
-                       "Rechtsklick nimmt sie wieder heraus. ≈ = nur über eine ähnliche Schreibweise gefunden.").pack(
+                  text=_("Klick auf das Kästchen oder Leertaste: anhaken. Graue Zeilen sind schon in der Sammlung, "
+                         "Rechtsklick nimmt sie wieder heraus. ≈ = nur über eine ähnliche Schreibweise gefunden.")).pack(
             side=tk.BOTTOM, anchor="w", padx=6, pady=(4, 0))
         liste = ttk.Frame(schritt)
         liste.pack(fill=tk.BOTH, expand=True, padx=6)
         spalten = ("haken", "datum", "richtung", "gegenueber", "betreff", "anhaenge", "hinweis")
         self.tree_m = ttk.Treeview(liste, columns=spalten, show="headings", selectmode="extended")
-        for s, text, breite in (("haken", "", 34), ("datum", "Datum", 90), ("richtung", "", 30),
-                                ("gegenueber", "Von/An", 200), ("betreff", "Betreff", 300), ("anhaenge", "Anh.", 45),
+        for s, text, breite in (("haken", "", 34), ("datum", _("Datum"), 90), ("richtung", "", 30),
+                                ("gegenueber", _("Von/An"), 200), ("betreff", _("Betreff"), 300),
+                                ("anhaenge", _("Anh."), 45),
                                 ("hinweis", "", 150)):
             self.tree_m.heading(s, text=text)
             self.tree_m.column(s, width=UIUtils.px(self, breite), stretch=s in ("betreff", "gegenueber"),
@@ -585,27 +631,27 @@ class MailImportFenster(tk.Toplevel):
         """Ziel nach Konzept F6: Posteingang mit Vollautomatik (Vorgabe) oder direkt in einen Ordner, ohne KI."""
         schritt.columnconfigure(2, weight=1)
         self.var_ziel = tk.StringVar(value="posteingang")
-        ttk.Label(schritt, text="Ziel:").grid(row=0, column=0, sticky="w", padx=6, pady=(2, 0))
-        ttk.Radiobutton(schritt, text="Posteingang, die Vollautomatik legt ab", value="posteingang",
+        ttk.Label(schritt, text=_("Ziel:")).grid(row=0, column=0, sticky="w", padx=6, pady=(2, 0))
+        ttk.Radiobutton(schritt, text=_("Posteingang, die Vollautomatik legt ab"), value="posteingang",
                         variable=self.var_ziel, command=self._summe).grid(row=0, column=1, columnspan=2, sticky="w")
-        ttk.Radiobutton(schritt, text="direkt in den Ordner", value="ordner", variable=self.var_ziel,
+        ttk.Radiobutton(schritt, text=_("direkt in den Ordner"), value="ordner", variable=self.var_ziel,
                         command=self._ziel_ordner_gewaehlt).grid(row=1, column=1, sticky="w")
         self.var_ordner = tk.StringVar()
         self.cb_ordner = ttk.Combobox(schritt, textvariable=self.var_ordner, values=self._ordner, height=20)
         self.cb_ordner.grid(row=1, column=2, sticky="ew", padx=(4, 6), pady=2)
         self.cb_ordner.bind("<<ComboboxSelected>>", lambda _e: self._ziel_ordner_gewaehlt())
         self.cb_ordner.bind("<KeyRelease>", self._ordner_getippt)
-        Tooltip(self.cb_ordner, "Tippen filtert die Liste. Ohne KI: Titel ist der Betreff, Datum und Absender stammen "
-                                "aus der Mail, der Dateiname wird „Datum_Betreff.pdf“.")
+        Tooltip(self.cb_ordner, _("Tippen filtert die Liste. Ohne KI: Titel ist der Betreff, Datum und Absender "
+                                  "stammen aus der Mail, der Dateiname wird „Datum_Betreff.pdf“."))
         self.var_anhaenge = tk.BooleanVar(value=True)
-        chk = ttk.Checkbutton(schritt, text="PDF-Anhänge als eigene Dokumente", variable=self.var_anhaenge,
+        chk = ttk.Checkbutton(schritt, text=_("PDF-Anhänge als eigene Dokumente"), variable=self.var_anhaenge,
                               command=self._summe)
         chk.grid(row=0, column=2, sticky="e", padx=6, pady=(2, 0))  # neben dem Ziel: spart eine Zeile
-        Tooltip(chk, "Dann findet die Dokumentsuche auch den Text einer Rechnung im Anhang. Ohne Haken steckt der "
-                     "Anhang nur in der Original-Mail, die jedes Mail-PDF eingebettet trägt.")
+        Tooltip(chk, _("Dann findet die Dokumentsuche auch den Text einer Rechnung im Anhang. Ohne Haken steckt der "
+                       "Anhang nur in der Original-Mail, die jedes Mail-PDF eingebettet trägt."))
         unten = ttk.Frame(schritt)
         unten.grid(row=2, column=0, columnspan=3, sticky="ew")
-        self.btn_import = ttk.Button(unten, text="Übernehmen", command=self._importieren, state=tk.DISABLED)
+        self.btn_import = ttk.Button(unten, text=_("Übernehmen"), command=self._importieren, state=tk.DISABLED)
         self.btn_import.pack(side=tk.RIGHT, padx=6, pady=(2, 6))
         self.lbl_summe = ttk.Label(unten, wraplength=UIUtils.px(self, 720), justify=tk.LEFT)
         self.lbl_summe.pack(side=tk.LEFT, fill=tk.X, expand=True, padx=6, pady=(2, 6))
@@ -665,7 +711,7 @@ class MailImportFenster(tk.Toplevel):
             self.haken.append((q, tk.BooleanVar(value=True)))
         if len(self.haken) > 1:
             for i, (q, var) in enumerate(self.haken):
-                ttk.Checkbutton(self.rahmen_quellen, text=f"{q.name} ({mail_quellen.groesse_text(q.groesse)})",
+                ttk.Checkbutton(self.rahmen_quellen, text=q.name + " (" + mail_quellen.groesse_text(q.groesse) + ")",
                                 variable=var, command=self._adressen_vorschlagen).grid(row=i // 3, column=i % 3, sticky="w",
                                                                                       padx=(0, 16))
             self.rahmen_quellen.grid()
@@ -673,15 +719,17 @@ class MailImportFenster(tk.Toplevel):
             self.rahmen_quellen.grid_remove()
         hinweis = ""
         if programm is None and not self.programme:
-            hinweis = "Kein Mail-Programm gefunden. Eine Mail-Datei oder einen Ordner lässt sich von Hand wählen."
+            hinweis = _("Kein Mail-Programm gefunden. Eine Mail-Datei oder ein Ordner lässt sich von Hand wählen.")
         elif programm is not None and programm.erklaerung:
             hinweis = programm.erklaerung
         elif programm is not None:
             nur_online = sum(q.nur_online for q in programm.quellen)
             if nur_online:
-                hinweis = (f"{nur_online} Ordner {'liegt' if nur_online == 1 else 'liegen'} nur auf dem Server und "
-                           f"{'wird' if nur_online == 1 else 'werden'} nicht gelesen. In Thunderbird lässt "
-                           "sich das je Konto unter „Synchronisation & Speicherplatz“ ändern.")
+                hinweis = n_("{n} Ordner liegt nur auf dem Server und wird nicht gelesen. In Thunderbird lässt sich das "
+                             "je Konto unter „Synchronisation & Speicherplatz“ ändern.",
+                             "{n} Ordner liegen nur auf dem Server und werden nicht gelesen. In Thunderbird lässt sich "
+                             "das je Konto unter „Synchronisation & Speicherplatz“ ändern.", nur_online).format(
+                    n=nur_online)
         self.lbl_programm.config(text=hinweis)
         self.lbl_programm.grid() if hinweis else self.lbl_programm.grid_remove()
         self._adressen_vorschlagen()
@@ -697,8 +745,8 @@ class MailImportFenster(tk.Toplevel):
     def _zeige_reste(self):
         """Reste eines abgebrochenen Laufs melden: Die Kopie enthält private Mails und soll nicht vergessen liegen."""
         if mail_quellen.ist_kopie(self.kopie_ziel):
-            self.lbl_reste.config(text="Von einem früheren Lauf liegt noch eine Kopie der Mail-Dateien "
-                                       f"({mail_quellen.groesse_text(mail_quellen.kopie_groesse(self.kopie_ziel))}).")
+            self.lbl_reste.config(text=_("Von einem früheren Lauf liegt noch eine Kopie der Mail-Dateien ({groesse}).").format(
+                groesse=mail_quellen.groesse_text(mail_quellen.kopie_groesse(self.kopie_ziel))))
             self.rahmen_reste.grid()
         else:
             self.rahmen_reste.grid_remove()
@@ -709,17 +757,18 @@ class MailImportFenster(tk.Toplevel):
         self._texte_stoppen(warten=True)             # sonst ist eine Datei der Kopie noch offen
         if self.bestand is not None and mail_import.quelle_art(self.bestand.quelle) == "kopie":
             self._setze_bestand(None)
-            self.lbl_zahlen.config(text="Die Kopie ist gelöscht. Zum Weiterarbeiten wieder „Mails einlesen“.")
+            self.lbl_zahlen.config(text=_("Die Kopie ist gelöscht. Zum Weiterarbeiten wieder „Mails einlesen“."))
         if not mail_quellen.loesche_kopie(self.kopie_ziel):
-            mb.showwarning("Mails importieren", f"Die Kopie ließ sich nicht ganz löschen:\n{self.kopie_ziel}", parent=self)
+            mb.showwarning(_("Mails importieren"), _("Die Kopie ließ sich nicht ganz löschen:") + f"\n{self.kopie_ziel}",
+                           parent=self)
         self._zeige_reste()
 
     def _frage_kopie_loeschen(self, anlass):
         """E10: nach Rückfrage mit vorgewähltem Ja. :return: True, wenn sie weg ist oder gar nicht da war"""
         if not mail_quellen.ist_kopie(self.kopie_ziel):
             return True
-        if not mb.askyesno("Mails importieren", f"{anlass}\n\nDie Kopie der Mail-Dateien enthält private Mails. Jetzt "
-                           "löschen? Beim nächsten Einlesen wird neu aus dem Mail-Programm kopiert.", parent=self):
+        if not mb.askyesno(_("Mails importieren"), f"{anlass}\n\n" + _("Die Kopie der Mail-Dateien enthält private Mails. "
+                           "Jetzt löschen? Beim nächsten Einlesen wird neu aus dem Mail-Programm kopiert."), parent=self):
             self._zeige_reste()
             return False
         self._kopie_loeschen()
@@ -732,34 +781,37 @@ class MailImportFenster(tk.Toplevel):
 
     def _zeige_kopie(self, n, gesamt):
         self.fortschritt.config(maximum=max(gesamt, 1), value=n)
-        self.lbl_fortschritt.config(text=f"Kopie: {mail_quellen.groesse_text(n)} von {mail_quellen.groesse_text(gesamt)}")
+        self.lbl_fortschritt.config(text=_("Kopie: {n} von {gesamt}").format(n=mail_quellen.groesse_text(n),
+                                                                             gesamt=mail_quellen.groesse_text(gesamt)))
 
     def _kopie_problem(self, fehler):
         """Gesperrt oder zu wenig Platz: Nichts wird erzwungen, der Nutzer entscheidet (E9, E11)."""
         self.lbl_zahlen.config(text="")
         if isinstance(fehler, mail_quellen.Gesperrt):
-            if mb.askretrycancel("Mails importieren", f"{fehler.programm} sperrt seine Mail-Datei, solange es läuft.\n\n"
-                                 f"Bitte {fehler.programm} schließen und noch einmal versuchen.", parent=self):
+            if mb.askretrycancel(_("Mails importieren"), _("{programm} sperrt seine Mail-Datei, solange es läuft.\n\n"
+                                 "Bitte {programm} schließen und noch einmal versuchen.").format(programm=fehler.programm),
+                                 parent=self):
                 self._einlesen()
             return
-        if mb.askokcancel("Mails importieren", f"{fehler}\n\nBitte einen Ordner mit genug Platz wählen, zum Beispiel auf "
-                          "einem anderen Laufwerk. Die Kopie wird dort nach dem Import wieder gelöscht.", parent=self):
-            ordner = filedialog.askdirectory(parent=self, title="Ordner für die Kopie der Mail-Dateien wählen")
+        if mb.askokcancel(_("Mails importieren"), f"{fehler}\n\n" + _("Bitte einen Ordner mit genug Platz wählen, zum "
+                          "Beispiel auf einem anderen Laufwerk. Die Kopie wird dort nach dem Import wieder gelöscht."),
+                          parent=self):
+            ordner = filedialog.askdirectory(parent=self, title=_("Ordner für die Kopie der Mail-Dateien wählen"))
             if ordner:
                 self.kopie_ziel = os.path.join(os.path.normpath(ordner), mail_quellen.KOPIE_UNTERORDNER)
                 self._einlesen()
 
     # ---------------------------------------------------------------- Quelle
     def _datei_waehlen(self):
-        pfad = filedialog.askopenfilename(parent=self, title="Mail-Datei wählen",
+        pfad = filedialog.askopenfilename(parent=self, title=_("Mail-Datei wählen"),
                                           initialdir=startordner(self.ent_quelle.get()), filetypes=[
-            ("Mail-Dateien", "*.pst *.ost *.eml *.mbox *.mbx"), ("Alle Dateien (z.B. mbox ohne Endung)", "*.*")])
+            (_("Mail-Dateien"), "*.pst *.ost *.eml *.mbox *.mbx"), (_("Alle Dateien (z.B. mbox ohne Endung)"), "*.*")])
         if pfad:
             self.ent_quelle.delete(0, tk.END)
             self.ent_quelle.insert(0, os.path.normpath(pfad))
 
     def _ordner_waehlen(self):
-        pfad = filedialog.askdirectory(parent=self, title="Ordner mit Mail-Dateien wählen",
+        pfad = filedialog.askdirectory(parent=self, title=_("Ordner mit Mail-Dateien wählen"),
                                        initialdir=startordner(self.ent_quelle.get()))
         if pfad:
             self.ent_quelle.delete(0, tk.END)
@@ -768,7 +820,7 @@ class MailImportFenster(tk.Toplevel):
     def _abbrechen(self):
         """Die laufende Mail wird noch fertig - der Knopf sagt das, sonst wirkt er tot."""
         self._abbruch.set()
-        self.btn_abbrechen.config(text="Bricht ab…", state=tk.DISABLED)
+        self.btn_abbrechen.config(text=_("Bricht ab…"), state=tk.DISABLED)
 
     def _merke_zuletzt(self, **werte):
         """Quelle und Zeitraum für das nächste Öffnen (T20.1, Konzept F10); den Suchtext nicht. Die Schnellwahl wird
@@ -784,40 +836,43 @@ class MailImportFenster(tk.Toplevel):
         if programm is None:
             quelle = self.ent_quelle.get().strip()
             if not quelle or not os.path.exists(quelle):
-                mb.showwarning("Mails importieren", "Bitte eine vorhandene Datei oder einen Ordner wählen.", parent=self)
+                mb.showwarning(_("Mails importieren"), _("Bitte eine vorhandene Datei oder einen Ordner wählen."),
+                               parent=self)
                 return
             art = mail_import.quelle_art(quelle)
             if art is None:
-                mb.showwarning("Mails importieren", "Das ist keine bekannte Mail-Datei (.pst, .ost, mbox, .eml) und kein "
-                                                    "Ordner.", parent=self)
+                mb.showwarning(_("Mails importieren"), _("Das ist keine bekannte Mail-Datei (.pst, .ost, mbox, .eml) und "
+                                                         "kein Ordner."), parent=self)
                 return
         else:
             if not programm.quellen:
-                mb.showinfo("Mails importieren", programm.erklaerung, parent=self)
+                mb.showinfo(_("Mails importieren"), programm.erklaerung, parent=self)
                 return
             quellen = [q for q, var in self.haken if var.get()]
             if not quellen:
-                mb.showwarning("Mails importieren", "Bitte mindestens ein Konto oder eine Datei ankreuzen.", parent=self)
+                mb.showwarning(_("Mails importieren"), _("Bitte mindestens ein Konto oder eine Datei ankreuzen."),
+                               parent=self)
                 return
             quelle = self.kopie_ziel
             art = "pst" if programm.name == mail_quellen.OUTLOOK else "kopie"
         if art == "pst" and not mail_pst.verfuegbar():
-            mb.showerror("Mails importieren", "Zum Lesen von .pst/.ost-Dateien fehlt in dieser Version das Paket "
-                                              "libpff-python.", parent=self)
+            mb.showerror(_("Mails importieren"), _("Zum Lesen von .pst/.ost-Dateien fehlt in dieser Version das Paket "
+                                                   "libpff-python."), parent=self)
             return
         try:
             ab, bis = zeitraum_aus_feldern(self._feldtext(self.ent_ab), self._feldtext(self.ent_bis))
         except ValueError as e:
-            mb.showwarning("Mails importieren", f"„{e}“ ist kein Datum. Zeitraum bitte als TT.MM.JJJJ, als Jahr (2024) "
-                                                "oder Monat (03.2024), oder leer lassen.", parent=self)
+            mb.showwarning(_("Mails importieren"), _("„{eingabe}“ ist kein Datum. Zeitraum bitte als TT.MM.JJJJ, als Jahr "
+                                                     "(2024) oder Monat (03.2024), oder leer lassen.").format(eingabe=e),
+                           parent=self)
             return
         if ab and bis and ab > bis:
-            mb.showwarning("Mails importieren", "„Von“ liegt nach „Bis“.", parent=self)
+            mb.showwarning(_("Mails importieren"), _("„Von“ liegt nach „Bis“."), parent=self)
             return
         eigene = eigene_aus_text(self.ent_eigene.get())
-        if not eigene and not mb.askyesno("Mails importieren", "Noch keine eigenen Adressen eingetragen. KID schlägt "
-                                          "nach dem Einlesen die Absender aus den gesendeten Mails vor. Ohne eigene "
-                                          "Adressen gelten alle Mails als erhalten.\n\nEinlesen?", parent=self):
+        if not eigene and not mb.askyesno(_("Mails importieren"), _("Noch keine eigenen Adressen eingetragen. KID "
+                                          "schlägt nach dem Einlesen die Absender aus den gesendeten Mails vor. Ohne "
+                                          "eigene Adressen gelten alle Mails als erhalten.\n\nEinlesen?"), parent=self):
             return
         self.journal.eigene = eigene
         self.journal.zuletzt = {}
@@ -828,7 +883,7 @@ class MailImportFenster(tk.Toplevel):
         try:
             self.journal.speichere()
         except OSError as e:
-            mb.showerror("Mails importieren", f"Das Journal ließ sich nicht speichern:\n{e}", parent=self)
+            mb.showerror(_("Mails importieren"), _("Das Journal ließ sich nicht speichern:") + f"\n{e}", parent=self)
             return
         ordnerliste = auto_pilot.sammle_ordnerliste(self.master_folder)
         self._ordner = ordnerliste                   # seit dem Öffnen angelegte Ordner stehen so auch zur Wahl
@@ -837,20 +892,20 @@ class MailImportFenster(tk.Toplevel):
         p1 = self._phase1 = {"lage": {}, "beginn": time.monotonic(), "ende": None}
         self._phase2 = None
         self.rahmen_stand.grid()
-        self.lbl_zahlen.config(text="Lese die Liste…")
+        self.lbl_zahlen.config(text=_("Lese die Liste…"))
         self.rahmen_reste.grid_remove()
         self._kopie_gemeldet = 0
 
         def arbeit():
             if quellen is not None and not mail_quellen.kopie_passt(quelle, quellen):
-                self._nach_tk(self._zeige_text, "Kopiere die Mail-Dateien, die Originale bleiben unberührt…")
+                self._nach_tk(self._zeige_text, _("Kopiere die Mail-Dateien, die Originale bleiben unberührt…"))
                 try:
                     if not mail_quellen.kopiere(quellen, quelle, abbrechen=self._abbruch.is_set,
                                                 fortschritt=self._melde_kopie):
                         return None
                 except (mail_quellen.Gesperrt, mail_quellen.ZuWenigPlatz) as fehler:
                     return fehler
-                self._nach_tk(self._zeige_text, "Lese die Liste…")
+                self._nach_tk(self._zeige_text, _("Lese die Liste…"))
                 p1["beginn"] = time.monotonic()      # die Restzeit gilt fürs Lesen, nicht fürs Kopieren
             gedaechtnis = ablage_gedaechtnis.lade(getattr(self.app, "index_manager", None),
                                                   auto_pilot.ordner_fuer_zweitmeinung(ordnerliste),
@@ -867,7 +922,7 @@ class MailImportFenster(tk.Toplevel):
         def fertig(ergebnis):
             p1["ende"] = time.monotonic()
             if ergebnis is None:
-                self.lbl_zahlen.config(text="Kopieren abgebrochen. Es bleibt keine halbe Kopie zurück.")
+                self.lbl_zahlen.config(text=_("Kopieren abgebrochen. Es bleibt keine halbe Kopie zurück."))
                 return
             if isinstance(ergebnis, OSError):
                 self._kopie_problem(ergebnis)
@@ -875,7 +930,7 @@ class MailImportFenster(tk.Toplevel):
             if isinstance(ergebnis, str):
                 self._log("Mail-Import: Quelle nicht lesbar", "warning")
                 self.lbl_zahlen.config(text="")
-                mb.showwarning("Mails importieren", ergebnis, parent=self)
+                mb.showwarning(_("Mails importieren"), ergebnis, parent=self)
                 return
             bestand, self.bekannt, hinweis = ergebnis
             self._setze_bestand(bestand)
@@ -888,9 +943,9 @@ class MailImportFenster(tk.Toplevel):
             self.ent_suche.focus_set()
             self._eigene_vorschlagen()
             if hinweis:
-                mb.showwarning("Mails importieren", hinweis, parent=self)
+                mb.showwarning(_("Mails importieren"), hinweis, parent=self)
             elif bestand.fehlende_dateien:
-                mb.showwarning("Mails importieren", fehlende_text(bestand.fehlende_dateien), parent=self)
+                mb.showwarning(_("Mails importieren"), fehlende_text(bestand.fehlende_dateien), parent=self)
 
         self._im_hintergrund(arbeit, fertig, pausieren=False)
 
@@ -1004,13 +1059,15 @@ class MailImportFenster(tk.Toplevel):
             sekunden = (p1["ende"] or jetzt) - p1["beginn"]
             n, teil = lage.get("n", 0), lage.get("teil", 0.0)
             if p1["ende"] is None and self._laeuft:
-                datei = f"Datei {lage['nr']} von {lage['gesamt']}" if lage.get("gesamt", 0) > 1 else ""
-                text = stand_text(n, teil, sekunden, datei=datei) if lage else ("kopiert erst die Mail-Dateien…" if self._programm() is not None else "beginnt…")
+                datei = datei_text(lage)
+                text = stand_text(n, teil, sekunden, datei=datei) if lage else (
+                    _("kopiert erst die Mail-Dateien…") if self._programm() is not None else _("beginnt…"))
             elif self.bestand is not None and p1["ende"] is not None:
-                text = f"{n} Mails, " + ("abgebrochen" if self.bestand.zahlen["abgebrochen"] else "fertig") + \
-                    f" nach {zeit_kurz(sekunden)}"           # „fertig in 32 s“ las sich wie eine Vorhersage (Peter)
+                # „fertig in 32 s“ las sich wie eine Vorhersage (Peter)
+                text = (_("{n} Mails, abgebrochen nach {zeit}") if self.bestand.zahlen["abgebrochen"]
+                        else _("{n} Mails, fertig nach {zeit}")).format(n=n, zeit=zeit_kurz(sekunden))
             else:
-                text = "nicht gelesen"
+                text = _("nicht gelesen")
             balken.config(value=100 * teil)
             schrift.config(text=text)
             balken, schrift = self.stand["text"]
@@ -1021,10 +1078,11 @@ class MailImportFenster(tk.Toplevel):
                 if self._text_laeuft():
                     text = stand_text(n, n / gesamt, sekunden, gesamt=gesamt)
                 else:
-                    text = f"fertig nach {zeit_kurz(sekunden)}" if p2["ende"] and n >= gesamt else "angehalten"
+                    text = (_("fertig nach {zeit}").format(zeit=zeit_kurz(sekunden)) if p2["ende"] and n >= gesamt
+                            else _("angehalten"))
                 balken.config(value=100 * n / gesamt)
             elif self.bestand is not None and p1["ende"] is not None:
-                text = "fertig"                       # nichts nachzulesen
+                text = _("fertig")                    # nichts nachzulesen
                 balken.config(value=100)
             else:
                 text = ""
@@ -1041,15 +1099,14 @@ class MailImportFenster(tk.Toplevel):
         Übernehmen melden sich selbst (`_zeige_kopie`, `_zeige_fortschritt`), hier die beiden Phasen des Einlesens."""
         lage = p1["lage"]
         if p1["ende"] is None and self._laeuft and lage:
-            datei = f"Datei {lage['nr']} von {lage['gesamt']}" if lage.get("gesamt", 0) > 1 else ""
             self.fortschritt.config(maximum=100, value=100 * lage.get("teil", 0.0))
-            self.lbl_fortschritt.config(text="Liste: " + stand_text(lage.get("n", 0), lage.get("teil", 0.0),
-                                                                    jetzt - p1["beginn"], datei=datei))
+            self.lbl_fortschritt.config(text=_("Liste: {stand}").format(stand=stand_text(
+                lage.get("n", 0), lage.get("teil", 0.0), jetzt - p1["beginn"], datei=datei_text(lage))))
         elif not self._laeuft and self._text_laeuft():
             n, gesamt = p2["lage"]["n"], p2["lage"]["gesamt"]
             self.fortschritt.config(maximum=100, value=100 * n / gesamt)
-            self.lbl_fortschritt.config(text="Text für die Suche: " + stand_text(n, n / gesamt, jetzt - p2["beginn"],
-                                                                                 gesamt=gesamt))
+            self.lbl_fortschritt.config(text=_("Text für die Suche: {stand}").format(
+                stand=stand_text(n, n / gesamt, jetzt - p2["beginn"], gesamt=gesamt)))
         elif not self._laeuft:
             self.fortschritt.config(value=0)
             self.lbl_fortschritt.config(text="")
@@ -1070,8 +1127,8 @@ class MailImportFenster(tk.Toplevel):
         funde = mail_import.eigene_vorschlaege(self.bestand, set(eigene), self.journal.nicht_eigene)
         if not funde:
             return
-        if mb.askyesno("Mails importieren", eigene_frage_text(funde), parent=self):
-            eigene += [a for a, _ in funde]
+        if mb.askyesno(_("Mails importieren"), eigene_frage_text(funde), parent=self):
+            eigene += [a for a, _zahl in funde]
             self.ent_eigene.delete(0, tk.END)
             self.ent_eigene.insert(0, ", ".join(eigene))
             self.journal.eigene = eigene
@@ -1080,11 +1137,11 @@ class MailImportFenster(tk.Toplevel):
             self._suche()
             self._log(f"Mail-Import: {len(funde)} eigene Adresse(n) aus gesendeten Mails übernommen")
         else:
-            self.journal.nicht_eigene += [a for a, _ in funde]
+            self.journal.nicht_eigene += [a for a, _zahl in funde]
         try:
             self.journal.speichere()
         except OSError as e:
-            mb.showerror("Mails importieren", f"Das Journal ließ sich nicht speichern:\n{e}", parent=self)
+            mb.showerror(_("Mails importieren"), _("Das Journal ließ sich nicht speichern:") + f"\n{e}", parent=self)
 
     @mit_vorrang
     def _setze_bestand(self, bestand):
@@ -1176,15 +1233,16 @@ class MailImportFenster(tk.Toplevel):
 
     def _zeile(self, e, unscharf):
         if e.ergebnis == IMPORTIERT:
-            haken, hinweis = "", "aus der Sammlung genommen" if e.grund == mail_import.GRUND_ZURUECKGENOMMEN else "in der Sammlung"
+            haken, hinweis = "", (_("aus der Sammlung genommen") if e.grund == mail_import.GRUND_ZURUECKGENOMMEN
+                                  else _("in der Sammlung"))
         else:
             haken = HAKEN if e.schluessel in self.angehakt else OHNE_HAKEN
-            hinweis = "schon einmal übernommen" if e.erneut else ""
+            hinweis = _("schon einmal übernommen") if e.erneut else ""
         if not hinweis and mail_import.ist_newsletter(e, self._newsletter_regeln):
-            hinweis = "Newsletter"
+            hinweis = _("Newsletter")
         if unscharf:
-            hinweis = ("≈ ähnlich, " + hinweis) if hinweis else "≈ ähnlich"
-        return (haken, e.datum.strftime("%d.%m.%Y") if e.datum else "ohne Datum", "→" if e.richtung == "aus" else "←",
+            hinweis = _("≈ ähnlich, {hinweis}").format(hinweis=hinweis) if hinweis else _("≈ ähnlich")
+        return (haken, e.datum.strftime("%d.%m.%Y") if e.datum else _("ohne Datum"), "→" if e.richtung == "aus" else "←",
                 e.name or e.adresse, e.betreff, e.anhaenge or "", hinweis)
 
     def _schalte(self, schluessel, an=None):
@@ -1242,14 +1300,14 @@ class MailImportFenster(tk.Toplevel):
         self.txt_vorschau.delete("1.0", tk.END)
         if e is not None:
             wer = f"{e.name} <{e.adresse}>" if e.name and e.adresse else e.name or e.adresse
-            kopf = [("An " if e.richtung == "aus" else "Von ") + wer,
-                    e.datum.strftime("%d.%m.%Y %H:%M") if e.datum else "ohne Datum", e.betreff]
+            kopf = [(_("An {wer}") if e.richtung == "aus" else _("Von {wer}")).format(wer=wer),
+                    e.datum.strftime("%d.%m.%Y %H:%M") if e.datum else _("ohne Datum"), e.betreff]
             if e.anhang_namen:
-                kopf.append("Anhang: " + e.anhang_namen)
+                kopf.append(_("Anhang: {namen}").format(namen=e.anhang_namen))
             self.txt_vorschau.insert(tk.END, " · ".join(kopf) + "\n", "kopf")
-            self.txt_vorschau.insert(tk.END, e.anfang or ("(kein Text)" if e.voll else "(Der Text wird noch gelesen…)"))
+            self.txt_vorschau.insert(tk.END, e.anfang or (_("(kein Text)") if e.voll else _("(Der Text wird noch gelesen…)")))
         elif self.tree_m.get_children():
-            self.txt_vorschau.insert(tk.END, "Eine Zeile anklicken, dann steht hier der Anfang der Mail.", "kopf")
+            self.txt_vorschau.insert(tk.END, _("Eine Zeile anklicken, dann steht hier der Anfang der Mail."), "kopf")
         self.txt_vorschau.config(state=tk.DISABLED)
 
     def _menue_aktionen(self):
@@ -1262,17 +1320,17 @@ class MailImportFenster(tk.Toplevel):
         adressen = sorted({a for s in markiert for a in self._eintrag[s].kopf.von_adressen})
         regeln = self._newsletter_regeln
         domaenen = sorted({mail_lesen.domain_schluessel(a) for a in adressen})
-        domaene_text = (f"Domäne {domaenen[0]} als Newsletter behandeln" if len(domaenen) == 1
-                        else "Domänen der Absender als Newsletter behandeln")
-        return [("Anhaken", lambda: self._schalte_markierte(True), offen),
-                ("Haken entfernen", lambda: self._schalte_markierte(False), offen), None,
-                ("Aus der Sammlung nehmen…", self._zuruecknehmen, drin and not self._laeuft),
-                ("Erneut übernehmen…", self._erneut, frueher and not self._laeuft), None,
-                ("Absender als Newsletter behandeln", lambda: self._newsletter(adressen, False, True),
+        domaene_text = (_("Domäne {domaene} als Newsletter behandeln").format(domaene=domaenen[0]) if len(domaenen) == 1
+                        else _("Domänen der Absender als Newsletter behandeln"))
+        return [(_("Anhaken"), lambda: self._schalte_markierte(True), offen),
+                (_("Haken entfernen"), lambda: self._schalte_markierte(False), offen), None,
+                (_("Aus der Sammlung nehmen…"), self._zuruecknehmen, drin and not self._laeuft),
+                (_("Erneut übernehmen…"), self._erneut, frueher and not self._laeuft), None,
+                (_("Absender als Newsletter behandeln"), lambda: self._newsletter(adressen, False, True),
                  any(a not in regeln for a in adressen)),
                 (domaene_text, lambda: self._newsletter(adressen, True, True),
                  any(d not in regeln for d in domaenen)),
-                ("Nicht mehr als Newsletter behandeln", lambda: self._newsletter(adressen, False, False),
+                (_("Nicht mehr als Newsletter behandeln"), lambda: self._newsletter(adressen, False, False),
                  any(a in regeln or mail_lesen.domain_schluessel(a) in regeln for a in adressen))]
 
     @property
@@ -1288,7 +1346,7 @@ class MailImportFenster(tk.Toplevel):
         try:
             self.journal.speichere()
         except OSError as e:
-            mb.showerror("Mails importieren", f"Das Journal ließ sich nicht speichern:\n{e}", parent=self)
+            mb.showerror(_("Mails importieren"), _("Das Journal ließ sich nicht speichern:") + f"\n{e}", parent=self)
         self._log(f"Mail-Import: {n} Newsletter-Regel(n) {'dazu' if an else 'entfernt'}")
         ergebnis = self._suche_rechnen(warnen=False)
         if ergebnis is not None:
@@ -1300,9 +1358,12 @@ class MailImportFenster(tk.Toplevel):
         schluessel = {s for s in self.tree_m.selection() if self._eintrag[s].ergebnis == IMPORTIERT}
         if self._laeuft or not schluessel:
             return
-        if not mb.askyesno("Mails importieren", f"{len(schluessel)} Mail(s) wurden schon einmal übernommen. Liegen sie "
-                           "noch in der Sammlung, gibt es sie danach doppelt.\n\nWieder anhaken, um sie noch einmal zu "
-                           "übernehmen?", parent=self):
+        if not mb.askyesno(_("Mails importieren"), n_(
+                "{n} Mail wurde schon einmal übernommen. Liegt sie noch in der Sammlung, gibt es sie danach doppelt.\n\n"
+                "Wieder anhaken, um sie noch einmal zu übernehmen?",
+                "{n} Mails wurden schon einmal übernommen. Liegen sie noch in der Sammlung, gibt es sie danach "
+                "doppelt.\n\nWieder anhaken, um sie noch einmal zu übernehmen?", len(schluessel)).format(
+                n=len(schluessel)), parent=self):
             return
         mail_import.erneut_freigeben(self.bestand, schluessel)
         for s in schluessel:
@@ -1336,7 +1397,7 @@ class MailImportFenster(tk.Toplevel):
     def _summe(self):
         if self.bestand is None:
             self.lbl_summe.config(text="")
-            self.btn_import.config(text="Übernehmen", state=tk.DISABLED, style="TButton")
+            self.btn_import.config(text=_("Übernehmen"), state=tk.DISABLED, style="TButton")
             self.btn_einlesen.config(style="Accent.TButton")
             self.btn_suchen.config(state=tk.DISABLED)
             self._reiter_freigeben(False)
@@ -1350,12 +1411,12 @@ class MailImportFenster(tk.Toplevel):
         text = uebernahme_text(mail_import.vorschau(self.bestand, self.bekannt), ordner, self.var_anhaenge.get())
         n = len(offen)
         if direkt and not ordner and n:
-            text = "Bitte einen vorhandenen Ordner der Sammlung wählen (Tippen filtert die Liste)."
+            text = _("Bitte einen vorhandenen Ordner der Sammlung wählen (Tippen filtert die Liste).")
             n_frei = 0
         else:
             n_frei = n
         self.lbl_summe.config(text=text)
-        self.btn_import.config(text="1 markierte Mail übernehmen" if n == 1 else f"{n} markierte Mails übernehmen",
+        self.btn_import.config(text=n_("{n} markierte Mail übernehmen", "{n} markierte Mails übernehmen", n).format(n=n),
                                state=tk.DISABLED if self._laeuft or not n_frei else tk.NORMAL,
                                style="Accent.TButton" if n_frei else "TButton")
 
@@ -1382,21 +1443,28 @@ class MailImportFenster(tk.Toplevel):
         if direkt:
             ziel = os.path.join(self.master_folder, ordner) if ordner else None
             if ziel is None or not os.path.isdir(ziel):       # auch: seit dem Öffnen umbenannt oder gelöscht
-                mb.showwarning("Mails importieren", "Bitte einen vorhandenen Ordner der Sammlung wählen.", parent=self)
+                mb.showwarning(_("Mails importieren"), _("Bitte einen vorhandenen Ordner der Sammlung wählen."),
+                               parent=self)
                 return
         else:
             ziel = auto_pilot.finde_posteingang(self.master_folder)
             if ziel is None:
-                mb.showerror("Mails importieren", f"In dieser Sammlung gibt es keinen Ordner "
-                                                  f"„{auto_pilot.POSTEINGANG_ORDNER}“.", parent=self)
+                mb.showerror(_("Mails importieren"), _("In dieser Sammlung gibt es keinen Ordner „{ordner}“.").format(
+                    ordner=auto_pilot.POSTEINGANG_ORDNER), parent=self)
                 return
         anhaenge = self.var_anhaenge.get()
         anzahl = len(self._offen_angehakt())
-        frage = (f"{anzahl} Mail(s) kommen als PDF direkt in den Ordner „{ordner}“, ohne KI." if direkt else
-                 f"{anzahl} Mail(s) kommen als PDF in die Sammlung. KID sortiert sie danach im Hintergrund ein wie Scans.")
-        frage += (" PDF-Anhänge kommen als eigene Dokumente dazu." if anhaenge else
-                  " PDF-Anhänge bleiben nur in der Original-Mail im PDF.")
-        if not anzahl or not mb.askyesno("Mails importieren", f"{frage}\n\nJetzt übernehmen?", parent=self):
+        if direkt:
+            frage = n_("{n} Mail kommt als PDF direkt in den Ordner „{ordner}“, ohne KI.",
+                       "{n} Mails kommen als PDF direkt in den Ordner „{ordner}“, ohne KI.", anzahl).format(
+                n=anzahl, ordner=ordner)
+        else:
+            frage = n_("{n} Mail kommt als PDF in die Sammlung. KID sortiert sie danach im Hintergrund ein wie Scans.",
+                       "{n} Mails kommen als PDF in die Sammlung. KID sortiert sie danach im Hintergrund ein wie Scans.",
+                       anzahl).format(n=anzahl)
+        frage += " " + (_("PDF-Anhänge kommen als eigene Dokumente dazu.") if anhaenge else
+                        _("PDF-Anhänge bleiben nur in der Original-Mail im PDF."))
+        if not anzahl or not mb.askyesno(_("Mails importieren"), f"{frage}\n\n" + _("Jetzt übernehmen?"), parent=self):
             return
         self._setze_ergebnisse()
 
@@ -1409,20 +1477,27 @@ class MailImportFenster(tk.Toplevel):
                       f"{'direkt in einen Ordner' if direkt else 'Posteingang'})")
             self.angehakt = {s for s in self.angehakt if self._eintrag[s].ergebnis != IMPORTIERT}
             self._suche()
+            wer = mails_und_anhaenge(zahlen["mails"], zahlen["anhaenge"])
+            einzeln = 1 if zahlen["mails"] + zahlen["anhaenge"] == 1 else 2       # „liegt“ oder „liegen“
             if direkt:
-                text = f"{zahlen['mails']} Mail(s) und {zahlen['anhaenge']} PDF-Anhang/-Anhänge liegen im Ordner „{ordner}“."
+                text = n_("{wer} liegt im Ordner „{ordner}“.", "{wer} liegen im Ordner „{ordner}“.", einzeln).format(
+                    wer=wer, ordner=ordner)
             else:
-                text = (f"{zahlen['mails']} Mail(s) und {zahlen['anhaenge']} PDF-Anhang/-Anhänge liegen im Posteingang "
-                        "der Sammlung. KID sortiert sie jetzt im Hintergrund ein, den Stand siehst du oben rechts neben "
-                        "„Hilfe“.")
+                text = n_("{wer} liegt im Posteingang der Sammlung. KID sortiert sie jetzt im Hintergrund ein, den Stand "
+                          "siehst du oben rechts neben „Hilfe“.",
+                          "{wer} liegen im Posteingang der Sammlung. KID sortiert sie jetzt im Hintergrund ein, den Stand "
+                          "siehst du oben rechts neben „Hilfe“.", einzeln).format(wer=wer)
             if zahlen["layout_aufgeloest"] or zahlen["vereinfacht"]:
-                text += (f"\n\nVereinfacht dargestellt, weil sie sonst nicht auf Seiten passen: {zahlen['layout_aufgeloest']} "
-                         f"ohne Tabellen-Layout, {zahlen['vereinfacht']} als reiner Text. Die vollständige Mail ist jeweils "
-                         "eingebettet.")
+                text += "\n\n" + _("Vereinfacht dargestellt, weil sie sonst nicht auf Seiten passen: {ohne_layout} ohne "
+                                   "Tabellen-Layout, {nur_text} als reiner Text. Die vollständige Mail ist jeweils "
+                                   "eingebettet.").format(ohne_layout=zahlen["layout_aufgeloest"],
+                                                          nur_text=zahlen["vereinfacht"])
             if zahlen["fehler"] or zahlen["anhang_fehler"]:
-                text += (f"\n\n{zahlen['fehler']} Mail(s) und {zahlen['anhang_fehler']} Anhang/Anhänge ließen sich "
-                         "nicht umwandeln (die Mails bleiben angehakt für den nächsten Versuch).")
-            mb.showinfo("Mails importieren", text, parent=self)
+                text += "\n\n" + _("{mails} und {anhaenge} ließen sich nicht umwandeln (die Mails bleiben angehakt für den "
+                                   "nächsten Versuch).").format(
+                    mails=n_("{n} Mail", "{n} Mails", zahlen["fehler"]).format(n=zahlen["fehler"]),
+                    anhaenge=n_("{n} Anhang", "{n} Anhänge", zahlen["anhang_fehler"]).format(n=zahlen["anhang_fehler"]))
+            mb.showinfo(_("Mails importieren"), text, parent=self)
 
         self._im_hintergrund(arbeit, fertig)
 
@@ -1436,7 +1511,7 @@ class MailImportFenster(tk.Toplevel):
                       and self._eintrag[s].grund != mail_import.GRUND_ZURUECKGENOMMEN}
         if not schluessel:
             return
-        self.lbl_zahlen.config(text="Suche die PDFs in der Sammlung…")
+        self.lbl_zahlen.config(text=_("Suche die PDFs in der Sammlung…"))
 
         def arbeit():
             return mail_import.finde_importierte(self.master_folder, schluessel, abbrechen=self._abbruch.is_set)
@@ -1444,14 +1519,19 @@ class MailImportFenster(tk.Toplevel):
         def fertig(gefunden):
             self.lbl_zahlen.config(text=kennzahlen(self.bestand))
             pfade = [p for liste in gefunden.values() for p in liste]
-            if not mb.askyesno("Mails importieren", f"{len(schluessel)} Mail(s) werden aus der Sammlung genommen. "
-                               f"{len(pfade)} PDF(s), auch PDF-Anhänge, kommen in den Papierkorb der Sammlung und lassen "
-                               "sich dort wiederherstellen.\n\nJetzt herausnehmen?", parent=self):
+            frage = (n_("{n} Mail wird aus der Sammlung genommen.", "{n} Mails werden aus der Sammlung genommen.",
+                        len(schluessel)).format(n=len(schluessel)) + " "
+                     + n_("{n} PDF kommt in den Papierkorb der Sammlung und lässt sich dort wiederherstellen.",
+                          "{n} PDFs, auch PDF-Anhänge, kommen in den Papierkorb der Sammlung und lassen sich dort "
+                          "wiederherstellen.", len(pfade)).format(n=len(pfade)))
+            if not mb.askyesno(_("Mails importieren"), f"{frage}\n\n" + _("Jetzt herausnehmen?"), parent=self):
                 return
             verschoben, fehler = self.app.file_ops.in_papierkorb(pfade)
             if fehler:                       # eine Datei ist noch offen: die Mail bleibt, wie sie war
-                mb.showwarning("Mails importieren", f"{fehler} PDF(s) ließen sich nicht verschieben. Sind sie gerade "
-                               "geöffnet? Bitte noch einmal versuchen.", parent=self)
+                mb.showwarning(_("Mails importieren"), n_(
+                    "{n} PDF ließ sich nicht verschieben. Ist es gerade geöffnet? Bitte noch einmal versuchen.",
+                    "{n} PDFs ließen sich nicht verschieben. Sind sie gerade geöffnet? Bitte noch einmal versuchen.",
+                    fehler).format(n=fehler), parent=self)
                 schluessel_ok = {s for s, liste in gefunden.items() if all(not os.path.exists(p) for p in liste)}
                 schluessel_ok |= schluessel - set(gefunden)
             else:
@@ -1460,7 +1540,7 @@ class MailImportFenster(tk.Toplevel):
             try:
                 self.journal.speichere()
             except OSError as e:
-                mb.showerror("Mails importieren", f"Das ließ sich nicht speichern:\n{e}", parent=self)
+                mb.showerror(_("Mails importieren"), _("Das ließ sich nicht speichern:") + f"\n{e}", parent=self)
             self._log(f"Mail-Import: aus der Sammlung genommen (mails {len(schluessel_ok)}, pdfs {verschoben}, "
                       f"fehler {fehler})")
             self._suche()
@@ -1476,7 +1556,8 @@ class MailImportFenster(tk.Toplevel):
 
     def _zeige_fortschritt(self, n, gesamt):
         self.fortschritt.config(maximum=max(gesamt, 1), value=n)
-        self.lbl_fortschritt.config(text="Übernehmen: " + fortschritt_text(n, gesamt, time.monotonic() - self._beginn))
+        self.lbl_fortschritt.config(text=_("Übernehmen: {stand}").format(
+            stand=fortschritt_text(n, gesamt, time.monotonic() - self._beginn)))
 
     def _im_hintergrund(self, arbeit, fertig, pausieren=True):
         """`arbeit` im Thread, `fertig(ergebnis)` danach im Tk-Thread; solange sind die Knöpfe gesperrt, die
@@ -1506,20 +1587,20 @@ class MailImportFenster(tk.Toplevel):
         if self._dienst is not None:
             self._dienst.fortsetzen()
             self._dienst = None
-        self.btn_abbrechen.config(text="Abbrechen", state=tk.DISABLED)
+        self.btn_abbrechen.config(text=_("Abbrechen"), state=tk.DISABLED)
         self.btn_einlesen.config(state=tk.NORMAL)
         self.fortschritt.config(value=0)
         self.lbl_fortschritt.config(text="")
         if isinstance(fehler, mail_import.QuelleVeraendert):
             self._log("Mail-Import: Quelle seit dem Einlesen verändert, nichts übernommen", "warning")
             self.lbl_zahlen.config(text="")
-            mb.showwarning("Mails importieren", str(fehler), parent=self)
+            mb.showwarning(_("Mails importieren"), str(fehler), parent=self)
             self._summe()
             return
         if fehler is not None:
             self._log(f"Mail-Import: Fehler {type(fehler).__name__}", "warning")
             self.lbl_zahlen.config(text="")
-            mb.showerror("Mails importieren", f"{type(fehler).__name__}: {fehler}", parent=self)
+            mb.showerror(_("Mails importieren"), type(fehler).__name__ + ": " + str(fehler), parent=self)
             self._summe()
             return
         fertig(ergebnis)
@@ -1548,12 +1629,12 @@ class MailImportFenster(tk.Toplevel):
     def _schliessen(self):
         if not self.winfo_exists():
             return
-        if self._laeuft and not mb.askyesno("Mails importieren", "Es läuft noch etwas. Abbrechen und schließen? "
-                                            "Das Erledigte bleibt gemerkt.", parent=self):
+        if self._laeuft and not mb.askyesno(_("Mails importieren"), _("Es läuft noch etwas. Abbrechen und schließen? "
+                                            "Das Erledigte bleibt gemerkt."), parent=self):
             return
         self._texte_stoppen(warten=True)
         if not self._laeuft:
-            self._frage_kopie_loeschen("Das Fenster wird geschlossen.")
+            self._frage_kopie_loeschen(_("Das Fenster wird geschlossen."))
         if self.journal.zuletzt:                     # der Zeitraum gilt fürs nächste Mal (T20.1)
             self._merke_zuletzt()
             try:
@@ -1587,7 +1668,7 @@ class MailsImportierenTool(BaseTool):
 
     @property
     def name(self) -> str:
-        return "Vollautomatik: Mails importieren"
+        return _("Vollautomatik: Mails importieren")
 
     @property
     def menu_group(self) -> str:
@@ -1595,7 +1676,7 @@ class MailsImportierenTool(BaseTool):
 
     @property
     def menu_label(self) -> str:
-        return "Mails importieren…"
+        return _("Mails importieren…")
 
     @property
     def absicht(self) -> str:
@@ -1624,6 +1705,6 @@ class MailsImportierenTool(BaseTool):
         try:
             self.oeffne_fenster(lambda: MailImportFenster(app))
         except OSError as e:                   # kaputtes Journal: nie still überschreiben
-            mb.showerror("Mails importieren", str(e), parent=app.root)
+            mb.showerror(_("Mails importieren"), str(e), parent=app.root)
             return False
         return True

@@ -22,6 +22,7 @@ from help_window import APP_VERSION
 from tools.base_tool import BaseTool, ToolContext
 from tools.settings_editor import auswahlfeld, modell_aus_anzeige, modelle_beschriftet, zuletzt_verwendet
 from ui_utils import Tooltip, UIUtils
+from sprache import _
 
 OHNE_ZWEITMEINUNG = "(ohne Zweitmeinung)"
 SEKUNDEN_JE_DOKUMENT = 10   # grobe Schätzung für den Hinweis vor dem Start (5060 Ti mit beiden Modellen: ~9 s)
@@ -38,7 +39,7 @@ class BenchmarkTool(BaseTool):
 
     @property
     def name(self) -> str:
-        return "Benchmark"
+        return _("Benchmark")
 
     @property
     def menu_group(self) -> str:
@@ -46,7 +47,7 @@ class BenchmarkTool(BaseTool):
 
     @property
     def menu_label(self) -> str:
-        return "Benchmark (KI-Modelle messen)…"
+        return _("Benchmark (KI-Modelle messen)…")
 
     @property
     def description(self) -> str:

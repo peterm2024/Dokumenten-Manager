@@ -7,6 +7,7 @@ import tkinter as tk
 import aktivitaet
 import tkinter.font as tkfont
 from tkinter import ttk
+from sprache import _
 
 _GWL_STYLE = -16
 _WS_MAXIMIZEBOX = 0x00010000
@@ -97,6 +98,8 @@ class UIUtils:
     # Suffixe für die Sortier-Anzeige in den Spaltenköpfen
     SORT_ASC_SUFFIX = " ▲"
     SORT_DESC_SUFFIX = " ▼"
+    # Grauer Platzhalter der Datumsfelder; eingegeben wird in jeder Sprache Tag.Monat.Jahr (suchsyntax)
+    DATUM_PLATZHALTER = _("TT.MM.JJJJ")
     _einzelfenster = {}     # Schlüssel -> offenes Werkzeugfenster (einzelfenster)
 
     @staticmethod
@@ -323,10 +326,11 @@ class UIUtils:
                     UIUtils._nach_vorn(offen)
                     from tkinter import messagebox
                     messagebox.showinfo(
-                        "Fenster ist schon offen",
-                        f"„{offen.title()}“ ist schon offen und zeigt andere Dokumente.\n\n"
-                        "Bitte dort erst fertig werden oder das Fenster schließen, dann die neue Auswahl öffnen - "
-                        "sonst gingen die Änderungen im offenen Fenster verloren.", parent=offen)
+                        _("Fenster ist schon offen"),
+                        _("„{fenster}“ ist schon offen und zeigt andere Dokumente.\n\n"
+                          "Bitte dort erst fertig werden oder das Fenster schließen, dann die neue Auswahl öffnen - "
+                          "sonst gingen die Änderungen im offenen Fenster verloren.").format(fenster=offen.title()),
+                        parent=offen)
                     return offen
                 offen.destroy()
         except tk.TclError:
@@ -826,8 +830,10 @@ class UIUtils:
         return int(ziffern) if ziffern else -1
 
     @staticmethod
-    def sort_treeview(tree, col, reverse):
-        """Sortiert die Spalten im übergebenen Treeview (Alphabetisch oder nach Datum) und aktualisiert die Sortier-Anzeige im Spaltenkopf."""
+    def sort_treeview(tree, col, reverse, nachher=None):
+        """Sortiert die Spalten im übergebenen Treeview (Alphabetisch oder nach Datum) und aktualisiert die Sortier-Anzeige im Spaltenkopf.
+        :param nachher: wird mit (Spalte, absteigend) gerufen, auch beim Umkehren per zweitem Klick - so merkt sich die
+            Dokumentenliste ihre Sortierung (folder_manager.merke_sortierung, Peter 10.12.2026)."""
         l = [(tree.set(k, col), k) for k in tree.get_children('')]
         if col in ("datum", "scan_zeit", "erfasst"):
             l.sort(key=lambda t: UIUtils.parse_display_date(t[0]), reverse=reverse)
@@ -843,7 +849,9 @@ class UIUtils:
         UIUtils.set_sort_indicator(tree, col, reverse)
 
         # Klick-Event für die umgekehrte Sortierung beim nächsten Klick neu binden
-        tree.heading(col, command=lambda: UIUtils.sort_treeview(tree, col, not reverse))
+        tree.heading(col, command=lambda: UIUtils.sort_treeview(tree, col, not reverse, nachher))
+        if nachher is not None:
+            nachher(col, reverse)
 
     @staticmethod
     def auto_resize_column(tree, col_id):
@@ -971,7 +979,7 @@ class ProgressDialog(tk.Toplevel):
         ttk.Label(self, textvariable=self.label_var, anchor="w").pack(padx=15, pady=(15, 5), fill=tk.X)
         self.progress = ttk.Progressbar(self, mode="determinate", maximum=100)
         self.progress.pack(padx=15, pady=5, fill=tk.X)
-        self.btn_cancel = ttk.Button(self, text="Abbrechen", command=self.cancel)
+        self.btn_cancel = ttk.Button(self, text=_("Abbrechen"), command=self.cancel)
         self.btn_cancel.pack(pady=(5, 15))
 
     def update_progress(self, done, total, text=None):
@@ -985,7 +993,7 @@ class ProgressDialog(tk.Toplevel):
         label = text if text else f"{done} / {total}"
         if self._start_time is not None and 0 < done < total:
             rate = (time.monotonic() - self._start_time) / done
-            label += f" — noch ca. {self._format_duration(rate * (total - done))}"
+            label += _(" — noch ca. {dauer}").format(dauer=self._format_duration(rate * (total - done)))
         self.label_var.set(label)
 
     @staticmethod
@@ -995,10 +1003,10 @@ class ProgressDialog(tk.Toplevel):
         minutes, seconds = divmod(seconds, 60)
         hours, minutes = divmod(minutes, 60)
         if hours:
-            return f"{hours} Std. {minutes} Min."
+            return _("{std} Std. {min} Min.").format(std=hours, min=minutes)
         if minutes:
-            return f"{minutes} Min. {seconds} Sek."
-        return f"{seconds} Sek."
+            return _("{min} Min. {sek} Sek.").format(min=minutes, sek=seconds)
+        return _("{sek} Sek.").format(sek=seconds)
 
     def cancel(self):
         """Merkt den Abbruch-Wunsch vor (should_stop) - der Worker beendet erst noch das gerade laufende Dokument, daher der Hinweistext statt sofortigem Schließen."""
@@ -1030,9 +1038,9 @@ class TextEingabeDialog(tk.Toplevel):
         self._unter_der_eingabe()
         knoepfe = ttk.Frame(self)
         knoepfe.pack(pady=(6, 12))
-        self.btn_ok = ttk.Button(knoepfe, text="OK", command=self._ok, width=10)
+        self.btn_ok = ttk.Button(knoepfe, text=_("OK"), command=self._ok, width=10)
         self.btn_ok.pack(side=tk.LEFT, padx=5)
-        ttk.Button(knoepfe, text="Abbrechen", command=self._abbrechen, width=10).pack(side=tk.LEFT, padx=5)
+        ttk.Button(knoepfe, text=_("Abbrechen"), command=self._abbrechen, width=10).pack(side=tk.LEFT, padx=5)
         self.bind("<Return>", lambda e: self._ok())
         self.bind("<Escape>", lambda e: self._abbrechen())
         self.protocol("WM_DELETE_WINDOW", self._abbrechen)
@@ -1069,9 +1077,9 @@ class TextEingabeDialog(tk.Toplevel):
         return dialog.ergebnis
 
 
-MONATE = ("Januar", "Februar", "März", "April", "Mai", "Juni", "Juli", "August", "September", "Oktober",
-          "November", "Dezember")
-WOCHENTAGE_KURZ = ("Mo", "Di", "Mi", "Do", "Fr", "Sa", "So")
+MONATE = (_("Januar"), _("Februar"), _("März"), _("April"), _("Mai"), _("Juni"), _("Juli"), _("August"),
+          _("September"), _("Oktober"), _("November"), _("Dezember"))
+WOCHENTAGE_KURZ = (_("Mo"), _("Di"), _("Mi"), _("Do"), _("Fr"), _("Sa"), _("So"))
 
 
 class Monatskalender(ttk.Frame):
@@ -1089,12 +1097,12 @@ class Monatskalender(ttk.Frame):
         self.jahr, self.monat = heute.year, heute.month
         kopf = ttk.Frame(self)
         kopf.pack(fill=tk.X)
-        for text, schritt, hinweis in (("«", -12, "Ein Jahr zurück"), ("‹", -1, "Einen Monat zurück")):
+        for text, schritt, hinweis in (("«", -12, _("Ein Jahr zurück")), ("‹", -1, _("Einen Monat zurück"))):
             knopf = ttk.Button(kopf, text=text, width=3, style="Kalender.TButton",
                                command=lambda s=schritt: self.blaettern(s))
             knopf.pack(side=tk.LEFT)
             Tooltip(knopf, hinweis)
-        for text, schritt, hinweis in (("»", 12, "Ein Jahr vor"), ("›", 1, "Einen Monat vor")):
+        for text, schritt, hinweis in (("»", 12, _("Ein Jahr vor")), ("›", 1, _("Einen Monat vor"))):
             knopf = ttk.Button(kopf, text=text, width=3, style="Kalender.TButton",
                                command=lambda s=schritt: self.blaettern(s))
             knopf.pack(side=tk.RIGHT)
@@ -1143,7 +1151,7 @@ class Monatskalender(ttk.Frame):
 
     def zeige(self, jahr, monat):
         self.jahr, self.monat = jahr, monat
-        self.lbl_monat.config(text=f"{MONATE[monat - 1]} {jahr}")
+        self.lbl_monat.config(text=MONATE[monat - 1] + " " + str(jahr))
         tage = [t for woche in self.wochen(jahr, monat) for t in woche]
         tage += [0] * (len(self._tage) - len(tage))
         heute = datetime.date.today()
@@ -1203,7 +1211,7 @@ class DatumEingabeDialog(TextEingabeDialog):
         self.var.set(datum.strftime("%d.%m.%Y"))
 
     def _nach_aufbau(self):
-        self.var.trace_add("write", lambda *_: self._pruefen())
+        self.var.trace_add("write", lambda *_args: self._pruefen())
         self._pruefen()
 
     def _pruefen(self):

@@ -12,6 +12,7 @@ import ordner_tags
 import scan_date
 from ordner_finden import UNSICHER_ORDNER
 from pdf_handler import PDFHandler
+from titel_datum import _datum_ist_plausibel
 
 # Vermerk im Protokoll, wenn das Platzhalter-Datum gesetzt wurde (Etappe 17 Schritt 1b Punkt 4) - Dienst und Vorschau gleich
 PLATZHALTER_VERMERK = "  (Datum unbekannt: Platzhalter-Datum, echtes Datum nachtragen)"
@@ -24,7 +25,7 @@ PLATZHALTER_VERMERK = "  (Datum unbekannt: Platzhalter-Datum, echtes Datum nacht
 UNSICHER_SONSTIGES = "Sonstiges"
 _BEFUND = (
     ("Absender", ("kein Zielordner und kein Absender erkannt", "Absender nur als Kürzel",
-                  "Absendername zu kurz für einen Ordner")),
+                  "Absendername zu kurz für einen Ordner", "Absender nur aus der Rücksendezeile:")),
     ("Ordner", ("Ähnlicher Ordner vorhanden:", "Zweitmeinung zum Ordner:", "Ordner-Steckbrief:", "Anleitung?",
                 "Zielordner '")),
     ("Datum", ("kein plausibles Dokumentdatum erkannt",)),
@@ -38,6 +39,21 @@ def unsicher_unterordner(probleme):
         if any(p.startswith(anfaenge) for p in probleme or []):
             return name
     return UNSICHER_SONSTIGES
+
+
+def datum_fuer_unsicher(entscheidung):
+    """Datum, das ein unsicher abgelegtes Dokument trotzdem bekommt (Peter 08.12.2026: „Wenn wir so offensichtlich ein
+    richtiges Datum finden, können wir das nicht dann trotzdem in das Dokument schreiben … Dann wäre zumindest ein Teil
+    schon behoben“): das gelesene Datum, wenn es plausibel ist und das Datum selbst nicht zu den Problemen zählt - nie
+    das Platzhalter-Datum (das gehört nur zu einer sicheren Ablage). Sonst "". KID liest es wie bei einer sicheren
+    Ablage; dort stimmte es im Trockenlauf 1b in 1.272 von 1.670 Fällen auf den Tag mit ecoDMS überein."""
+    probleme = entscheidung.get("probleme") or []
+    if any(p.startswith(dict(_BEFUND)["Datum"]) for p in probleme):
+        return ""
+    if entscheidung.get("datum_herkunft") == "Platzhalter":
+        return ""
+    datum = (entscheidung.get("datum") or "").strip()
+    return datum if _datum_ist_plausibel(datum) else ""
 
 
 def _gleicher_pfad(a, b):
@@ -116,7 +132,8 @@ def fuehre_entscheidung_aus(entscheidung, master_folder, verschieben, still=Fals
     sicher:   Titel/Tags/Datum in die PDF-Metadaten schreiben, nach
               'JJJJMMTT_Titel.pdf' umbenennen, in den Zielordner verschieben
               (wird bei Bedarf neu angelegt).
-    unsicher: KI-Titel und Grund schreiben (Peter 04.11.2026), Tags/Datum UNVERÄNDERT, kein Umbenennen, nach '0_Unsicher'
+    unsicher: KI-Titel und Grund schreiben (Peter 04.11.2026), das Datum nur, wenn es kein Problem ist (datum_fuer_unsicher,
+              08.12.2026), Tags UNVERÄNDERT, kein Umbenennen, nach '0_Unsicher'
               (Unterordner nach Befund, unsicher_unterordner)
               verschieben - nur der Grund kommt als KID_GRUND ins PDF (Hinweis-Zeile der
               Eigenschaften, Peter 28.10.2026); scheitert das Schreiben, wird trotzdem verschoben.
@@ -193,10 +210,14 @@ def fuehre_entscheidung_aus(entscheidung, master_folder, verschieben, still=Fals
             os.makedirs(unsicher_ordner, exist_ok=True)
             grund = "; ".join(entscheidung.get("probleme") or []) or "unsicher"
             felder = {"KID_Grund": grund, "KID_Erfasst": erfasst}
-            # Peter 04.11.2026 (T20.3): auch in 0_Unsicher soll man sehen, worum es geht - NUR der Titel;
-            # Tags, Datum und Dateiname warten auf die Prüfung
+            # Peter 04.11.2026 (T20.3): auch in 0_Unsicher soll man sehen, worum es geht - der Titel; seit 08.12.2026
+            # auch das Datum, wenn es kein Problem ist (datum_fuer_unsicher). Tags und Dateiname warten auf die Prüfung
             if (entscheidung.get("titel") or "").strip():
                 felder["title"] = entscheidung["titel"]
+            # Nur in ein PDF ohne Datum: ein schon gespeichertes (von Hand eingetragen) überschreibt die KI nicht
+            datum = datum_fuer_unsicher(entscheidung)
+            if datum and not (PDFHandler.get_metadata(pdf_path) or {}).get("KID_DokumentenDatum"):
+                felder["KID_DokumentenDatum"] = datum
             PDFHandler.write_custom_metadata(pdf_path, felder, still=True)
             ziel = os.path.join(unsicher_ordner, os.path.basename(pdf_path))
 
